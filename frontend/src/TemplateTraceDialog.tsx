@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {TemplateDialog} from './TemplateEditor';
+import {TraceStagePanel} from './TraceStagePanel';
 import type {LoadedTrace,TemplateTrace,TraceStage} from './templateTrace';
 import type {TemplateGroup} from './templates';
 
@@ -37,14 +38,11 @@ function Events({point,entry,withConditions=false}:{point:Point;entry:TraceGroup
 
 function Stage({title,stage,trace,entry,children}:{title:string;stage:TraceStage;trace:TemplateTrace;entry:TraceGroup;children:ReactNode}){
  const promptId=entry.prompt_ids[stage];
- return <details data-trace-stage={stage} name="template-trace-stage">
-  <summary>{title}</summary>
-  <div className="template-trace-stage-body">
+ return <TraceStagePanel title={title} stage={stage}>
    {promptId?<details><summary>原始输入提示词</summary><pre>{trace.prompts[promptId]}</pre></details>:
     <p className="muted">此阶段无输入提示词记录。</p>}
    {children}
-  </div>
- </details>;
+ </TraceStagePanel>;
 }
 
 function SentenceTrace({loaded,entry,id}:{loaded:LoadedTrace;entry:TraceGroup;id:string}){

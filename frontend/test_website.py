@@ -65,6 +65,23 @@ class PublicHttpTests(unittest.TestCase):
         self.assertEqual(self.call('/os-tutorial/api/notes/n', 'PUT', {})[0], 401)
         self.assertEqual(self.call('/api/notes/catalog')[0], 404)
 
+    def test_bundle_submit_accepts_large_private_trace_with_login(self):
+        route = '/os-tutorial/api/proposals/note-bundle/submit'
+        self.assertEqual(self.call(route, 'POST', {})[0], 403)
+        self.login()
+        node = {'id':'heading','type':'heading','level':1,'title':'待审笔记'}
+        data = {'document':{'notes':[{'body':{'schema_version':6,'nodes':[node]},
+                 'metadata':{'id':'new-note','title':node['title'],'type':'other'}}]},
+                'detail':{'schema_version':1,'run_id':'run-1','notes':{'new-note':{'nodes':{
+                    node['id']:{'stage_ids':['stage'], 'generated_value':None}}}},
+                    'stages':{'stage':{'label':'字段生成','prompt':'a'*2_001_000}}}}
+        status, result, _ = self.call(route, 'POST', data)
+        self.assertEqual(status, 200, result)
+        proposal_id, = result['ids']
+        path = '/os-tutorial/api/proposals/'+proposal_id
+        self.assertEqual(len(self.call(path)[1]['trace']['stages']['stage']['prompt']), 2_001_000)
+        self.assertEqual(self.call(path,cookie='')[0], 401)
+
     def test_season_catalog_and_independent_empty_datasets(self):
         import json_store
         self.login()

@@ -1,11 +1,52 @@
 import {describe,expect,it} from 'vitest';
-import {FileNotesRepository,notesJournal,type BrowserDirectory} from './fileNotes';
+import {FileNotesRepository,fileNoteView,notesJournal,type BrowserDirectory} from './fileNotes';
+import {fileNoteCardSeason,fileNoteReading} from './fileNoteReading';
+import type {KnowledgeDocument} from './types';
 
 const path='other/例.json';
 const metaPath='other/例.meta.json';
 const body={schema_version:6,nodes:[{id:'title',type:'heading',level:1,title:'例'},{id:'original',type:'entry',key:'正文',show_key:false,value:'旧正文',extension:'保留'}],extension:{keep:true}};
 const row={id:'example',type:'other',title:'例',path:'knowledge/'+path,revision:'old',extension:'保留'};
 const metadata={...row,other_data:{keep:'原样'},body_sha256:'24ea5c3703a0b89ce583044e16bd6d74ef820ca5217da324c549ccfc202448ed'};
+
+it('projects schema 6 lineup facts and phase operations from the current file text',()=>{
+ const lineup={...row,type:'lineup' as const,seasons:['S2' as const],modes:['万象速决' as const],claim_annotations:[{id:'start',text_ref:'detail',display_ref:'phase'}]};
+ const document:KnowledgeDocument={schema_version:6,nodes:[
+  {id:'title',type:'heading',level:1,title:'阵容'},
+  {id:'intro',type:'heading',level:2,title:'核心原理'},
+  {id:'sections',type:'heading',level:2,title:'分阶段英雄与运营要点'},
+  {id:'early',type:'heading',level:3,title:'前期英雄组成与运营'},
+  {id:'phase',type:'entry',key:'运营',show_key:true,value:'更新后的操作'},
+  {id:'late-improve',type:'heading',level:3,title:'后期提升思路'},
+  {id:'improve',type:'entry',key:'正文',show_key:false,value:'提升输出'},
+ ],supporting_nodes:[{id:'detail',type:'entry',key:'前置',show_key:true,value:'触发条件'}],semantics:{
+  players:['player:1'],core_heroes:['card:1'],compositions:{early:[{hero:'card:1',necessity:'required',role:{$text:'phase'}}]},
+  matchups:[{target:'card:2',condition:{$text:'detail'},text:{$text:'detail',$format:'markdown'}}],
+  operation_routes:[{id:'route',name:'抢开局',phases:{early:['start'],middle:[],late:[]},variant_ids:[]}],
+ }};
+ const note=fileNoteView(lineup,document);
+ expect(note.modes).toEqual(['万象速决']);
+ expect(note.meta?.compositions).toEqual({early:[{hero:'card:1',necessity:'required',role:'更新后的操作'}],middle:[],late:[]});
+ expect(note.meta?.matchups).toEqual([{target:'card:2',condition:'触发条件',text:'**前置：** 触发条件'}]);
+ expect(note.document?.semantics).toBe(document.semantics);
+ const reading=fileNoteReading(note,lineup.claim_annotations);
+ expect(reading.sections.map(section=>section.title)).toEqual(['核心原理','分阶段英雄与运营要点']);
+ expect(reading.operations?.early).toEqual([{node_id:'phase',markdown:'**运营：** 更新后的操作',claim_refs:['start'],route_ids:['route'],route_names:['抢开局']}]);
+ expect(reading.operations?.improvement.map(operation=>operation.markdown)).toEqual(['提升输出']);
+});
+
+it('keeps legacy chapter content readable when lineup facts are empty',()=>{
+ const document:KnowledgeDocument={schema_version:6,semantics:{},nodes:[{id:'text',type:'entry',key:'正文',show_key:false,value:'旧正文'}]};
+ const note=fileNoteView({...row,type:'lineup'},document);
+ expect(note.meta?.compositions).toEqual({early:[],middle:[],late:[]});
+ expect(fileNoteReading(note).opening).toEqual(document.nodes);
+});
+
+it('uses the note season when the current library is for a different season',()=>{
+ expect(fileNoteCardSeason({seasons:['S2']},'S1')).toBe('S2');
+ expect(fileNoteCardSeason({seasons:['S1','S2']},'S2')).toBe('S2');
+ expect(fileNoteCardSeason({},'S2')).toBe('S1');
+});
 
 function fixture(){
  const files=new Map<string,string>([[path,JSON.stringify(body)],[metaPath,JSON.stringify(metadata).replace('"keep":"原样"','"keep":"原样","score":1.0')],['index.meta.json',JSON.stringify({schema_version:6,storage_version:2,notes:[row],aliases:{old:'example'},extension:[1]})]]);
@@ -58,13 +99,24 @@ describe('browser note files',()=>{
   expect(result.metadata.manual_semantics).toBe(true);
   expect(result.metadata.review_receipts).toEqual([]);
  });
- it('blocks deletion of a referenced entry before writing files',async()=>{
+ it('blocks deletion of a structurally referenced entry before writing files',async()=>{
   const workspace=fixture();
   workspace.files.set(metaPath,JSON.stringify({...metadata,claim_annotations:[{id:'old-claim',text_ref:'original'}]}));
   const repo=await workspace.open();const note=await repo.load('example');
-  await expect(repo.save(note,{document:{...note.body,nodes:note.body.nodes.slice(0,1)},seasons:['S1']})).rejects.toThrow('有证据关联指向已删除的条目');
+  await expect(repo.save(note,{document:{...note.body,nodes:note.body.nodes.slice(0,1),semantics:{overview:{$text:'original'}}},seasons:['S1']})).rejects.toThrow('有知识引用指向已删除的条目');
   expect(workspace.files.has(notesJournal)).toBe(false);
   expect(workspace.files.get(path)).toBe(note.files[0]);
+ });
+ it('allows removal of a paragraph with its own evidence and archives only that evidence',async()=>{
+  const workspace=fixture();
+  const removed={id:'old-claim',text_ref:'original',evidence:[{source:'original-source'}]};
+  const retained={id:'kept-claim',text_ref:'title',evidence:[{source:'kept-source'}]};
+  workspace.files.set(metaPath,JSON.stringify({...metadata,claim_annotations:[removed,retained]}));
+  const repo=await workspace.open();const note=await repo.load('example');
+  await repo.save(note,{document:{...note.body,nodes:note.body.nodes.slice(0,1)},seasons:['S1']});
+  const reopened=await (await workspace.open()).load('example');
+  expect(reopened.metadata.claim_annotations).toEqual([retained]);
+  expect(reopened.metadata.retired_claim_annotations).toEqual([removed]);
  });
  it('rejects a changed document and leaves both the edited file and index untouched',async()=>{
   const workspace=fixture();const repo=await workspace.open();const note=await repo.load('example');

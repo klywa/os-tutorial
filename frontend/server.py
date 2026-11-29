@@ -86,6 +86,17 @@ class Handler(BaseHTTPRequestHandler):
         identity=actor(self.server,self.headers.get('Cookie'))
         if path == '/api/auth/me':
             return self.response(200, session(self.server,self.headers.get('Cookie')))
+        if path in ('/api/local-workflow-notes', '/api/local-workflow-notes/file'):
+            if not identity or identity['role'] != 'admin':
+                return self.response(403, {'error': '只有本地管理员可以读取工作区笔记'})
+            from local_workflow_notes import listing, read
+            try:
+                query = parse_qs(urlsplit(self.path).query)
+                data = listing(self.server.root) if path.endswith('-notes') else read(self.server.root, query.get('name', [None])[0])
+                return self.response(200, data)
+            except KeyError as exc: return self.response(404, {'error': exc.args[0]})
+            except PermissionError as exc: return self.response(403, {'error': str(exc)})
+            except (ValueError, OSError) as exc: return self.response(400, {'error': str(exc)})
         try:
             season=seasons.selected(self.path)
         except ValueError as exc:
@@ -196,7 +207,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.response(404,{'error':'主题接口不存在'})
             if path == '/api/cards' or path.startswith('/api/cards/'):
                 if season!='S1':
-                    return self.response(200,seasons.cards(self.server.root,season,path),etag=True)
+                    root = self.server.root
+                    result = seasons.cards(root, season, path, shared_images=[
+                        (root/'entities/assets', 'index.json'), (root/'website-data', 'images.json')])
+                    if isinstance(result, Path):
+                        return seasons.send_card_image(self, result)
+                    return self.response(200, result, etag=True)
                 recover_before_read(self.server.root)
                 from card_images import image_fields, image_file
                 if '/images/' in path:
@@ -356,6 +372,17 @@ class Handler(BaseHTTPRequestHandler):
         identity=actor(self.server,self.headers.get('Cookie'))
         try:
             if not self.trusted():return self.response(403,{'error':'请求来源无效'})
+            if path == '/api/local-workflow-notes/file' and self.command == 'PUT':
+                if not identity or identity['role'] != 'admin':
+                    return self.response(403, {'error': '只有本地管理员可以保存工作区笔记'})
+                from local_workflow_notes import StaleFile, save
+                try:
+                    name = parse_qs(urlsplit(self.path).query).get('name', [None])[0]
+                    return self.response(200, save(self.server.root, name, payload(self, limit=128_000_000)))
+                except StaleFile as exc: return self.response(409, {'error': str(exc)})
+                except KeyError as exc: return self.response(404, {'error': exc.args[0]})
+                except PermissionError as exc: return self.response(403, {'error': str(exc)})
+                except (ValueError, OSError) as exc: return self.response(400, {'error': str(exc)})
             season=seasons.selected(self.path)
             if season!='S1' and seasons.protected_write(path):
                 payload(self)
@@ -389,6 +416,11 @@ class Handler(BaseHTTPRequestHandler):
                 from site_access import mutate_locks
                 return self.response(200,mutate_locks(self.server,identity,path,payload(self)))
             if is_proposal_path(path):
+                from site_access import NOTE_BUNDLE_SUBMIT, NOTE_BUNDLE_LIMIT, require_identity
+                if path==NOTE_BUNDLE_SUBMIT and self.command=='POST':
+                    require_identity(identity)
+                    return self.response(200,mutate_proposal(self.server,identity,path,self.command,
+                        payload(self,limit=NOTE_BUNDLE_LIMIT)))
                 return self.response(200,mutate_proposal(self.server,identity,path,self.command,payload(self)))
             if path=='/api/templates' or path.startswith('/api/templates/'):
                 import templates_http

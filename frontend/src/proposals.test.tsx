@@ -77,3 +77,22 @@ it('preserves an active draft revision so a remote edit produces a conflict inst
  const draft={...latest.proposed_node!,value:'本地正在编辑的改稿'};
  expect(proposalEditPayload(latest,draft,2,true,true)).toEqual({revision:2,proposed_node:draft,rebase:true});
 });
+it('previews each paragraph of a newly proposed note and exposes its trace without requiring a formal note',()=>{
+ const root={id:'h',type:'heading' as const,level:1,title:'新笔记'};
+ const entry={id:'p',type:'entry' as const,key:'打法',show_key:true,value:'候选段落'};
+ const item={id:'create',note_id:'new-note',note_title:root.title,kind:'create' as const,node_id:'h',section_id:'h',after_id:null,
+  base_node:null,proposed_node:root,proposed_document:{schema_version:6 as const,nodes:[root,entry]},
+  section_entries:[{node:entry,evidence_changes:[]}],has_trace:true,approval_group:{id:'group',proposal_ids:['create','another']},
+  author:'writer',revision:1,status:'pending',created_at:'',updated_at:''};
+ const html=renderToStaticMarkup(<ProposalCard item={item} onChanged={()=>{}} onLocate={()=>{}}/>);
+ expect(html).toContain('新建笔记');expect(html).toContain('候选段落');expect(html).toContain('溯源');
+ expect(html).toContain('确认关联的 2 条提案');expect(html).not.toContain('定位到原文');
+});
+it('opens encoded note links to other notes in the same file package',()=>{
+ const node={id:'p',type:'entry' as const,key:'正文',show_key:false,value:'见[新规则](新%20规则%28实际%29.json)'};
+ const body:KnowledgeDocument={schema_version:6,nodes:[node]};
+ const note={id:'n',type:'other',title:'规则',related:[]} as unknown as Note;
+ const html=renderToStaticMarkup(<JsonReading body={body} nodes={body.nodes} note={note} interactive={false}
+  fileTargets={[{id:'linked',path:'knowledge/other/新 规则(实际).json'}]} onNote={()=>{}}/>);
+ expect(html).toContain('<button class="link-button">新规则</button>');
+});

@@ -16,6 +16,7 @@ from save_timing import timed
 INDEX = 'knowledge/index.meta.json'
 JOURNAL = 'raw/knowledge/pending-json-save.json'
 NOTE_IMPORT_MAX_BYTES = 2_000_000
+LINEUP_MODES = ('万象大赛', '万象速决')
 
 
 def read(path, default=None):
@@ -118,6 +119,14 @@ def meta_path(path):
     return str(Path(path).with_suffix('.meta.json')).replace('\\', '/')
 
 
+def validate_modes(values, kind):
+    if kind != 'lineup':
+        raise ValueError('只有阵容笔记可以设置适用模式')
+    if (not isinstance(values, list) or any(value not in LINEUP_MODES for value in values)
+            or len(values) != len(set(values))):
+        raise ValueError('阵容适用模式须为不重复的万象大赛或万象速决')
+
+
 def check_record(record):
     body, meta = record['body'], record['metadata']
     document.validate(body)
@@ -129,6 +138,8 @@ def check_record(record):
     if meta['type']=='lineup' and (not isinstance(meta.get('aliases',[]),list)
             or any(not isinstance(value,str) for value in meta.get('aliases',[]))):
         raise ValueError('阵容别名必须是字符串列表')
+    if 'modes' in meta:
+        validate_modes(meta['modes'], meta['type'])
     folders={'lineup':'lineups','player':'players','other':'other'}
     if Path(meta.get('path','')).parent.as_posix() != 'knowledge/'+folders[meta['type']]:
         raise ValueError('正文路径必须位于对应知识目录')
@@ -184,7 +195,10 @@ def save(root, items, aliases=None, origin='save', review_refs=None, *, partial=
         if external: archives.extend(history_store.extract(record))
         ignored = {'revision', 'history', 'history_head', 'history_count'} if external else {'revision'}
         m['revision'] = digest({'body': record['body'], 'metadata': {k:v for k,v in m.items() if k not in ignored}})[:20]
-        rows.append({k:m.get(k) for k in ('id','type','title','path','player_id','revision','seasons')})
+        row = {k:m.get(k) for k in ('id','type','title','path','player_id','revision','seasons')}
+        if 'modes' in m:
+            row['modes'] = m['modes']
+        rows.append(row)
         changed.append(record)
         if old is not None: before.append(old)
     if partial:
@@ -501,7 +515,7 @@ def validate_semantics(root, record):
     from workspace import validate_meta
     fields={'required_factions','players','core_heroes','compositions','ban_conditions','matchups','operation_routes','late_variants','overview','major_variants','assessment'}
     semantics=project(record,public=True)['meta']
-    try:validate_meta(root,{k:v for k,v in semantics.items() if k in fields})
+    try:validate_meta(root,{k:v for k,v in semantics.items() if k in fields}, seasons=membership(record['metadata']))
     except (TypeError,AttributeError,KeyError) as exc:raise ValueError('阵容结构格式无效，请检查阶段成员与运营条件') from exc
 
 
@@ -574,7 +588,7 @@ def reader_index(root):
     return read(Path(root) / INDEX, {'notes': []})['notes']
 
 
-def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False, _locked=False):
+def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False, _locked=False, _prepare=False):
     from contextlib import nullcontext
     from workspace import Conflict, store_lock
     with nullcontext() if _locked else store_lock(root, wait=True):
@@ -586,8 +600,10 @@ def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False
         meta, body = record['metadata'], record['body']
         if payload.get('revision') != meta['revision']:
             raise Conflict('笔记已更新，请重新载入后合并草稿')
-        if set(payload) - {'revision', 'document', 'aliases', 'title', 'restore_version', 'seasons'}:
+        if set(payload) - {'revision', 'document', 'aliases', 'title', 'restore_version', 'seasons', 'modes'}:
             raise ValueError('请通过结构化JSON正文编辑知识')
+        if 'modes' in payload:
+            validate_modes(payload['modes'], meta['type'])
         incoming = document.clean_labels(payload.get('document', body))
         document.validate(incoming)
         # Supporting evidence and structured semantics are maintained by the
@@ -691,11 +707,14 @@ def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False
             from workspace import Conflict
             if any(r['id'] != nid and r['type'] == meta['type'] and (r['title'] == title or (meta['type'] == 'player' and r.get('player_id') == meta.get('player_id'))) and set(seasons).intersection(membership(r)) for r in reader_index(root)):
                 raise Conflict('该赛季已有同名笔记，请先调整其适用赛季')
-        if seasons != membership(meta) or incoming != body or _entry_evidence or payload.get('aliases', meta.get('aliases', [])) != meta.get('aliases', []):
+        modes_changed = 'modes' in payload and payload['modes'] != meta.get('modes')
+        if seasons != membership(meta) or modes_changed or incoming != body or _entry_evidence or payload.get('aliases', meta.get('aliases', [])) != meta.get('aliases', []):
             import wxq
             meta.setdefault('history', []).append({'at': wxq.now(), 'origin': 'manual', 'previous': snapshot(before)})
             meta['seasons'] = seasons
             meta['aliases'] = payload.get('aliases', meta.get('aliases', []))
+            if modes_changed:
+                meta['modes'] = deepcopy(payload['modes'])
             record['body'] = incoming
         if payload.get('restore_version'):
             from note_review import restore_evidence
@@ -703,6 +722,10 @@ def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False
         if record['body'] != before['body']:
             meta['review_receipts'] = deepcopy(_review or [])
         validate_semantics(root,record)
+        if _prepare:
+            if not _locked:
+                raise ValueError('准备批量写入前必须持有知识写入锁')
+            return record
         saved = save(root, [record], origin='review' if _review else 'history_merge' if payload.get('restore_version') else 'manual', review_refs=_review, partial=True)
         return project(saved[0] if saved else record, public=public)
 
@@ -810,6 +833,11 @@ def create(root, payload):
             creation['seasons'] = seasons
         if 'document' in payload:
             creation['document'] = payload['document']
+        uploaded_metadata = unpack_note(payload['document'])[1] if 'document' in payload else {}
+        if 'modes' in payload or 'modes' in uploaded_metadata:
+            modes = payload['modes'] if 'modes' in payload else uploaded_metadata['modes']
+            validate_modes(modes, kind)
+            creation['modes'] = modes
         fingerprint = digest(creation)
         old = next((r for r in items if r['metadata'].get('creation', {}).get('request_id') == request), None)
         if old:
@@ -828,6 +856,8 @@ def create(root, payload):
         metadata = {'id': 'note-' + hashlib.sha256(request.encode()).hexdigest()[:24], 'type': kind, 'title': title,
                     'path': path, 'seasons': seasons, 'aliases': payload.get('aliases', []),
                     'player_id': player, 'creation': {'request_id': request, 'payload_hash': fingerprint}}
+        if 'modes' in creation:
+            metadata['modes'] = creation['modes']
         if 'document' in payload:
             if not isinstance(metadata['aliases'], list) or any(not isinstance(value, str) for value in metadata['aliases']):
                 raise ValueError('别名须为文字列表')
@@ -910,6 +940,8 @@ def commit(root, incoming, *, retire=None):
                     raise Conflict('知识已更新，请读取最新正文与附件后合并')
                 if meta.get('player_id') != previous['metadata'].get('player_id'):
                     raise ValueError('既有笔记不能改绑棋手')
+                if 'modes' in previous['metadata']:
+                    meta.setdefault('modes', deepcopy(previous['metadata']['modes']))
                 protected = manual_nodes(previous)
                 refs = record.pop('review_refs', [])
                 from note_review import authorize

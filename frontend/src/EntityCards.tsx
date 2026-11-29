@@ -6,14 +6,15 @@ import type {ClipboardEvent, ReactNode,ReactElement,RefObject} from 'react';
 import {createPortal} from 'react-dom';
 import {api} from './model';
 import {activeWorkspace,cachedEntry} from './readerCache';
-import {loadCardCatalog,cardPath,cardVersion,checkCardVersion,cardCategories as categoryNames} from './cardCatalog';
+import {loadCardCatalog,cardPath,cardSeasonPath,cardVersion,checkCardVersion,cardCategories as categoryNames} from './cardCatalog';
 import type {CardDetail,CardKeyword,CardSummary} from './types';
 import {splitEntities,resolveCandidates,heroVersions,cardIndex} from './entityText';
 import {DockSelection} from './dockSelection';
 import {rankCards} from './cardCompletionSearch';
 import {CardTags,canShowCardTags} from './CardTags';
-import {currentSeason} from './seasons';
-const CardContext=createContext<CardSummary[]>([]),ReferenceContext=createContext<string[]>([]);
+import {currentSeason,type Season} from './seasons';
+const noCards:CardSummary[]=[];
+const CardContext=createContext<{cards:CardSummary[];season?:Season}>({cards:noCards}),ReferenceContext=createContext<string[]>([]);
 const details=new Map<string,Promise<CardDetail>>();
 onSessionReset(()=>details.clear());
 type Dock={wide:boolean;noteTools:boolean;target:HTMLDivElement|null;selection:DockSelection};
@@ -97,28 +98,32 @@ export function ReadingCards({children,noteTools=false,cardSearch=noteTools,alwa
  </DockContext.Provider>;
 }
 export {categoryNames};
-export function getCard(id:string,version=cardVersion()){const key=cardPath(id,version);if(!details.has(key)){const request=api<CardDetail>(key).catch(e=>{if(details.get(key)===request)details.delete(key);throw e;});details.set(key,request);}return details.get(key)!;}
-export function CardProvider({children,enabled=true}:{children:ReactNode;enabled?:boolean}){
+export function getCard(id:string,version=cardVersion(),season?:Season){const key=cardPath(id,version,season??currentSeason());if(!details.has(key)){const request=api<CardDetail>(key).catch(e=>{if(details.get(key)===request)details.delete(key);throw e;});details.set(key,request);}return details.get(key)!;}
+export function CardProvider({children,enabled=true,season:requestedSeason}:{children:ReactNode;enabled?:boolean;season?:Season}){
  const publicMode=useAuth().session.mode==='public';
- const [cards,setCards]=useState<CardSummary[]>([]),[active,setActive]=useState(enabled);
+ const season=requestedSeason??currentSeason();
+ const [catalogState,setCatalogState]=useState<{season:Season;cards:CardSummary[]}>(),[active,setActive]=useState(enabled);
  useEffect(()=>{if(enabled)setActive(true);},[enabled]);
  useEffect(()=>{
   if(!active)return;let alive=true,epoch=0;
+  const show=(cards:CardSummary[])=>setCatalogState({season,cards});
   const refresh=()=>{const current=++epoch,workspace=activeWorkspace();let fresh=false;
-   if(!publicMode&&currentSeason()==='S1')void cachedEntry<CardSummary[]>('cards',workspace).then(c=>{if(alive&&current===epoch&&!fresh&&c)setCards(c.value);});
-   void (publicMode?checkCardVersion().then(()=>loadCardCatalog(workspace)):loadCardCatalog(workspace)).then(c=>{if(alive&&current===epoch&&c.every(card=>(card.catalog_version??'')===cardVersion(workspace))){fresh=true;setCards(c);}}).catch(()=>{});
+   if(!publicMode&&season==='S1')void cachedEntry<CardSummary[]>(cardSeasonPath('cards',requestedSeason),workspace).then(c=>{if(alive&&current===epoch&&!fresh&&c)show(c.value);});
+   void (publicMode?checkCardVersion(requestedSeason,workspace).then(()=>loadCardCatalog(workspace,requestedSeason)):loadCardCatalog(workspace,requestedSeason)).then(c=>{if(alive&&current===epoch&&c.every(card=>(card.catalog_version??'')===cardVersion(workspace,season))){fresh=true;show(c);}}).catch(()=>{});
   };
-  const catalog=(event:Event)=>{const value=(event as CustomEvent<{cards:CardSummary[];workspace:string;epoch:number;version:string}>).detail;if(alive&&value.workspace===activeWorkspace()&&value.epoch===requestGeneration()&&value.version===cardVersion(value.workspace))setCards(value.cards);};
+  const catalog=(event:Event)=>{const value=(event as CustomEvent<{cards:CardSummary[];workspace:string;epoch:number;version:string;season:Season}>).detail;if(alive&&value.season===season&&value.workspace===activeWorkspace()&&value.epoch===requestGeneration()&&value.version===cardVersion(value.workspace,season))show(value.cards);};
   window.addEventListener('cards-catalog',catalog);
   window.addEventListener('cards-version-changed',refresh);
   refresh();window.addEventListener('reader-workspace',refresh);
   return()=>{alive=false;window.removeEventListener('reader-workspace',refresh);window.removeEventListener('cards-catalog',catalog);window.removeEventListener('cards-version-changed',refresh);};
- },[active,publicMode]);
- return <CardContext.Provider value={cards}>{children}</CardContext.Provider>;
+ },[active,publicMode,requestedSeason,season]);
+ const cards=catalogState?.season===season?catalogState.cards:noCards;
+ const context=useMemo(()=>({cards,season:requestedSeason}),[cards,requestedSeason]);
+ return <CardContext.Provider value={context}>{children}</CardContext.Provider>;
 }
 export function EntityScope({references,children}:{references:string[];children:ReactNode}){return <ReferenceContext.Provider value={references}>{children}</ReferenceContext.Provider>;}
-export function useCards(){return useContext(CardContext);}
-export function CardImage({card,large=false}:{card?:CardSummary;large?:boolean}){const [bad,setBad]=useState(false);const url=large?card?.image_url||card?.thumb_url:card?.thumb_url||card?.image_url;useEffect(()=>setBad(false),[url]);return url&&!bad?<img className={large?'official-card-image':'official-card-thumb'} src={appUrl(url)} alt={card?.name??'卡牌'} loading="lazy" onError={()=>{setBad(true);const version=card?.catalog_version;if(version)void checkCardVersion().then(state=>{if(state.version!==version)window.dispatchEvent(new Event("cards-version-changed"));}).catch(()=>{});}}/>:<span className={large?'card-image-placeholder large':'card-image-placeholder'}>{card?.name??'未配置'}</span>;}
+export function useCards(){return useContext(CardContext).cards;}
+export function CardImage({card,large=false}:{card?:CardSummary;large?:boolean}){const {season}=useContext(CardContext);const [bad,setBad]=useState(false);const url=large?card?.image_url||card?.thumb_url:card?.thumb_url||card?.image_url;useEffect(()=>setBad(false),[url]);return url&&!bad?<img className={large?'official-card-image':'official-card-thumb'} src={appUrl(url)} alt={card?.name??'卡牌'} loading="lazy" onError={()=>{setBad(true);const version=card?.catalog_version;if(version)void checkCardVersion(season).then(state=>{if(state.version!==version)window.dispatchEvent(new Event("cards-version-changed"));}).catch(()=>{});}}/>:<span className={large?'card-image-placeholder large':'card-image-placeholder'}>{card?.name??'未配置'}</span>;}
 type EntityPreviewButton={ref:RefObject<HTMLButtonElement|null>;className:string;ariaLabel:string;disabled:boolean;onClick:()=>void};
 export function EntityChip({ids,label,portrait=false,inline=false,mirrorHover,previewButton}:{ids:string[];label?:string;portrait?:boolean;inline?:boolean;mirrorHover?:boolean;previewButton?:EntityPreviewButton}){
  const dock=useContext(DockContext),token=useId();
@@ -133,7 +138,8 @@ export function EntityChip({ids,label,portrait=false,inline=false,mirrorHover,pr
  const [position,setPosition]=useState({top:0,left:0});
  const byId=cardIndex(cards).byId,versions=heroVersions(cards,candidates);
  const matches=[...new Set(candidates)].flatMap(id=>{const card=byId.get(id);return card?[card]:[];});
- const card=versions[0]??(matches.length===1?matches[0]:undefined);
+ const exact=matches.length===1?matches[0]:undefined;
+ const card=(portrait?exact:undefined)??versions[0]??exact;
  function clear(){clearTimeout(timer.current);}function close(){clear();if(dock?.wide)dock.selection.close();setOpen(false);setPinned(false);}
  function show(pin=false){clear();if(dock?.wide){dock.selection.select(token,pin);return;}const rect=anchor.current?.getBoundingClientRect();if(rect)setPosition({top:Math.min(rect.bottom+6,window.innerHeight-280),left:Math.max(8,Math.min(rect.left,window.innerWidth-368))});setOpen(true);}
  function leave(){clear();if(dock?.wide)return;if(!pinned)timer.current=setTimeout(()=>setOpen(false),170);}
@@ -173,13 +179,14 @@ export function CardKeywords({keywords}:{keywords?:CardKeyword[]}){
 }
 function CardVersion({card,heading}:{card?:CardSummary;heading?:string}){
  const dock=useContext(DockContext);
+ const {season}=useContext(CardContext);
  const [detail,setDetail]=useState<CardDetail|null>(null),[error,setError]=useState(''),[full,setFull]=useState(false);
- const id=card?.id,version=card?.catalog_version??'',key=id?cardPath(id,version):'';
- useEffect(()=>{if(!id)return;let alive=true;setDetail(null);setError('');void getCard(id,version).then(d=>{if(alive)setDetail(d);}).catch(e=>{if(alive)setError(e.message);});return()=>{alive=false;};},[id,key,version]);
+ const id=card?.id,version=card?.catalog_version??'';
+ useEffect(()=>{if(!id)return;let alive=true;setDetail(null);setError('');void getCard(id,version,season).then(d=>{if(alive)setDetail(d);}).catch(e=>{if(alive)setError(e.message);});return()=>{alive=false;};},[id,version,season]);
  return <section className="card-version" aria-label={heading}>
  {heading&&<h3 className="card-version-heading">{heading}</h3>}
  <div className="popover-card"><CardImage card={card} large/><div><p className="muted">{categoryNames[card?.category??'']}{card?.tier!=null?` · ${card.tier}品阶`:''}{card?.faction?.name?` · ${card.faction.name}`:''}</p><p>{card?.effect||'资料未提供'}</p></div></div>
- {dock?.wide&&card&&canShowCardTags(currentSeason(),card.category)&&<CardTags key={card.id} id={card.id} compact/>}
+ {dock?.wide&&card&&canShowCardTags(season??currentSeason(),card.category)&&<CardTags key={card.id} id={card.id} season={season} compact/>}
  <CardKeywords keywords={detail?.keywords??card?.keywords}/>
  {error?<p className="error" role="alert">{error}</p>:!detail?<p className="muted">正在载入技能…</p>:<>{detail.skills_source&&detail.skills_source!==detail.id&&<p className="muted">官网未单列本卡技能，以下来自对应普通英雄。</p>}{detail.skills.slice(0,full?undefined:1).map(s=><section key={s.id}><strong>{s.name}</strong><p>{s.effect}</p>{full&&s.enhancements.map((e,i)=><p key={i}>{e.level}级：{e.effect}</p>)}</section>)}{full&&<dl>{Object.entries(detail.stats).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}<button className="link-button" onClick={()=>setFull(!full)}>{full?'收起完整详情':'查看完整卡牌详情'}</button></>}
  </section>;

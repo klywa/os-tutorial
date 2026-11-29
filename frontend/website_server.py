@@ -166,7 +166,12 @@ def handler_class(base):
                     else:value=note
                     return self.response(200,sanitize(value),etag=True)
                 if season!='S1' and (path=='/api/cards' or path.startswith('/api/cards/')):
-                    return self.response(200,sanitize(seasons.cards(root,season,path)),etag=True)
+                    from card_publication import resolve
+                    shared = [(resolve(root, self.server.state_dir)[0], 'images.json')] if path != '/api/cards/status' else []
+                    result = seasons.cards(root, season, path, shared_images=shared)
+                    if isinstance(result, Path):
+                        return seasons.send_card_image(self, result)
+                    return self.response(200, sanitize(result), etag=True)
                 if path=='/api/cards/status':
                     from card_publication import status
                     return self.response(200,status(root,self.server.state_dir))
@@ -228,7 +233,7 @@ def handler_class(base):
             from save_timing import begin
             begin()
             from website_sync import SyncBusy, SyncBlocked, save_lock
-            from site_access import is_proposal_path,mutate_proposal
+            from site_access import is_proposal_path,mutate_proposal,NOTE_BUNDLE_SUBMIT,NOTE_BUNDLE_LIMIT,require_identity
             from proposals import ProposalForbidden
             from edit_locks import EditLocked
             try:
@@ -257,7 +262,10 @@ def handler_class(base):
                 if self.headers.get('Transfer-Encoding'):raise ValueError('不支持此请求格式')
                 length=int(self.headers.get('Content-Length','0'))
                 note_create=path=='/api/notes' and self.command=='POST'
-                if not 0<length<=2_000_000+(16_384 if note_create else 0):raise ValueError('请求大小无效')
+                bundle=path==NOTE_BUNDLE_SUBMIT and self.command=='POST'
+                if bundle:require_identity(self.actor())
+                limit=NOTE_BUNDLE_LIMIT if bundle else 2_000_000+(16_384 if note_create else 0)
+                if not 0<length<=limit:raise ValueError('请求大小无效')
                 self._body_read=True
                 data=json.loads(self.rfile.read(length))
                 if not isinstance(data,dict):raise ValueError('请求必须为对象')

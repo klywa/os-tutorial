@@ -1,6 +1,7 @@
 import {activeWorkspace,cachedGet} from './readerCache';
 import {onSessionReset,requestGeneration,assertRequestGeneration} from './sessionRequest';
 import {api} from './model';
+import {currentSeason,type Season} from './seasons';
 import type {CardSummary} from './types';
 
 export const cardCategories:Record<string,string>={heroes:'英雄',players:'棋手',equipment:'装备',talents:'天赋','effect-cards':'效果牌','player-skills':'棋手技能',derivatives:'衍生物'};
@@ -10,24 +11,27 @@ const versions=new Map<string,string>();
 const statusRequests=new Map<string,Promise<CardStatus>>();
 export type CardStatus={version:string;state:string;last_check?:string;last_success?:string;next_check?:string;error?:string|null};
 onSessionReset(()=>{pending.clear();versions.clear();statusRequests.clear();});
-export function cardVersion(workspace=activeWorkspace()){return versions.get(workspace)||'';}
-export function cardPath(id:string,version=cardVersion()){return 'cards/'+encodeURIComponent(id)+(version?'?version='+encodeURIComponent(version):'');}
-export function checkCardVersion(){
- const epoch=requestGeneration(),workspace=activeWorkspace(),key=epoch+'|'+workspace;
+const versionKey=(workspace:string,season:Season)=>workspace+'|'+season;
+export function cardVersion(workspace=activeWorkspace(),season=currentSeason()){return versions.get(versionKey(workspace,season))||'';}
+export function cardSeasonPath(path:string,season?:Season){return season?path+(path.includes('?')?'&':'?')+'season='+season:path;}
+export function cardPath(id:string,version=cardVersion(),season?:Season){return cardSeasonPath('cards/'+encodeURIComponent(id)+(version?'?version='+encodeURIComponent(version):''),season);}
+export function checkCardVersion(season?:Season,workspace=activeWorkspace()){
+ const epoch=requestGeneration(),scope=versionKey(workspace,season??currentSeason()),key=epoch+'|'+scope;
  const old=statusRequests.get(key);if(old)return old;
- const request=api<CardStatus>('cards/status').then(value=>{assertRequestGeneration(epoch);versions.set(workspace,value.version);return value;});
+ const request=api<CardStatus>(cardSeasonPath('cards/status',season)).then(value=>{assertRequestGeneration(epoch);versions.set(scope,value.version);return value;});
  statusRequests.set(key,request);
  const clear=()=>{if(statusRequests.get(key)===request)statusRequests.delete(key);};void request.then(clear,clear);return request;
 }
 /** Coalesce card enhancement reads without sharing knowledge across identities/workspaces. */
-export function loadCardCatalog(workspace=activeWorkspace()){
- const epoch=requestGeneration(),version=cardVersion(workspace),key=epoch+'|'+workspace+'|'+version;
+export function loadCardCatalog(workspace=activeWorkspace(),requestedSeason?:Season){
+ const season=requestedSeason??currentSeason();
+ const epoch=requestGeneration(),version=cardVersion(workspace,season),key=epoch+'|'+versionKey(workspace,season)+'|'+version;
  let request=pending.get(key);
  if(!request){
-  request=cachedGet<CardSummary[]>('cards'+(version?'?version='+encodeURIComponent(version):''),{workspace}).then(cards=>{
-   assertRequestGeneration(epoch);if(cardVersion(workspace)!==version)throw new Error('卡牌版本已更新，请重新载入');
+  request=cachedGet<CardSummary[]>(cardSeasonPath('cards'+(version?'?version='+encodeURIComponent(version):''),requestedSeason),{workspace}).then(cards=>{
+   assertRequestGeneration(epoch);if(cardVersion(workspace,season)!==version)throw new Error('卡牌版本已更新，请重新载入');
    const result=version?cards.map(card=>({...card,catalog_version:version})):cards;
-   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('cards-catalog',{detail:{cards:result,workspace,epoch,version}}));return result;
+   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('cards-catalog',{detail:{cards:result,workspace,epoch,version,season}}));return result;
   });pending.set(key,request);
   const clear=()=>{if(pending.get(key)===request)pending.delete(key);};
   void request.then(clear,clear);

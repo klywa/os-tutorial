@@ -14,6 +14,8 @@ it('highlights structured fields in reading without changing Markdown or clipboa
  const render=(type:Note['type'],text=value)=>renderToStaticMarkup(<JsonReading body={body} nodes={[{...entry,value:text}]} note={{...note,type}} onNote={()=>{}}/>);
  const html=render('lineup');
  for(const field of ['觉醒需求：','等级投入:','购买策略：','获得途径：'])expect(html).toContain('<strong>'+field+'</strong>');
+ const hero=render('lineup','作用：前排。　使用技巧：先选目标。　适合装备：待补充（填写装备正式名称。）　获得途径：通过天赋获得。');
+ for(const field of ['作用：','使用技巧：','适合装备：','获得途径：'])expect(hero).toContain('<strong>'+field+'</strong>');
  expect(html).toContain('<strong>比例：</strong>');
  for(const field of ['出售时机：','上阵时机：'])expect(html).not.toContain('<strong>'+field+'</strong>');
  expect(html).toContain('<code>上阵时机：示例</code>');

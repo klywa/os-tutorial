@@ -134,6 +134,7 @@ class ProposalStore:
                 conn.execute('PRAGMA synchronous=FULL')
                 conn.execute('CREATE TABLE IF NOT EXISTS proposals (id TEXT PRIMARY KEY, data TEXT NOT NULL)')
                 conn.execute('CREATE TABLE IF NOT EXISTS proposal_audit (id TEXT PRIMARY KEY, note_id TEXT, proposal_id TEXT, kind TEXT, created_at TEXT, data TEXT NOT NULL)')
+                conn.execute('CREATE TABLE IF NOT EXISTS note_bundles (id TEXT PRIMARY KEY, result TEXT NOT NULL, detail TEXT)')
                 conn.commit()
                 conn.execute('BEGIN IMMEDIATE')
             else:
@@ -161,6 +162,17 @@ class ProposalStore:
         return json.loads(row[0])
 
     @staticmethod
+    def _bundle_get(conn,batch):
+        row=conn.execute('SELECT result, detail IS NOT NULL FROM note_bundles WHERE id=?',(batch,)).fetchone()
+        return (json.loads(row[0]), bool(row[1])) if row else (None, False)
+
+    @staticmethod
+    def _bundle_put(conn,batch,result,detail):
+        conn.execute('INSERT INTO note_bundles(id,result,detail) VALUES (?,?,?) '
+                     'ON CONFLICT(id) DO UPDATE SET result=excluded.result, detail=excluded.detail',
+            (batch,json.dumps(result,ensure_ascii=False),json.dumps(detail,ensure_ascii=False) if detail else None))
+
+    @staticmethod
     def _access(actor,item):
         if _authority(actor)!='admin' and item['author']!=actor['username']:
             raise ProposalForbidden('不能访问他人的提案')
@@ -184,6 +196,8 @@ class ProposalStore:
                 return True
             return _section(nodes,item['node_id'])!=context['section']
         if item['node_id'] in byid:return True
+        if item['_context'].get('bundle_section') and any(node['id'] in byid for node in item['section_nodes']):
+            return True
         if source := context.get('sibling_of'):
             try:
                 _, boundary = sibling_boundary(nodes, source)
@@ -212,9 +226,10 @@ class ProposalStore:
         if item['status']=='pending':
             try:
                 record=record or self._note(item['note_id'])
-                result['conflict']=self._conflict(item,record)
+                result['conflict']=item['kind']=='create' or self._conflict(item,record)
                 result['current_node']=next((deepcopy(n) for n in record['body']['nodes'] if n['id']==item['node_id']),None)
-            except (KeyError,ValueError):result['conflict']=True;result['current_node']=None
+            except KeyError:result['conflict']=item['kind']!='create';result['current_node']=None
+            except ValueError:result['conflict']=True;result['current_node']=None
         return result
 
     def list(self,actor,note_id=None,status=None,author=None):
@@ -245,7 +260,12 @@ class ProposalStore:
         with self._db(write=False) as conn:
             item=self._get(conn,pid)
             self._access(actor,item)
-            return self._public(item)
+            public=self._public(item)
+            if item.get('has_trace'):
+                from note_bundle import trace_for_item
+                row=conn.execute('SELECT detail FROM note_bundles WHERE id=?',(item['_batch'],)).fetchone()
+                if row and row[0]:public['trace']=trace_for_item(json.loads(row[0]),item)
+            return public
 
     def annotate(self, actor, pid, payload, annotation_id=None):
         role = _authority(actor)
@@ -318,6 +338,10 @@ class ProposalStore:
         with self._db(write=False) as conn:
             if EditLocks.replay(conn,key,payload) is not None:return json_store.resolve_note(self.root,payload['note_id'])
         return None
+
+    def submit_bundle(self,actor,payload):
+        from note_bundle import submit
+        return submit(self,actor,payload)
 
     def apply_changes(self,actor,payload):
         _authority(actor)
@@ -429,6 +453,8 @@ class ProposalStore:
             if not _recover:self._private_ready()
             item=self._get(conn,pid);self._access(actor,item);self._revision(item,payload)
             if item['status']!='pending':raise Conflict('已处理提案不能修改')
+            if item['kind']=='create' or item['_context'].get('bundle_section') or item.get('approval_group'):
+                raise ValueError('整篇、章节或联动提案请在文件中修改后重新送审')
             before = deepcopy(item)
             record=self._note(item['note_id']) if 'evidence_changes' in item else None
             self._confirm_draft_evidence(item,payload,record)
@@ -511,13 +537,20 @@ class ProposalStore:
                 and not r['_context'].get('sibling_of')
                 and r['_context']['left']==ctx['left'] and r['_context']['right']==ctx['right']
                 and r['status']=='approved' and r['node_id'] in ids
-                and _section(nodes,r['node_id'])==ctx['section']
+                and (r['_context'].get('bundle_section') and r['_context']['section']==ctx['section']
+                     or _section(nodes,r['node_id'])==ctx['section'])
                 and ids.index(r['node_id'])>ids.index(ctx['left'])
                 and (ctx['right'] is None or ids.index(r['node_id'])<ids.index(ctx['right']))]
             later=sorted([r for r in siblings if r['order']>item['order']],key=lambda r:r['order'])
             earlier=sorted([r for r in siblings if r['order']<item['order']],key=lambda r:r['order'])
-            position=ids.index(later[0]['node_id']) if later else ids.index(earlier[-1]['node_id'])+1 if earlier else ids.index(ctx['left'])+1
-            nodes.insert(position,deepcopy(item['proposed_node']))
+            if later:
+                position=ids.index(later[0]['node_id'])
+            elif earlier:
+                preceding=earlier[-1]['node_id']
+                position=ids.index(preceding)+len(_scope(nodes,preceding))
+            else:
+                position=ids.index(ctx['left'])+1
+            nodes[position:position]=deepcopy(item.get('section_nodes',[item['proposed_node']]))
         return json_document.clean_labels(body)
 
     def action(self,actor,pid,action,payload,*,_recover=True):
@@ -544,7 +577,12 @@ class ProposalStore:
             self._revision(item,payload)
             if item['status']!='pending':raise Conflict('提案已经处理')
             if action=='withdraw' and actor['username']!=item['author']:raise ProposalForbidden('只有作者可撤回')
-            if action=='approve':
+            grouped=item['kind']=='create' or item['_context'].get('bundle_section') or item.get('approval_group')
+            if grouped:
+                if with_draft:raise ValueError('整篇、章节或联动提案请先核对文件版本')
+                from note_bundle_approval import review
+                item=review(self,conn,item,actor,action)
+            elif action=='approve':
                 before = deepcopy(item)
                 record=self._note(item['note_id'])
                 if self._conflict(item,record):raise Conflict('正文或插入锚点已变化，请重新合并')
@@ -585,9 +623,10 @@ class ProposalStore:
                 else:item['result_revision']=record['metadata']['revision']
                 if with_draft:locks.release_in(conn,actor,payload['client_id'],[payload['lease']])
                 feedback.record(conn, receipt.get('draft_audit'))
-            item.update(status={'approve':'approved','reject':'rejected','withdraw':'withdrawn'}[action],
-                reviewed_by=actor['username'],revision=item['revision']+1,updated_at=_now())
-            self._put(conn,item)
+            if not grouped:
+                item.update(status={'approve':'approved','reject':'rejected','withdraw':'withdrawn'}[action],
+                    reviewed_by=actor['username'],revision=item['revision']+1,updated_at=_now())
+                self._put(conn,item)
         if action=='approve':self._clear_receipt()
         return self._public(item)
 
@@ -598,40 +637,47 @@ class ProposalStore:
             if not receipt:return
             if receipt['workspace']!=str(self.root.resolve()):
                 raise Conflict('审批回执属于旧工作目录，请先在原版本恢复再切换发布目录')
-            with store_lock(self.root,wait=True):
-                json_store.recover(self.root)
-                record=self._note(receipt['note_id'])
-            from knowledge_history import history_entries
-            history=history_entries(self.root,record)
-            index=receipt['history_index']
-            transition=history[index].get('previous',{}) if len(history)>index else {}
-            after=history[index+1].get('previous',{}) if len(history)>index+1 else record
-            # Bind the receipt to the exact new history transition, rather than
-            # accepting an identical body that happened to exist long ago.
-            applied=(transition.get('metadata',{}).get('revision')==receipt['pre_revision']
-                and transition.get('body')==receipt['pre_body'] and after.get('body')==receipt['post_body'])
-            if applied and 'entry_evidence' in receipt:
-                for node_id, base_claims, changes in json_store.entry_evidence_batches(receipt['entry_evidence']):
-                    by_id={claim['id']:claim for claim in json_store.entry_claims(after,node_id)}
-                    applied=applied and json_store.entry_claims(transition,node_id)==base_claims and all(
-                        change['claim_id'] in by_id
-                        and by_id[change['claim_id']].get('evidence')==change['evidence']
-                        and by_id[change['claim_id']].get('inference')==change['inference']
-                        for change in changes)
-            if applied:
-                from edit_locks import EditLocks
-                EditLocks.recover_receipt(conn,receipt)
-            if applied and receipt.get('kind')!='entry-save':
-                item=self._get(conn,receipt['proposal_id'])
-                if item['status']!='approved':
-                    if 'proposed_node' in receipt:item['proposed_node']=receipt['proposed_node']
-                    item.update(status='approved',reviewed_by=receipt['reviewed_by'],revision=item['revision']+1,
-                        result_revision=after['metadata']['revision'],updated_at=_now())
-                    self._put(conn,item)
-                    feedback.record(conn, receipt.get('draft_audit'))
+            if 'bundle_expected' in receipt:
+                from note_bundle_approval import recover
+                recover(self,conn,receipt)
+            else:
+                self._recover_single(conn,receipt)
         # A receipt before canonical preparation is harmless: leave pending and
         # let the next explicit approval compare the current target again.
         self._clear_receipt()
+
+    def _recover_single(self,conn,receipt):
+        with store_lock(self.root,wait=True):
+            json_store.recover(self.root)
+            record=self._note(receipt['note_id'])
+        from knowledge_history import history_entries
+        history=history_entries(self.root,record)
+        index=receipt['history_index']
+        transition=history[index].get('previous',{}) if len(history)>index else {}
+        after=history[index+1].get('previous',{}) if len(history)>index+1 else record
+        # Bind the receipt to the exact new history transition, rather than
+        # accepting an identical body that happened to exist long ago.
+        applied=(transition.get('metadata',{}).get('revision')==receipt['pre_revision']
+            and transition.get('body')==receipt['pre_body'] and after.get('body')==receipt['post_body'])
+        if applied and 'entry_evidence' in receipt:
+            for node_id, base_claims, changes in json_store.entry_evidence_batches(receipt['entry_evidence']):
+                by_id={claim['id']:claim for claim in json_store.entry_claims(after,node_id)}
+                applied=applied and json_store.entry_claims(transition,node_id)==base_claims and all(
+                    change['claim_id'] in by_id
+                    and by_id[change['claim_id']].get('evidence')==change['evidence']
+                    and by_id[change['claim_id']].get('inference')==change['inference']
+                    for change in changes)
+        if applied:
+            from edit_locks import EditLocks
+            EditLocks.recover_receipt(conn,receipt)
+        if applied and receipt.get('kind')!='entry-save':
+            item=self._get(conn,receipt['proposal_id'])
+            if item['status']!='approved':
+                if 'proposed_node' in receipt:item['proposed_node']=receipt['proposed_node']
+                item.update(status='approved',reviewed_by=receipt['reviewed_by'],revision=item['revision']+1,
+                    result_revision=after['metadata']['revision'],updated_at=_now())
+                self._put(conn,item)
+                feedback.record(conn, receipt.get('draft_audit'))
 
     def recovery_pending(self):
         return self.journal_path.is_file()

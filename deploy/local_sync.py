@@ -89,6 +89,13 @@ def allowed_local_path(path):
                 'banned-terms.md', 'catalog-v04.json', 'condition-syntax.md', 'event-examples.json',
                 'events.json', 'game-decisions.md', 'knowledge-types.json', 'sources.json', 'writing-strategy.md',
             }
+    if parts[:2] == ('workflow', 'knowledge_generation'):
+        return '/'.join(parts[2:]) in {
+            'README.md', 'hero_fields.py', 'lineup_overview.py', 'media.py', 'notes.py', 'run.py',
+            'test_media.py', 'test_run.py', 'knowledge/S1.json', 'knowledge/S2.json',
+            'prompts/asr_correction.md', 'prompts/knowledge_slots.md', 'prompts/knowledge_update.md',
+            'prompts/lineup_overview.md', 'references/slots.json', 'references/writing-strategy.md',
+        }
     if parts[0] in {'frontend','deploy','docs'} or path.startswith('.codex/skills/wanxiangqi-knowledge/'):
         return basename.endswith(('.py','.ts','.tsx','.js','.cjs','.mjs','.jsx','.json','.css','.html','.md','.txt','.ps1','.sh','.zsh',
                                   '.yml','.yaml','.toml','.service','.timer','.sudoers','.fragment'))

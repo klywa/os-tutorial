@@ -378,6 +378,15 @@ class LocalSyncTests(unittest.TestCase):
             pass
 
 class LocalPathTests(unittest.TestCase):
+    def test_knowledge_generation_publish_allowlist(self):
+        folder = 'workflow/knowledge_generation/'
+        for path in ('hero_fields.py', 'run.py', 'README.md', 'knowledge/S2.json',
+                     'prompts/knowledge_update.md', 'references/slots.json'):
+            self.assertTrue(sync.allowed_local_path(folder + path), path)
+        for path in ('knowledge/private.json', 'references/local.json', 'personal/v2.json',
+                     'prompts/private.txt', 'raw/trace.json'):
+            self.assertFalse(sync.allowed_local_path(folder + path), path)
+
     def test_condition_runtime_sources_are_publishable(self):
         for path in ('src/go/condition/condition.go','src/go/condition/go.mod',
                      'src/python/condition/__init__.py','src/condition/catalog.json','src/condition/cases.json',

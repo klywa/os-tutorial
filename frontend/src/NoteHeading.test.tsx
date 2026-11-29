@@ -10,3 +10,20 @@ it('keeps title, selected player, dependencies and all actions in one compact he
  expect(html).not.toContain('关联阵容');
  for(const label of ['编辑笔记','导出当前棋手'])expect(html.match(new RegExp(label,'g'))).toHaveLength(1);
 });
+
+it('places the season ZIP export in the note actions when enabled',()=>{
+ const note={id:'test',title:'笔记',type:'other'} as Note;
+ const props={note,name:(id:string)=>id,dirty:false,editing:false,onEdit:()=>{},onPlayer:()=>{},onExport:()=>{}};
+ const exportLabel='导出当前赛季笔记 ZIP';
+ expect(renderToStaticMarkup(<NoteHeading {...props} zipSeason="S2"/>)).toMatch(
+  new RegExp('class="note-actions"[\\s\\S]*'+exportLabel),
+ );
+ expect(renderToStaticMarkup(<NoteHeading {...props}/>)).not.toContain(exportLabel);
+});
+
+it('shows confirmed modes under the title and leaves missing classifications pending',()=>{
+ const note={id:'test',title:'笔记',type:'lineup',seasons:['S1','S2']} as Note;
+ const props={name:(id:string)=>id,dirty:false,editing:false,onEdit:()=>{},onPlayer:()=>{},onExport:()=>{}};
+ expect(renderToStaticMarkup(<NoteHeading {...props} note={{...note,modes:['万象大赛','万象速决']}}/>)).toMatch(/<\/h1>.*S1、S2.*万象大赛、万象速决/);
+ expect(renderToStaticMarkup(<NoteHeading {...props} note={note}/>)).toMatch(/<\/h1>.*S1、S2.*模式待确认/);
+});

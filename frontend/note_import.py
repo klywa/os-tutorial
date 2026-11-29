@@ -9,19 +9,32 @@ from proposals import _authority, _entry, _section, _now
 from workspace import Conflict
 
 
-def unpack(document, note_id):
+def unpack(document, note):
     body, metadata = json_store.unpack_note(document)
-    if 'id' in metadata and metadata['id'] != note_id:
+    if 'id' in metadata and metadata['id'] != note['id']:
         raise ValueError('上传文件属于另一篇笔记')
+    if 'modes' in metadata and metadata['modes'] != note.get('modes', []):
+        raise ValueError('此入口只受理正文和证据修改，适用模式请在数据库中另行维护')
     claims = metadata.get('claim_annotations', [])
     if not isinstance(claims, list) or any(not isinstance(row, dict) for row in claims):
         raise ValueError('结论证据格式无效')
     return body, claims
 
 
-def changes(store, record, document, batch):
+def proposal_item(note, batch, nodes, kind, node_id, base, proposed, section, left=None, right=None, order=0):
+    now = _now()
+    return {'id':uuid.uuid4().hex,'note_id':note['id'],'note_title':note['title'],
+            'kind':kind,'node_id':node_id,'base_node':base,'proposed_node':proposed,
+            'section_id':section[-1]['id'] if section else None,'after_id':left,'revision':1,
+            'status':'pending','created_at':now,'updated_at':now,'reviewed_by':None,
+            'result_revision':None,'order':order,'_batch':batch,
+            '_context':{'section':section,'left':left,'right':right,
+                        'left_section':_section(nodes,left),'right_section':_section(nodes,right)}}
+
+
+def changes(store, record, document, batch, *, preserve_ids=False, issues=None):
     note = record['metadata']
-    body, claims = unpack(document, note['id'])
+    body, claims = unpack(document, note)
     json_document.validate(body)
     original = record['body']
     old = {n['id']: n for n in original['nodes']}
@@ -53,17 +66,27 @@ def changes(store, record, document, batch):
             evidence.setdefault(ref,[]).append(row)
 
     items = []
-    now = _now()
     retained = set(old) & set(incoming)
 
     def item(kind, node_id, base, proposed, section, left=None, right=None):
-        return {'id':uuid.uuid4().hex,'note_id':note['id'],'note_title':note['title'],
-                'kind':kind,'node_id':node_id,'base_node':base,'proposed_node':proposed,
-                'section_id':section[-1]['id'] if section else None,'after_id':left,'revision':1,
-                'status':'pending','created_at':now,'updated_at':now,'reviewed_by':None,
-                'result_revision':None,'order':len(items),'_batch':batch,
-                '_context':{'section':section,'left':left,'right':right,
-                            'left_section':_section(nodes,left),'right_section':_section(nodes,right)}}
+        return proposal_item(note,batch,nodes,kind,node_id,base,proposed,section,left,right,len(items))
+
+    def annotate(draft, ref, added):
+        node_id, proposed, base = [draft[key] for key in ('node_id','proposed_node','base_node')]
+        baseline = json_store.entry_claims(record,node_id)
+        rows = evidence[ref]
+        if not baseline and len(rows)!=1:
+            raise ValueError(f'段落 {ref} 首次添加证据时需要一条结论')
+        updates = [{'claim_id':row.get('id') if baseline else node_id+'-claim',
+                    'evidence':row['evidence'],'inference':row.get('inference',False)} for row in rows]
+        updates,baseline = json_store.prepare_entry_evidence(
+            store.root,record,node_id,updates,inserting=added)
+        previous = {row['id']:row for row in baseline}
+        if proposed != base or any(
+            u['evidence'] != previous.get(u['claim_id'],{}).get('evidence',[]) or
+            u['inference'] != previous.get(u['claim_id'],{}).get('inference',False) for u in updates
+        ):
+            draft.update(evidence_changes=updates,_base_claims=baseline)
 
     left = None
     next_anchor = iter(k for k in incoming if k in retained)
@@ -76,27 +99,20 @@ def changes(store, record, document, batch):
             continue
         if base is None and left is None:
             raise ValueError('新增段落必须位于章节标题之后')
-        node_id = ref if base is not None else 'entry-'+json_store.digest([batch,ref])[:32]
-        proposed = {**_entry(node,base),'id':node_id}
-        section = _section(nodes,ref if base is not None else left)
-        added = base is None
-        draft = item('insert' if added else 'update',node_id,base,proposed,section,
-                     left if added else None,right if added else None)
-        if ref in evidence:
-            baseline = json_store.entry_claims(record,node_id)
-            rows = evidence[ref]
-            if not baseline and len(rows)!=1:
-                raise ValueError(f'段落 {ref} 首次添加证据时需要一条结论')
-            updates = [{'claim_id':row.get('id') if baseline else node_id+'-claim',
-                        'evidence':row['evidence'],'inference':row.get('inference',False)} for row in rows]
-            updates,baseline = json_store.prepare_entry_evidence(
-                store.root,record,node_id,updates,inserting=added)
-            previous = {row['id']:row for row in baseline}
-            if proposed != base or any(
-                u['evidence'] != previous.get(u['claim_id'],{}).get('evidence',[]) or
-                u['inference'] != previous.get(u['claim_id'],{}).get('inference',False) for u in updates
-            ):
-                draft.update(evidence_changes=updates,_base_claims=baseline)
+        node_id = ref if base is not None or preserve_ids else 'entry-'+json_store.digest([batch,ref])[:32]
+        try:
+            proposed = {**_entry(node,base),'id':node_id}
+            section = _section(nodes,ref if base is not None else left)
+            added = base is None
+            draft = item('insert' if added else 'update',node_id,base,proposed,section,
+                         left if added else None,right if added else None)
+            if ref in evidence:
+                annotate(draft, ref, added)
+        except (ValueError, KeyError, Conflict) as exc:
+            if issues is None:
+                raise
+            issues.append({'note_id':note['id'],'node_id':node_id,'message':str(exc)})
+            continue
         if proposed != base or 'evidence_changes' in draft:
             items.append(draft)
     for ref,base in old.items():

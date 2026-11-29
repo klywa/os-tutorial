@@ -1,5 +1,6 @@
 import {seasons,type Season} from './seasons';
 import type {KnowledgeDocument,Note} from './types';
+import {fileLineupMeta} from './fileNoteReading';
 
 export type WorkbenchSource='database'|'file';
 type PermissionMode='read'|'readwrite';
@@ -15,7 +16,7 @@ export interface BrowserDirectory {
 }
 
 type JsonObject=Record<string,unknown>;
-export type FileNoteEntry=JsonObject&Pick<Note,'id'|'type'|'title'|'path'|'revision'|'player_id'|'seasons'>;
+export type FileNoteEntry=JsonObject&Pick<Note,'id'|'type'|'title'|'path'|'revision'|'player_id'|'seasons'|'modes'>;
 type FileNoteIndex=JsonObject&{schema_version:6;storage_version?:number;notes:FileNoteEntry[]};
 type FileMetadata=FileNoteEntry&{body_sha256:string};
 type NoteFiles=readonly [string,string,string];
@@ -60,8 +61,8 @@ async function write(directory:BrowserDirectory,path:string,value:string,create=
 type NumericToken={value:number;source:string};
 type NumberTokens=Map<string,NumericToken>;
 function valuePath(path:string[],key:string,owner:object,value:unknown){
- // Moving a body node must also move its unknown fields' original JSON numbers.
- if(Array.isArray(owner)&&['nodes','supporting_nodes'].includes(path.at(-1)??'')&&value&&typeof value==='object'&&'id' in value&&typeof value.id==='string')return [...path,'id:'+value.id];
+ // Preserve the original JSON numbers when a node or claim changes position.
+ if(Array.isArray(owner)&&['nodes','supporting_nodes','claim_annotations','retired_claim_annotations'].includes(path.at(-1)??'')&&value&&typeof value==='object'&&'id' in value&&typeof value.id==='string')return [...path,'id:'+value.id];
  return [...path,key];
 }
 // JSON keeps values convenient for React. The original numeric spellings are needed for the Python store's canonical hashes.
@@ -139,7 +140,7 @@ function checkIndex(value:FileNoteIndex){
  }
  return value;
 }
-function checkRecord(body:KnowledgeDocument,metadata:FileMetadata){
+function checkRecord(body:KnowledgeDocument,metadata:Pick<FileMetadata,'title'|'type'|'player_id'>&JsonObject){
  if(typeof metadata?.title!=='string'||!metadata.title.trim()||!Array.isArray(body?.nodes)||body.schema_version!==6)throw new Error('笔记标题或正文格式无效');
  const ids=new Set<string>();
  for(const node of [...body.nodes,...(body.supporting_nodes??[])]){
@@ -160,6 +161,40 @@ function checkRecord(body:KnowledgeDocument,metadata:FileMetadata){
  if(Array.isArray(metadata.claim_annotations)&&metadata.claim_annotations.some(claim=>!ids.has(claim.text_ref)))throw new Error('有证据关联指向已删除的条目');
  if(metadata.type==='lineup'&&JSON.stringify(body.semantics?.players)!==JSON.stringify([metadata.player_id]))throw new Error('阵容适用棋手必须与笔记绑定一致');
 }
+
+function retireRemovedClaims(before:KnowledgeDocument,body:KnowledgeDocument,metadata:JsonObject){
+ if(!Array.isArray(metadata.claim_annotations))return;
+ const removedNodes=new Set([...before.nodes,...(before.supporting_nodes??[])].map(node=>node.id));
+ for(const node of [...body.nodes,...(body.supporting_nodes??[])])removedNodes.delete(node.id);
+ const active:JsonObject[]=[],retired:JsonObject[]=[];
+ for(const claim of metadata.claim_annotations)(removedNodes.has(claim.text_ref)?retired:active).push(claim);
+ if(!retired.length)return;
+ const ids=new Set(retired.map(claim=>claim.id).filter(id=>typeof id==='string'));
+ function checkClaimRefs(value:unknown){
+  if(!value||typeof value!=='object')return;
+  if(Array.isArray(value)&&value.some(item=>typeof item==='string'&&ids.has(item)))throw new Error('有结论引用指向已删除的条目');
+  Object.values(value).forEach(checkClaimRefs);
+ }
+ checkClaimRefs(body.semantics);
+ metadata.claim_annotations=active;
+ // The formal store assigns its own history index when the deletion is approved.
+ const previous=Array.isArray(metadata.retired_claim_annotations)?metadata.retired_claim_annotations:[];
+ metadata.retired_claim_annotations=[...previous,...retired];
+}
+
+function applyFileNoteDraft<T extends Pick<FileNoteEntry,'title'|'seasons'>&JsonObject>(before:KnowledgeDocument,original:T,draft:FileNoteDraft|{note:string}){
+ const metadata={...original};
+ if('note' in draft)return {body:{...before,note:draft.note},metadata};
+ metadata.title=draft.title?.trim()??metadata.title;
+ metadata.seasons=seasons.filter(value=>draft.seasons.includes(value));
+ if(!metadata.seasons.length)throw new Error('请选择至少一个有效的适用赛季');
+ if(draft.aliases)Object.assign(metadata,{aliases:draft.aliases});
+ const body={...draft.document,nodes:draft.document.nodes.map(node=>node.type==='heading'&&node.level===1?{...node,title:metadata.title}:node)};
+ retireRemovedClaims(before,body,metadata);
+ return {body,metadata};
+}
+
+export {applyFileNoteDraft,checkRecord as checkFileNoteRecord,digest as digestFileNoteJson,encode as encodeFileNoteJson,parse as parseFileNoteJson,combineNumbers as prefixFileNoteNumbers};
 
 function markManualChanges(before:KnowledgeDocument,body:KnowledgeDocument,metadata:FileMetadata){
  const emptyTokens:NumberTokens=new Map();
@@ -218,7 +253,7 @@ export class FileNotesRepository {
   }
  }
  async requestWrite(){
-  if(this.directory.requestPermission&&await this.directory.requestPermission({mode:'readwrite'})!=='granted')throw new Error('浏览器尚未授予文件夹写入权限');
+  if(this.directory.requestPermission&&await this.directory.requestPermission({mode:'readwrite'})!=='granted')throw new DOMException('浏览器尚未授予文件夹写入权限','NotAllowedError');
  }
  private transaction<T>(apply:()=>Promise<T>){
   return globalThis.navigator?.locks?navigator.locks.request('wxq-browser-note-save',apply):apply();
@@ -279,17 +314,7 @@ export class FileNotesRepository {
    const [bodyFile,metadataFile,indexFile]=await Promise.all(paths.map(file=>readOptional(this.directory,file)));
    if(bodyFile!==note.files[0]||metadataFile!==note.files[1]||indexFile!==note.files[2])throw outsideChange();
    const {value:index,tokens:indexTokens}=parse<FileNoteIndex>(indexFile);
-   const metadata={...note.metadata};
-   let body:KnowledgeDocument;
-   if('note' in draft){
-    body={...note.body,note:draft.note};
-   }else{
-    metadata.title=draft.title?.trim()??metadata.title;
-    metadata.seasons=seasons.filter(value=>draft.seasons.includes(value));
-    if(!metadata.seasons.length)throw new Error('请选择至少一个有效的适用赛季');
-    if(draft.aliases)metadata.aliases=draft.aliases;
-    body={...draft.document,nodes:draft.document.nodes.map(node=>node.type==='heading'&&node.level===1?{...node,title:metadata.title}:node)};
-   }
+   const {body,metadata}=applyFileNoteDraft(note.body,note.metadata,draft);
    checkRecord(body,metadata);
    if(!('note' in draft))markManualChanges(note.body,body,metadata);
    const bodyTokens=parse<KnowledgeDocument>(bodyFile).tokens,metaTokens=parse<FileMetadata>(metadataFile).tokens;
@@ -311,5 +336,6 @@ export class FileNotesRepository {
 
 export function fileNoteView(row:FileNoteEntry,body?:KnowledgeDocument,entries:FileNoteEntry[]=[]):Note{
  const related=Array.isArray(row.related)?row.related.flatMap(id=>entries.filter(note=>note.id===id)):[];
- return {...row,aliases:Array.isArray(row.aliases)?row.aliases:[],core:[],claims:[],entities:Array.isArray(row.entities)?row.entities:[],manual_sections:[],conflicts:[],related,document:body};
+ const meta=row.type==='lineup'&&body?fileLineupMeta(body):undefined;
+ return {...row,aliases:Array.isArray(row.aliases)?row.aliases:[],core:meta?.core_heroes??[],claims:[],entities:Array.isArray(row.entities)?row.entities:[],manual_sections:[],conflicts:[],related,document:body,meta};
 }

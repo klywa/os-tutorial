@@ -30,11 +30,11 @@ class CardHttpTests(unittest.TestCase):
                 self.assertEqual(code,409,data)
                 self.assertEqual(data['reason'],'cards_version_changed')
 
-    def package(self,name):
+    def package(self,name,image=None):
         def export(root,target):
             target.mkdir(parents=True,exist_ok=True)
             store.write_file(target/'cards.json',[{'id':'heroes:1','name':name,'sources':[]}])
-            (target/'image.img').write_bytes(name.encode())
+            (target/'image.img').write_bytes(name.encode() if image is None else image)
             store.write_file(target/'images.json',{'entities':{'heroes:1':{'thumb':'asset'}},'assets':{'asset':{'path':'image.img'}}})
         with patch('website_data.export_cards',side_effect=export):
             return card_publication.publish(self.root,self.root/'state')
@@ -79,6 +79,41 @@ class CardHttpTests(unittest.TestCase):
         self.assertEqual(status,{'state':'ready','version':store.digest(s2)})
         code,card,_=self.call(base+'/card:5071?season=S2&version='+status['version'])
         self.assertEqual((code,card['name'],card['tier']),(200,'李信',5))
+
+    def test_s2_image_routes_use_exact_shared_and_dedicated_assets(self):
+        shared = b'\x89PNG\r\n\x1a\nshared'
+        self.package('共用英雄', shared)
+        self.login()
+        folder = self.root/'website-data/seasons/S2'
+        specific = b'\x89PNG\r\n\x1a\nspecific'
+        store.write_file(folder/'cards.json', [
+            {'id':'heroes:1','name':'共用英雄','category':'heroes'},
+            {'id':'s2:specific','name':'专属英雄','category':'heroes'},
+            {'id':'s2:unsafe','name':'非法路径','category':'heroes'},
+        ])
+        (folder/'specific.png').write_bytes(specific)
+        store.write_file(folder/'images.json', {'entities':{
+            's2:specific':{'thumb':'specific'}, 's2:unsafe':{'thumb':'unsafe'},
+            's2:unknown':{'thumb':'specific'},
+        }, 'assets':{'specific':{'path':'specific.png'},'unsafe':{'path':'../outside.png'}}})
+        (folder.parent/'outside.png').write_bytes(specific)
+
+        base = '/os-tutorial/api/cards'
+        code, cards, _ = self.call(base+'?season=S2')
+        self.assertEqual(code, 200)
+        cards = {card['id']: card for card in cards}
+        for identity, body in (('heroes:1', shared), ('s2:specific', specific)):
+            url = '/os-tutorial' + cards[identity]['thumb_url']
+            self.assertIn('season=S2', url)
+            conn = http.client.HTTPConnection('127.0.0.1', self.http.server_port, timeout=5)
+            try:
+                conn.request('GET', url, headers={'Host':'klywa.xyz','Cookie':self.cookie})
+                response = conn.getresponse()
+                self.assertEqual((response.status, response.getheader('Content-Type'), response.read()), (200, 'image/png', body))
+            finally:
+                conn.close()
+        for identity in ('s2:unknown', 's2:unsafe'):
+            self.assertEqual(self.call(f'{base}/{identity}/images/thumb?season=S2')[0], 404)
 
 
 if __name__=='__main__':unittest.main()

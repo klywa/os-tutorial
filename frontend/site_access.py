@@ -52,18 +52,23 @@ def initialize_local(server):
         with sync_lock(server.state_dir):templates.recover()
 
 
-def payload(handler):
+NOTE_BUNDLE_SUBMIT = '/api/proposals/note-bundle/submit'
+NOTE_BUNDLE_LIMIT = 68 * 1024 * 1024
+
+
+def payload(handler, *, limit=2_000_000):
     if handler.headers.get('Content-Type','').split(';')[0]!='application/json':raise ValueError('请求必须为JSON')
     if handler.headers.get('Transfer-Encoding'):raise ValueError('不支持此请求格式')
     length=int(handler.headers.get('Content-Length','0'))
-    if not 0<length<=2_000_000:raise ValueError('请求大小无效')
+    if not 0<length<=limit:raise ValueError('请求大小无效')
     data=json.loads(handler.rfile.read(length))
     if not isinstance(data,dict):raise ValueError('请求必须为对象')
     return data
 
 
 def is_proposal_path(path):
-    return path in ('/api/proposals','/api/proposals/note-import/preview','/api/proposals/note-import/submit') or bool(re.fullmatch(
+    return path in ('/api/proposals','/api/proposals/note-import/preview','/api/proposals/note-import/submit',
+                    NOTE_BUNDLE_SUBMIT) or bool(re.fullmatch(
         r'/api/proposals/[^/]+(?:/(?:approve|reject|withdraw|annotations(?:/[^/]+/close)?))?', path))
 
 
@@ -194,6 +199,8 @@ def mutate_proposal(server,identity,path,command,data,public=False):
     if command=='POST' and path in ('/api/proposals/note-import/preview','/api/proposals/note-import/submit'):
         from note_import import request
         return request(service,identity,path.rsplit('/',1)[-1],data)
+    if command=='POST' and path==NOTE_BUNDLE_SUBMIT:
+        return service.submit_bundle(identity,data)
     if path=='/api/proposals' and command=='POST':return service.submit_delta(identity,data,_recover=False)
     feedback = re.fullmatch(r'/api/proposals/([^/]+)/annotations(?:/([^/]+)/close)?', path)
     if feedback and command == 'POST':

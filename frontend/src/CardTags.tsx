@@ -2,6 +2,8 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {api} from './model';
 import {useAuth} from './auth';
 import MetadataSuggestions,{lastMetadataTerm,replaceLastMetadataTerm} from './MetadataSuggestions';
+import {cardSeasonPath} from './cardCatalog';
+import type {Season} from './seasons';
 
 type Review={id:string;card_id:string;card_name:string;author:string;status:string;historical?:boolean;before_tags:string[];after_tags:string[];reviewer:string|null;created:string;reviewed:string|null};
 type Detail={revision:string;tags:string[];suggestions?:string[];items:Review[]};
@@ -19,7 +21,7 @@ export function canShowCardTags(season:string,category:string){
  return season==='S1'&&['heroes','equipment','effect-cards','talents'].includes(category);
 }
 
-export function CardTags({id,updated,compact=false}:{id:string;updated?:()=>void;compact?:boolean}){
+export function CardTags({id,updated,compact=false,season}:{id:string;updated?:()=>void;compact?:boolean;season?:Season}){
  const {session}=useAuth();
  const admin=session.role==='admin',editor=admin||session.role==='annotator';
  const [data,setData]=useState<Detail|null>(null),[draft,setDraft]=useState<string|null>(null);
@@ -27,7 +29,7 @@ export function CardTags({id,updated,compact=false}:{id:string;updated?:()=>void
  const saving=useRef(false);
  const field=useRef<HTMLSpanElement>(null),trigger=useRef<HTMLButtonElement>(null),initialDraft=useRef('');
  const editing=draft!==null;
- const path='cards/'+encodeURIComponent(id)+'/tags';
+ const path=cardSeasonPath('cards/'+encodeURIComponent(id)+'/tags',season);
  useEffect(()=>{let live=true;api<Detail>(path).then(result=>{if(live&&Array.isArray(result.tags)){setData(result);setError('');}}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[path,epoch]);
  function showDraft(value:string){
   const node=field.current;

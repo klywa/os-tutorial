@@ -32,6 +32,7 @@ class Lineup:
     equipment: dict[tuple[str, str], str] = field(default_factory=dict)
     effects: set[str] = field(default_factory=set)
     gaps: list[str] = field(default_factory=list)
+    exclusive_talent: tuple[str, str] | None = None
 
 
 @lru_cache(maxsize=None)
@@ -93,6 +94,34 @@ def section_entries(document):
             yield [title for _, title in headings], node
 
 
+def exclusive_talent(cards, player_labels, season):
+    if not player_labels:
+        return None
+    players = set()
+    for label in player_labels:
+        candidates = {name for name, _ in cards.get(("players", label), ())}
+        if len(candidates) != 1:
+            return None
+        players.update(candidates)
+    if len(players) != 1:
+        return None
+
+    player = players.pop()
+    note = HERE.parents[1] / "knowledge" / "players" / f"{player}.json"
+    talents = set()
+    if note.is_file():
+        talents = {entry["key"].strip() for path, entry in section_entries(_json(note))
+                   if path[-1] == "专属天赋" and entry.get("show_key") and entry["key"].strip()}
+    if not talents:
+        for tag in (season,) if season else SEASONS:
+            for row in _json(HERE / "knowledge" / (tag + ".json")):
+                if row["category"] == "players" and row["name"] == player:
+                    talents.update(re.findall(r"(?:^|。)\s*专属[：:]\s*([^（(。\n]+?)\s*[（(]", row.get("effect") or ""))
+    if len(talents) == 1:
+        return player, talents.pop()
+    return None
+
+
 def mentioned(text, names):
     """Match whole known names, taking longer overlapping names first."""
     names = sorted(names, key=lambda name: (-len(name), name))
@@ -149,7 +178,7 @@ def equipment_pairs(lineup, equipment_notes, reviewed):
             lineup.equipment[gear, hero] = evidence
 
 
-def lineup_from_note(document, cards, name, reviewed):
+def lineup_from_note(document, cards, name, reviewed, *, season=None):
     entries = list(section_entries(document))
     title = next((n["title"] for n in document["nodes"] if n["type"] == "heading" and n["level"] == 1), "")
     lineup = Lineup(official_lineup_name(name or document.get("topic") or title))
@@ -157,6 +186,10 @@ def lineup_from_note(document, cards, name, reviewed):
         raise ValueError("资料未提供阵容名，请使用 --lineup")
 
     semantics = document.get("semantics") or {}
+    player_labels = set(semantics.get("players") or [])
+    player_labels.update(label for _, entry in entries if entry["key"] == "适用棋手"
+                         for label in names_from_label(entry["value"]))
+    lineup.exclusive_talent = exclusive_talent(cards, player_labels, season)
     compositions = semantics.get("compositions") or {}
     members = list(semantics.get("core_heroes") or [])
     members.extend(row["hero"] for stage in compositions.values() for row in stage if row.get("hero"))
@@ -201,7 +234,7 @@ def read_lineup(path, lineup_name=None, season=None, reviewed=None):
         document = markdown_nodes(path.read_text(encoding="utf-8-sig"))
     else:
         raise ValueError("输入须为知识 JSON、Markdown 或 XLSX 阵容定义表")
-    return lineup_from_note(document, cards, lineup_name, reviewed or {})
+    return lineup_from_note(document, cards, lineup_name, reviewed or {}, season=season)
 
 
 def build_library(lineup):
@@ -251,6 +284,18 @@ def build_library(lineup):
     for effect in sorted(lineup.effects):
         for action in ("购买效果牌", "选择效果牌"):
             add(action, (effect,), (effect,), f"解释为何{effect}适用于{lineup.name}阵容")
+
+    for level in range(2, 6):
+        add("棋手升级", (f"升到{level}级",), (str(level),),
+            f"告知玩家棋手升到{level}级时{lineup.name}阵容的运营节奏。"
+            f"若在{level}级需要搜牌或做其他操作，应说明具体动作。"
+            f"若在{level}级没有特定操作，应说明接下来的运营思路，以及到几级之后做什么")
+
+    talent = "棋手专属天赋"
+    if lineup.exclusive_talent:
+        player, name = lineup.exclusive_talent
+        talent = f"{player}的专属天赋「{name}」"
+    add("棋手升级", ("升到6级",), ("6",), f"告知玩家{talent}对{lineup.name}阵容的作用")
 
     definitions = _json(REF / "events.json")
     events = sorted({group["event_name"] for group in groups})

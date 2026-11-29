@@ -16,6 +16,18 @@ from migrate_note_seasons import migrate
 
 
 class SeasonTests(unittest.TestCase):
+    def test_s2_options_fall_back_to_cards_when_entities_file_is_absent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            data = root/'website-data/seasons/S2'
+            card = {'id':'s2:hero','name':'盘古','category':'heroes','aliases':['盘古化身'],'tier':5}
+            json_store.write_file(data/'cards.json', [card])
+            self.assertEqual(seasons.options(root, 'S2', {})['entities'], [
+                {'id':'s2:hero','name':'盘古','category':'heroes','aliases':['盘古化身']},
+            ])
+            json_store.write_file(data/'entities.json', [])
+            self.assertEqual(seasons.options(root, 'S2', {})['entities'], [])
+
     def test_membership_and_scoped_catalog(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -85,6 +97,14 @@ class SeasonTests(unittest.TestCase):
                 json_store.write_file(root/'website-data/seasons/S2/cards.json', s2)
                 self.assertEqual(get('cards?season=S2'), s2)
                 self.assertEqual(get('cards/card:5071?season=S2')['tier'], 5)
+                assets = root/'entities/assets'
+                json_store.write_file(assets/'index.json', {'entities':{'card:5071':{'thumb':'shared'}},
+                    'assets':{'shared':{'path':'shared.png'}}})
+                image = b'\x89PNG\r\n\x1a\nshared'
+                (assets/'shared.png').write_bytes(image)
+                url = get('cards/card:5071?season=S2')['thumb_url']
+                with urlopen(base.removesuffix('/api/') + url, timeout=5) as result:
+                    self.assertEqual((result.headers.get_content_type(), result.read()), ('image/png', image))
                 self.assertEqual(get('templates/official?season=S2')['items'][0]['tier'], 5)
                 self.assertEqual(get('templates?season=S2')['groups'], [])
                 self.assertFalse(get('dashboard?scope=usage_top10&season=S2')['usage']['ready'])

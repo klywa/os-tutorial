@@ -5,11 +5,11 @@ const selectionFields=[
  '满足以下条件中的一条或多条可以考虑使用该阵容','以下情况不适合使用该阵容',
  '主要英雄','核心机制','优势','短板','阶段强度','可能变阵',
 ];
-const heroFields=['觉醒需求','等级投入','购买策略','上阵时机','出售时机','获得途径','其他作用'];
+const heroFields=['作用','觉醒需求','等级投入','购买策略','上阵时机','出售时机','使用技巧','适合装备','获得途径','其他作用'];
 const boundary=/[\s。；;]/u;
 const sentenceBoundary=/[\n。！？]/u;
 const protectedTags=new Set(['a','code','pre','strong','b']);
-const custom=/(?:^|(?<=[\n。！？]))[ \t]*([^\s：:\n。！？；;\x00][^：:\n。！？；;\x00]*：)/gu;
+const custom=/(?:^|(?<=[\n。！？]))[ \t]*([^\s：:\n。！？；;）)\x00][^：:\n。！？；;\x00]*：)/gu;
 
 export function customParagraphKeyRanges(value:string,startsSentence=true){
  const result:{start:number;end:number}[]=[];

@@ -8,7 +8,7 @@ import json_document
 import wxq
 
 FORMAT=1
-PROJECTION_FORMAT=3
+PROJECTION_FORMAT=4
 FOLDER='raw/knowledge/reader'
 _building=set()
 _guard=threading.Lock()
@@ -76,7 +76,7 @@ def projection(record):
             refs.extend([member.get('hero',''),member.get('replaces','')]);fields.append(member.get('role','')+' '+member.get('replacement_note',''))
     fields.extend(r[8:] for r in refs if r.startswith('pending:'))
     summary=basic({k:m.get(k) for k in ('id','type','title','path','player_id','revision')})
-    summary.update({k:deepcopy(m[k]) for k in ('seasons','aliases','entities','migration','lineup_links','lineup_ids') if k in m})
+    summary.update({k:deepcopy(m[k]) for k in ('seasons','modes','aliases','entities','migration','lineup_links','lineup_ids') if k in m})
     summary['core']=meta.get('core_heroes',[])
     if m['type']=='lineup':
         summary['lineup_heroes']=lineup_heroes(body, meta)

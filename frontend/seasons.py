@@ -1,6 +1,6 @@
 from pathlib import Path
 import re
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import json_store as store
 import reader_store
@@ -63,20 +63,83 @@ def dataset(root, season, resource, default):
     return store.read(Path(root) / 'website-data' / 'seasons' / season / (resource + '.json'), default)
 
 
-def cards(root, season, path):
+def card_image_sources(root, season, shared):
+    root = Path(root).resolve()
+    folder = (root / 'website-data' / 'seasons' / season).resolve()
+    sources = [(folder, 'images.json')] if folder.is_relative_to(root) else []
+    return [(folder.resolve(), store.read(folder / manifest, {}))
+            for folder, manifest in [*sources, *shared]]
+
+
+def card_image_path(sources, identity, kind):
+    for folder, manifest in sources:
+        key = manifest.get('entities', {}).get(identity, {}).get(kind)
+        relative = manifest.get('assets', {}).get(key, {}).get('path')
+        if not isinstance(relative, str) or not key:
+            continue
+        path = Path(relative)
+        if path.anchor or '..' in path.parts or path.suffix.lower() not in ('.img', '.png', '.jpg', '.jpeg', '.webp', '.gif'):
+            continue
+        target = (folder / path).resolve()
+        if target.is_relative_to(folder) and target.is_file():
+            return target
+    return None
+
+
+def card_image_fields(row, sources, season):
+    images = {kind + '_url': f'/api/cards/{quote(row["id"], safe="")}/images/{kind}?season={season}'
+              for kind in ('thumb', 'image') if card_image_path(sources, row['id'], kind)}
+    return {**row, **images, 'image_status': 'ready'} if images else row
+
+
+def send_card_image(handler, path):
+    blob = path.read_bytes()
+    if blob.startswith(b'\x89PNG\r\n\x1a\n'):
+        mime = 'image/png'
+    elif blob.startswith(b'\xff\xd8'):
+        mime = 'image/jpeg'
+    elif blob.startswith(b'RIFF') and blob[8:12] == b'WEBP':
+        mime = 'image/webp'
+    elif blob.startswith((b'GIF87a', b'GIF89a')):
+        mime = 'image/gif'
+    else:
+        raise KeyError('图片格式无效')
+    handler.send_response(200)
+    handler.send_header('Content-Type', mime)
+    handler.send_header('Content-Length', str(len(blob)))
+    handler.send_header('Cache-Control', 'private, no-store')
+    handler.send_header('X-Content-Type-Options', 'nosniff')
+    handler.end_headers()
+    handler.wfile.write(blob)
+
+
+def cards(root, season, path, *, shared_images=()):
     values = dataset(root, season, 'cards', [])
-    if path == '/api/cards':
-        return values
     if path == '/api/cards/status':
         return {'version': store.digest(values), 'state': 'ready' if values else 'empty'}
+    sources = card_image_sources(root, season, shared_images)
+    if path == '/api/cards':
+        return [card_image_fields(row, sources, season) for row in values]
+    image = re.fullmatch(r'/api/cards/([^/]+)/images/(thumb|image)', path)
+    if image:
+        identity, kind = image.groups()
+        if not any(row['id'] == identity for row in values):
+            raise KeyError('卡牌不存在')
+        target = card_image_path(sources, identity, kind)
+        if target is None:
+            raise KeyError('图片不存在')
+        return target
     target = next((row for row in values if row['id'] == path.removeprefix('/api/cards/')), None)
     if target is None:
         raise KeyError('卡牌不存在')
-    return target
+    return card_image_fields(target, sources, season)
 
 
 def options(root, season, sections):
-    entities = dataset(root, season, 'entities', [])
+    entities = dataset(root, season, 'entities', None)
+    if entities is None:
+        entities = [{k: row[k] for k in ('id', 'name', 'category', 'aliases') if k in row}
+                    for row in dataset(root, season, 'cards', [])]
     players = [{k: row.get(k) for k in ('id', 'name', 'category', 'aliases')}
                for row in reader_store.entities(root) if row['category'] == 'players']
     return {'entities': entities, 'authoring_players': players,

@@ -518,7 +518,12 @@ def _validation_entities(root, signature):
     return wxq.entities(root)
 
 
-def validate_meta(root, meta):
+@lru_cache(maxsize=8)
+def _season_validation_entities(paths):
+    return {row['id']: row for path, _ in paths for row in wxq.read_json(path, [])}
+
+
+def validate_meta(root, meta, *, seasons=('S1',)):
     if not isinstance(meta, dict):
         raise ValueError('阵容信息必须为对象')
     expected = {'required_factions', 'players', 'core_heroes', 'compositions', 'ban_conditions', 'matchups'}
@@ -533,44 +538,54 @@ def validate_meta(root, meta):
         try:
             stat=path.stat();signature.append((stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size))
         except FileNotFoundError:signature.append(None)
-    entity_rows=_validation_entities(root.resolve(),tuple(signature))
-    known = {e['id'] for e in entity_rows}
-    def reference(value):
+    from note_seasons import SEASONS
+    from reader_store import signature as file_signature
+    seasonal_paths = [root.resolve()/'website-data'/'seasons'/season/'cards.json'
+                      for season in SEASONS if season in seasons]
+    seasonal = _season_validation_entities(tuple((path, tuple(stamp)) for path in seasonal_paths
+                                                  if (stamp := file_signature(path)) is not None))
+    # The legacy catalog covers S1. Player identities are shared by all seasons.
+    entities = {e['id']: e for e in _validation_entities(root.resolve(),tuple(signature))
+                if 'S1' in seasons or e.get('category') == 'players'}
+    entities.update(seasonal)
+    def reference(value, category=None):
         if not isinstance(value, str) or not value or len(value) > 160:
             raise ValueError('实体引用无效')
-        if value not in known and not value.startswith('pending:') and value not in {f['id'] for f in FACTIONS}:
+        if value not in entities and not value.startswith('pending:') and value not in {f['id'] for f in FACTIONS}:
             raise ValueError('未知实体，请选择已有实体或以 pending: 标记待确认名称')
+        if category and value in seasonal and seasonal[value]['category'] != category:
+            raise ValueError('阵容实体类别无效：' + value)
     from tactics import validate as validate_tactics
     from overview import validate as validate_overview
-    validate_overview(meta, entity_rows)
-    validate_tactics(meta, reference)
+    validate_overview(meta, entities.values())
+    validate_tactics(meta, reference, category_reference=reference)
     for b in meta.get('player_branches',[]):
         local={k:deepcopy(meta[k]) for k in expected};local['players']=[b['player']]
         if 'late_variants' in meta:local['late_variants']=[deepcopy(v) for v in meta['late_variants'] if v['id'] in b.get('late_variant_ids',[])]
         for key,value in b.get('overrides',{}).items():
             if key=='compositions':local[key].update(deepcopy(value))
             else:local[key]=deepcopy(value)
-        validate_meta(root,local)
-    for field in ['required_factions', 'players', 'core_heroes']:
+        validate_meta(root,local,seasons=seasons)
+    for field, category in [('required_factions', 'factions'), ('players', 'players'), ('core_heroes', 'heroes')]:
         if not isinstance(meta.get(field, []), list):
             raise ValueError('实体选择应为列表')
         for value in meta.get(field, []):
-            reference(value)
+            reference(value, category)
     for stage, members in meta.get('compositions', {}).items():
         if stage not in ['early', 'middle', 'late'] or not isinstance(members, list):
             raise ValueError('阶段组成无效')
         for member in members:
             if not isinstance(member, dict) or not member.get('hero'):
                 raise ValueError('请选择阶段英雄，或移除空成员')
-            reference(member['hero'])
+            reference(member['hero'], 'heroes')
             if member.get('necessity') not in ['required', 'optional']:
                 raise ValueError('成员须标记必需或可选')
             if member.get('replaces'):
-                reference(member['replaces'])
+                reference(member['replaces'], 'heroes')
     for condition in meta.get('ban_conditions', []):
         if not isinstance(condition, dict) or not condition.get('faction'):
             raise ValueError('禁用条件缺少阵营')
-        reference(condition['faction'])
+        reference(condition['faction'], 'factions')
         if condition.get('status') not in ['playable', 'unplayable', 'unknown']:
             raise ValueError('禁用适用状态无效')
     note_ids = set()

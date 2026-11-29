@@ -40,7 +40,7 @@ def references(meta):
             result += [member['hero'], member.get('replaces','')]
     return [r for r in result if r]
 
-def validate(meta, reference, claims=None):
+def validate(meta, reference, claims=None, *, category_reference=None):
     from major_variants import validate as validate_major
     validate_major(meta, claims)
     if 'overview' in meta:
@@ -85,15 +85,20 @@ def validate(meta, reference, claims=None):
         for values in phases.values(): refs(values)
         if not isinstance(route.get('variant_ids',[]),list) or not all(isinstance(x,str) for x in route.get('variant_ids',[])) or set(route.get('variant_ids',[])) - variant_ids:
             raise ValueError('运营节奏引用了不存在的后期组合')
+    def typed_ref(value, category):
+        if category_reference is None:
+            reference(value)
+        else:
+            category_reference(value, category)
     for variant in variants:
-        for field in ('core_heroes','required_factions'):
+        for field, category in (('core_heroes', 'heroes'), ('required_factions', 'factions')):
             if not isinstance(variant.get(field,[]),list): raise ValueError('组合实体须为列表')
-            for value in variant.get(field,[]): reference(value)
+            for value in variant.get(field,[]): typed_ref(value, category)
         if not isinstance(variant.get('members'),list) or not variant['members']: raise ValueError('后期组合须包含英雄')
         for m in variant['members']:
             if not isinstance(m,dict) or m.get('necessity') not in ('required','optional'): raise ValueError('组合成员无效')
-            reference(m.get('hero'))
-            if m.get('replaces'): reference(m['replaces'])
+            typed_ref(m.get('hero'), 'heroes')
+            if m.get('replaces'): typed_ref(m['replaces'], 'heroes')
             for field in ('role','replacement_note'):
                 if field in m and not isinstance(m[field],str): raise ValueError('成员说明须为文字')
         for field in ('ban_conditions','ban_combinations'):
@@ -103,7 +108,7 @@ def validate(meta, reference, claims=None):
                 values = [c.get('faction')] if field == 'ban_conditions' else c.get('factions')
                 if not isinstance(c.get('reason',''),str): raise ValueError('禁用原因须为文字')
                 if not isinstance(values,list) or not values or not all(isinstance(x,str) for x in values) or len(set(values)) != len(values): raise ValueError('禁用阵营无效')
-                for value in values: reference(value)
+                for value in values: typed_ref(value, 'factions')
 
 def variant_availability(meta, variant, banned):
     if not banned: return 'playable'

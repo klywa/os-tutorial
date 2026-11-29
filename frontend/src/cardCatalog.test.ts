@@ -1,7 +1,8 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {loadCardCatalog,checkCardVersion,cardPath} from './cardCatalog';
 import {resetSessionRequests} from './sessionRequest';
-afterEach(()=>{resetSessionRequests();vi.unstubAllGlobals();});
+import {currentSeason,setCurrentSeason} from './seasons';
+afterEach(()=>{setCurrentSeason('S1');resetSessionRequests();vi.unstubAllGlobals();});
 it('shares concurrent card reads in the same generation and workspace',async()=>{
  let finish!:(r:Response)=>void;const fetcher=vi.fn(()=>new Promise<Response>(resolve=>{finish=resolve;}));vi.stubGlobal('fetch',fetcher);
  const a=loadCardCatalog('w'),b=loadCardCatalog('w');await vi.waitFor(()=>expect(fetcher).toHaveBeenCalledTimes(1));finish(new Response('[]'));
@@ -45,4 +46,17 @@ it('rejects an older catalog that finishes after a newer version was selected',a
  await vi.waitFor(()=>expect(finish).toBeTypeOf('function'));
  selected='b'.repeat(64);await checkCardVersion();await loadCardCatalog();
  finish(new Response('[]'));await rejected;
+});
+it('pins a file catalog and detail to its own season without changing the current season',async()=>{
+ const fetcher=vi.fn(async(input:string)=>{
+  const s2=input.includes('season=S2');
+  return new Response(JSON.stringify(input.includes('status')?{version:s2?'v2':'v1'}:[{id:'hero:1',name:s2?'S2英雄':'S1英雄'}]));
+ });
+ vi.stubGlobal('fetch',fetcher);
+ await Promise.all([checkCardVersion('S1','w'),checkCardVersion('S2','w')]);
+ const [first,second]=await Promise.all([loadCardCatalog('w','S1'),loadCardCatalog('w','S2')]);
+ expect(first[0]).toMatchObject({name:'S1英雄',catalog_version:'v1'});
+ expect(second[0]).toMatchObject({name:'S2英雄',catalog_version:'v2'});
+ expect(cardPath('hero:1',second[0].catalog_version,'S2')).toBe('cards/hero%3A1?version=v2&season=S2');
+ expect(currentSeason()).toBe('S1');
 });
