@@ -23,7 +23,17 @@ describe('compact template trace',()=>{
  it('rejects the previous format and broken group references',()=>{
   expect(()=>parseTemplateTrace(JSON.stringify({...trace,schema_version:1}))).toThrow('格式');
   expect(()=>parseTemplateTrace(JSON.stringify({...trace,points:{}}))).toThrow('模板组');
-  expect(()=>parseTemplateTrace(JSON.stringify({...trace,groups:{group:{...trace.groups.group,sentences:{sentence:'只有一句'}}}}))).toThrow('模板组');
+ });
+
+ it.each([1,5,6])('accepts a group with %i sentences',count=>{
+  const sentences=Object.fromEntries(Object.entries(trace.groups.group.sentences).slice(0,count));
+  const partialTrace={...trace,groups:{group:{...trace.groups.group,sentences}}};
+  expect(parseTemplateTrace(JSON.stringify(partialTrace))).toEqual(partialTrace);
+ });
+
+ it.each([{}, {sentence:' '}, {...trace.groups.group.sentences,extra:'第七句'}])('rejects an invalid sentence list %#',sentences=>{
+  const invalidTrace={...trace,groups:{group:{...trace.groups.group,sentences}}};
+  expect(()=>parseTemplateTrace(JSON.stringify(invalidTrace))).toThrow('模板组');
  });
 
  it('distinguishes an edited main library from an unrelated trace',async()=>{

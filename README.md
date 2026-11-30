@@ -200,11 +200,11 @@ $runDir = '.\raw\template-runs\开备韩信-姜导-01'
 
 `resume` 从运行目录的 `run.json` 读取已保存的节点配置。密钥值从当前终端读取。要换节点模型或地址，用更新后的配置新建运行。节点配置适用于在线模型通道，`--provider local` 继续使用本地审编回复文件。
 
-`--base-library` 指向第 1 步的初始库。工作流保留已有组的事件、额外信息键和条件，为空组生成话术，并追加从笔记发现且通过校验的新组。每次 `start` 使用新的空运行目录和新的主库输出路径。可加 `--jobs 1` 降低模型调用并发（默认 4），或加 `--pause-after enrich` 在知识补充后停下来审查。
+`--base-library` 指向第 1 步的初始库。工作流保留已有组的事件、额外信息键和条件，为空组生成话术，并追加从笔记发现的新组。每次 `start` 使用新的空运行目录和新的主库输出路径。分支并行数默认 32，可用 `--jobs 16` 等正整数覆盖。可用 `--pause-after enrich` 在知识补充后暂停。
 
 完成后输出 `"status": "complete"`，并写出 `exports/开备韩信-姜导.json` 主库和 `exports/开备韩信-姜导-detail.json` 溯源文件。在模板库页面将内容来源切到「文件」，授权输出目录并选择主库，打开模板组的「溯源」即可读取同目录的配套文件。
 
-运行记录保存在 `$runDir`。暂停或失败后，查看 `run.json` 和 `nodes/`，处理原因并保留原服务的 URL 与凭据配置，再执行 `& $python -m workflow.template_generation.run resume --run-dir $runDir`。恢复沿用原运行记录中的 provider 和 model。
+运行记录保存在 `$runDir`。暂停或失败后，查看 `run.json` 和 `nodes/`，再执行 `& $python -m workflow.template_generation.run resume --run-dir $runDir`。恢复沿用原运行记录中的模型配置和并行数，传入 `--jobs 32` 可调整并行数。
 
 节点回复格式、暂停修订和溯源字段见 [模板生成工作流](workflow/template_generation/README.md)。
 

@@ -29,7 +29,8 @@ class RunnerTest(unittest.TestCase):
              "related_refs": [], "related_ids": [], "prerequisite": pid, "type": "联动", "knowledge": pid}
             for pid in ("甲", "乙")]
         self.barrier = threading.Barrier(2, timeout=10)
-        replacements = (("prepare", self.prepare), ("validate", self.validate), ("assemble", self.assemble))
+        replacements = (("prepare", self.prepare), ("forward", self.forward), ("assemble", self.assemble),
+                        ("validate_phrase_drafts", self.validate_phrase_drafts))
         for key, function in replacements:
             mock = patch.object(run.nodes, key, function)
             mock.start()
@@ -56,7 +57,8 @@ class RunnerTest(unittest.TestCase):
         stage, point = args["stage"], args["point"]
         pid = point["id"] if point else None
         pair = (stage, pid)
-        self.calls.append(pair)
+        if "# 独立口播审读" not in prompt:
+            self.calls.append(pair)
         if pair in self.bad:
             return "bad JSON"
         if stage == "identify":
@@ -74,12 +76,17 @@ class RunnerTest(unittest.TestCase):
                 "limited": "第一回合", "not_limited": "后续商店", "expected": "介绍联动", "wording": "描述机会"}]}
         else:
             data = {"point_id": pid, "text": args["previous"]["conditions"]["conditions"][0]["lineup"],
-                    "groups": [{"condition_id": "partner", "writing": {
+                    "groups": [{"condition_id": "partner", "candidates": [{"id": "draft", "text": "可用话术"}],
+                                "selected": ["draft"], "review": "审读", "writing": {
                         "limited": "第一回合", "not_limited": "后续商店", "expected": "介绍联动", "wording": "描述机会"}}]}
         return json.dumps(data, ensure_ascii=False)
 
     @staticmethod
-    def validate(stage, result, previous):
+    def validate_phrase_drafts(result, previous, *, allow_partial=False):
+        return {row["condition_id"]: row for row in result["groups"]}
+
+    @staticmethod
+    def forward(stage, result, previous):
         if stage == "enrich" and result.get("scope") not in ("限定阵容", "已上场搭档"):
             raise ValueError("scope 无效")
         return result
@@ -132,24 +139,16 @@ class RunnerTest(unittest.TestCase):
         self.invoke("resume")
         self.assertEqual(len(self.calls), 9)
 
-    def test_bad_model_output_retry_keeps_sibling_and_attempt(self):
+    def test_bad_model_output_does_not_hold_sibling_or_retry(self):
         self.bad.add(("conditions", "甲"))
-        error = self.invoke("start", expected=1)
-        self.assertIn("conditions:甲", error)
+        self.invoke("start")
         self.assertIn(("phrases", "乙"), self.calls)
         self.assertNotIn(("phrases", "甲"), self.calls)
-        self.assertFalse(self.output.exists())
-        self.bad.clear()
-        self.invoke("resume")
-        self.assertEqual(self.calls.count(("conditions", "乙")), 1)
-        self.assertEqual(self.calls.count(("phrases", "乙")), 1)
+        self.assertIn("conditions:甲", run.read(self.sidecar)["branch_errors"]["甲"])
         attempts = run.read(run.Run(self.directory).node_path("conditions", "甲"))["attempts"]
-        self.assertEqual([a["id"] for a in attempts], ["a1", "a2"])
+        self.assertEqual(len(attempts), 1)
         self.assertEqual(attempts[0]["raw"], "bad JSON")
         self.assertTrue(attempts[0]["error"])
-        self.assertEqual(attempts[1]["repairs"], "a1")
-        feedback = json.loads(attempts[1]["prompt"].splitlines()[-1])
-        self.assertEqual(feedback, {"error": attempts[0]["error"], "raw": attempts[0]["raw"]})
 
     def test_node_config_routes_every_branch_and_survives_resume(self):
         config = self.base / "models.json"
@@ -161,15 +160,15 @@ class RunnerTest(unittest.TestCase):
         calls = {}
 
         def generate(provider, model, prompt, **options):
-            info = json.loads(prompt)
-            calls[info["point"]["id"]] = (provider, model, options)
+            info = json.JSONDecoder().raw_decode(prompt)[0]
+            calls[(info["point"]["id"], "# 独立口播审读" in prompt)] = (provider, model, options)
             return self.generate(provider, model, prompt)
 
         with patch.object(run.providers, "generate", generate):
             self.invoke("resume")
         expected = ("openai", "self-hosted", {"base_url": "https://model.example/v1",
                                                 "api_key_env": "PHRASES_KEY"})
-        self.assertEqual(calls, {"甲": expected, "乙": expected})
+        self.assertEqual(calls, {(pid, review): expected for pid in ("甲", "乙") for review in (False, True)})
         state = run.Run(self.directory)
         self.assertEqual(state.manifest["node_config"], {"phrases": route})
         self.assertEqual(run.read(state.node_path("identify", None))["attempts"][0]["provider"], "codex")
@@ -185,52 +184,25 @@ class RunnerTest(unittest.TestCase):
     def test_revision_after_failed_model_reply_keeps_prompt(self):
         self.barrier = threading.Barrier(1)
         self.bad.add(("enrich", "甲"))
-        self.invoke("start", expected=1)
+        self.invoke("start", "--pause-after", "enrich", expected=1)
         self.revise("enrich", {"point_id": "甲", "scope": "已上场搭档", "knowledge": "修订知识"}, "甲")
+        self.invoke("resume")
         self.invoke("resume")
         trace = run.read(self.sidecar)
         group = trace["groups"]["组甲"]
         self.assertEqual(group["prompt_ids"]["enrich"], "enrich:甲/a1")
         self.assertEqual(trace["points"]["甲"]["knowledge"], "修订知识")
 
-    def test_short_phrase_batch_retries_only_its_branch(self):
-        validate = run.nodes.validate
-        phrase_attempts = []
-
-        def retry_one(stage, result, previous, *, after_retry=False):
-            if stage == "phrases" and result["point_id"] == "甲":
-                phrase_attempts.append(after_retry)
-                if not after_retry:
-                    raise run.nodes.InsufficientPhrases("只筛出 5 条")
-            return validate(stage, result, previous)
-
-        with patch.object(run.nodes, "validate", retry_one):
-            self.invoke("start")
-        self.assertEqual(phrase_attempts, [False, True])
-        self.assertEqual(self.calls.count(("phrases", "甲")), 2)
+    def test_phrase_review_is_one_forward_step(self):
+        self.invoke("start")
+        self.assertEqual(self.calls.count(("phrases", "甲")), 1)
         self.assertEqual(self.calls.count(("phrases", "乙")), 1)
         state = run.Run(self.directory)
         attempts = run.read(state.node_path("phrases", "甲"))["attempts"]
-        self.assertEqual(attempts[-1]["repairs"], "a1")
-        trace = run.read(self.sidecar)
-        self.assertEqual(trace["groups"]["组甲"]["prompt_ids"]["phrases"], "phrases:甲/a2")
-
-    def test_missing_base_retries_conditions_with_local_feedback(self):
-        validate = run.nodes.validate
-
-        def require_base(stage, result, previous):
-            if stage == "conditions" and result["point_id"] == "甲" and self.calls.count((stage, "甲")) == 1:
-                raise run.nodes.ConditionCoverageError("具备可表达的基础收益但缺少基础组")
-            return validate(stage, result, previous)
-
-        with patch.object(run.nodes, "validate", require_base):
-            self.invoke("start")
-        state = run.Run(self.directory)
-        attempts = run.read(state.node_path("conditions", "甲"))["attempts"]
-        self.assertEqual(len(attempts), 2)
-        self.assertEqual(attempts[1]["repairs"], attempts[0]["id"])
-        self.assertIn(attempts[0]["error"], attempts[1]["prompt"])
-        self.assertEqual(self.calls.count(("conditions", "乙")), 1)
+        self.assertEqual(len(attempts), 1)
+        self.assertIn("# 独立口播审读", attempts[0]["review_prompt"])
+        self.assertIn("drafts", attempts[0])
+        self.assertEqual(run.read(self.sidecar)["groups"]["组甲"]["prompt_ids"]["phrases"], "phrases:甲/a1")
 
     def test_failed_run_retains_pending_review_barrier_on_resume(self):
         self.bad.add(("identify", None))
@@ -285,6 +257,61 @@ class RunnerTest(unittest.TestCase):
         self.invoke("start", expected=1)
         self.assertEqual(self.output.read_bytes(), b"existing library")
         self.assertEqual(self.sidecar.read_bytes(), b"existing detail")
+
+    def test_batch_is_readable_while_later_branch_is_running(self):
+        visible = threading.Event()
+        seen = []
+        write = run.write_bytes
+
+        def generate(provider, model, prompt):
+            info = json.JSONDecoder().raw_decode(prompt)[0]
+            if info["stage"] == "events" and info["point"]["id"] == "乙":
+                self.assertTrue(visible.wait(2), "首批结果应在后续分支结束前可读")
+                seen.extend(group["id"] for group in run.read(self.output)["groups"])
+                self.assertEqual(run.read(self.sidecar)["library_sha256"], run.digest(self.output.read_bytes()))
+            return self.generate(provider, model, prompt)
+
+        def publish(path, data, *, exclusive=False):
+            write(path, data, exclusive=exclusive)
+            if path == self.output:
+                visible.set()
+
+        with patch.object(run, "BATCH_SECONDS", 0), \
+             patch.object(run.providers, "generate", generate), patch.object(run, "write_bytes", publish):
+            output = self.invoke("start")
+        self.assertEqual(seen, ["组甲"])
+        self.assertEqual([g["id"] for g in run.read(self.output)["groups"]], ["组甲", "组乙"])
+        self.assertEqual(set(self.output.parent.iterdir()), {self.output, self.sidecar})
+        for stage in run.STAGES:
+            self.assertIn(stage, output)
+        self.assertIn("已写出 2 组", output)
+
+    def test_interrupted_increment_recovers_with_previous_groups(self):
+        visible = threading.Event()
+        write = run.write_bytes
+
+        def generate(provider, model, prompt):
+            info = json.JSONDecoder().raw_decode(prompt)[0]
+            if info["stage"] == "events" and info["point"]["id"] == "乙":
+                self.assertTrue(visible.wait(2), "首批结果应先写出")
+            return self.generate(provider, model, prompt)
+
+        def interrupt(path, data, *, exclusive=False):
+            if path == self.output and visible.is_set():
+                raise OSError("模拟增量写入中断")
+            write(path, data, exclusive=exclusive)
+            if path == self.output:
+                visible.set()
+
+        with patch.object(run, "BATCH_GROUPS", 1), \
+             patch.object(run.providers, "generate", generate), patch.object(run, "write_bytes", interrupt):
+            self.invoke("start", expected=1)
+        self.assertEqual([g["id"] for g in run.read(self.output)["groups"]], ["组甲"])
+        calls = list(self.calls)
+        self.invoke("resume")
+        self.assertEqual(self.calls, calls)
+        self.assertEqual([g["id"] for g in run.read(self.output)["groups"]], ["组甲", "组乙"])
+        self.assertEqual(run.read(self.sidecar)["library_sha256"], run.digest(self.output.read_bytes()))
 
     def test_interrupted_pair_publication_recovers_without_more_model_calls(self):
         write = run.write_bytes

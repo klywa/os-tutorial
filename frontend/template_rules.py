@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 SOURCE = ROOT / 'src/condition/catalog.json'
-RULE_FIELDS = {'expression', 'condition_tree', 'editor_mode', 'priority', 'syntax_version', 'extra_key', 'publication_hold'}
+RULE_FIELDS = {'expression', 'condition_tree', 'editor_mode', 'priority', 'syntax_version', 'extra_key', 'publication_hold', 'conditions_error'}
 EXPLANATION_PREFIX = '解释为何'
 REMINDER_CATEGORY = '针对与提醒'
 REMINDER_EVENT_IDS = {
@@ -218,6 +218,8 @@ def validate_rule(group, event):
         raise ValueError('条件文本或优先级无效')
     if 'publication_hold' in group and (not isinstance(group['publication_hold'],str) or not group['publication_hold'].strip()):
         raise ValueError('暂停发布原因须为文本')
+    if 'conditions_error' in group and (not isinstance(group['conditions_error'],str) or not group['conditions_error'].strip()):
+        raise ValueError('条件诊断须为非空文本')
     if group.get('syntax_version') is not None:
         from template_v04 import validate_rule as validate_v04
         validate_v04(group,event['name'])

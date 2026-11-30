@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {addLineupRosters,buildLineupTabs,lineupBoardRows,lineupRosterNames,unscopedLineup} from './TemplateLineupBoard';
+import {addLineupRosters,buildLineupTabs,lineupBoardRows,lineupBrowseOptions,lineupRosterNames,unscopedLineup,type LineupTabs} from './TemplateLineupBoard';
 import {buildTemplateEntityIndex} from './templateEntityIndex';
 import type {TemplateEvent,TemplateGroup} from './templates';
 
@@ -9,6 +9,17 @@ const makeGroup=(id:string,event_id:string,scope:Partial<TemplateGroup['scope']>
 });
 
 describe('阵容看板',()=>{
+ it('lists only matching lineup choices in sidebar order when filtering',()=>{
+  const tabs:LineupTabs=new Map([
+   ['甲阵容',new Map([['',new Set<string>()],['棋手甲',new Set<string>()]])],
+   ['乙阵容',new Map([['',new Set<string>()]])],
+   [unscopedLineup,new Map([['',new Set<string>()]])],
+  ]);
+  const counts=(name:string,player:string)=>[name==='乙阵容'||player==='棋手甲'?1:0,0,0] as const;
+  const options=lineupBrowseOptions(['甲阵容','乙阵容'],tabs,counts,true);
+  expect(options.map(({label})=>label)).toEqual(['甲阵容-棋手甲','乙阵容']);
+  expect(lineupBrowseOptions(['甲阵容','乙阵容'],tabs,()=>[0,0,0],true)).toEqual([]);
+ });
  it('groups unbound hero events once in the hero column and keeps other events separate',()=>{
   const events:TemplateEvent[]=[
    {id:'deploy',name:'解释为何上阵英雄',parameters:[]},

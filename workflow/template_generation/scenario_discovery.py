@@ -10,6 +10,22 @@ def source_segments(source):
     return segments
 
 
+def build_coverage(segments, points):
+    def normalize(value):
+        return re.sub(r'\s+', '', value.replace('**', ''))
+
+    text = {segment['id']: normalize(segment['text']) for segment in segments}
+    linked = {sid: [] for sid in text}
+    for point in points:
+        for ref in point['source_refs'] + point['related_refs']:
+            sid = ref.get('segment_id')
+            quote = normalize(ref['quote'])
+            if isinstance(sid, str) and sid in text and quote and quote in text[sid] and point['id'] not in linked[sid]:
+                linked[sid].append(point['id'])
+    return [{'segment_id': sid, 'point_ids': ids, 'reason': '引文匹配' if ids else '无已匹配引文'}
+            for sid, ids in linked.items()]
+
+
 def validate_coverage(dispositions, segments, points):
     accepted = {}
     attributed = set()
@@ -44,22 +60,30 @@ def validate_coverage(dispositions, segments, points):
 def report(segments, dispositions, branches, links, discovered_links, duplicates, refinements):
     groups_by_point = {}
     for gid, sentences in links.items():
+        if not sentences:
+            continue
         pid = next(iter(sentences.values()))['point_id']
         groups_by_point.setdefault(pid, []).append(gid)
     for gid, kept in duplicates.items():
+        if not discovered_links[gid]:
+            continue
         pid = next(iter(discovered_links[gid].values()))['point_id']
         groups_by_point.setdefault(pid, []).append(kept)
     outcomes = {}
     for pid, branch in branches.items():
         if 'seed' in branch:
             continue
-        outcomes[pid] = {'groups': list(dict.fromkeys(groups_by_point.get(pid, []))),
+        merged = {row['id']: row['merged_group_id'] for row in branch['conditions']['conditions']
+                  if row.get('merged_group_id')}
+        outcomes[pid] = {'groups': list(dict.fromkeys([*groups_by_point.get(pid, []), *merged.values()])),
                          'evidence_kind': branch['point'].get('evidence_kind', 'note'),
                          'events': [{'id': event['id'], 'event': event['event']} for event in branch['events']['events']],
                          'rejected_events': branch['conditions'].get('rejected', []),
                          'excluded_events': branch['events'].get('excluded', []),
                          'unselected_conditions': [row['condition_id'] for row in branch['phrases']['groups']
                                                    if not row['selected']]}
+        if merged:
+            outcomes[pid]['merged_conditions'] = merged
     by_id = {row['segment_id']: row for row in dispositions}
     seed_sources = [(branch['seed']['id'], [ref['quote'] for ref in branch['enrich']['source_refs']])
                     for branch in branches.values() if 'seed' in branch]

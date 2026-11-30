@@ -1,6 +1,6 @@
 """Durable command-line runner for the seven template generation stages."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 import sys
 from tempfile import NamedTemporaryFile
+from threading import Lock
+from time import monotonic
 from uuid import uuid4
 
 if __package__:
@@ -22,6 +24,53 @@ else:
 
 BRANCH_STAGES = ("enrich", "events", "conditions", "phrases")
 STAGES = ("identify", "split", *BRANCH_STAGES, "assemble")
+BATCH_GROUPS = 20
+BATCH_SECONDS = 60
+PROGRESS_SECONDS = 5
+
+
+class Progress:
+    def __init__(self, initial_groups):
+        self.branches = {}
+        self.initial_groups = initial_groups
+        self.written = 0
+        self.phase = "identify"
+        self.reported_phase = None
+        self.last_report = float("-inf")
+        self.lock = Lock()
+
+    def move(self, pid, stage, groups=None):
+        with self.lock:
+            self.branches[pid] = stage, groups
+
+    def report(self, *, phase=None, written=None, force=False):
+        with self.lock:
+            if phase is not None:
+                self.phase = phase
+            if written is not None:
+                self.written = written
+            current = monotonic()
+            if not force and self.phase == self.reported_phase and current - self.last_report < PROGRESS_SECONDS:
+                return
+            self.last_report = current
+            self.reported_phase = self.phase
+            totals = {stage: [0, 0, 0] for stage in ("queued", *BRANCH_STAGES, "ready", "failed")}
+            for stage, count in self.branches.values():
+                totals[stage][0] += 1
+                totals[stage][1] += count or 0
+                totals[stage][2] += count is None
+            summary = " · ".join(
+                f"{stage} {branches} 分支/{groups} 组" + (f"（{unknown} 分支组数待定）" if unknown else "")
+                for stage, (branches, groups, unknown) in totals.items()
+            )
+            print(f"[{self.phase}] 初始空组 {self.initial_groups} · {summary} · 已写出 {self.written} 组",
+                  file=sys.stderr, flush=True)
+
+
+def usable_group(group):
+    return any(not line.get("ignored") for line in group["utterances"]) and not any(
+        group.get(flag) for flag in ("conditions_error", "ignored", "publication_hold")
+    )
 
 
 def encoded(value):
@@ -144,6 +193,7 @@ class Run:
     def __init__(self, directory):
         self.directory = directory
         self.manifest = read(directory / "run.json")
+        self.reuse_failed_attempts = False
         self.node_config = validate_node_config(self.manifest.get("node_config", {}))
         self.source = (directory / "source.txt").read_text(encoding="utf-8")
         if digest(self.source.encode()) != self.manifest["source_sha256"]:
@@ -200,7 +250,10 @@ class Run:
         same_input = record.get("signature") == signature
         if same_input and record.get("selected_version"):
             return record
-        previous = record["attempts"][-1] if same_input and record["attempts"] else {}
+        if same_input and compute is None and self.reuse_failed_attempts and record["attempts"]:
+            previous_attempt = record["attempts"][-1]
+            if previous_attempt.get("error"):
+                raise ValueError(f"{key} / {previous_attempt['id']}：{previous_attempt['error']}")
         record.update(input=inputs, signature=signature, selected_version=None, output=None)
         attempt = {"id": f"a{len(record['attempts']) + 1}", "started": now(), "resource_version": self.resource_version,
                    "input": inputs, "error": None}
@@ -220,16 +273,22 @@ class Run:
                 handler = seed_nodes if "seed" in inputs["previous"] else nodes
                 prompt = handler.prepare(stage, inputs.get("source", ""), inputs.get("point"), inputs["previous"])
                 if self.local_replies is not None and stage == "phrases":
-                    prompt += "\n\n本地审编回复直接提交 6 条已逐句审读的话术及其依据。"
-                if previous.get("error") and "raw" in previous:
-                    repair = Path(__file__).with_name("prompts") / "repair.md"
-                    failure = {"error": previous["error"], "raw": previous["raw"]}
-                    prompt += "\n\n" + repair.read_text(encoding="utf-8").strip() + "\n" + json.dumps(failure, ensure_ascii=False)
-                    attempt["repairs"] = previous["id"]
+                    prompt += "\n\n本地审编回复提交已审读的终稿和依据，可用 drafts 保存起草记录。"
                 attempt["prompt"] = prompt
                 save(path, record)
                 if self.local_replies is None:
                     raw = providers.generate(prompt=prompt, **route)
+                    if stage == "phrases":
+                        attempt["raw"] = raw
+                        attempt["draft_raw"] = raw
+                        drafts = parse_reply(raw)
+                        attempt["drafts"] = drafts
+                        review = Path(__file__).with_name("prompts") / "phrases-review.md"
+                        review_prompt = prompt + "\n\n" + review.read_text(encoding="utf-8").strip()
+                        review_prompt += "\n\n" + encoded(drafts).decode("utf-8")
+                        attempt["review_prompt"] = review_prompt
+                        save(path, record)
+                        raw = providers.generate(prompt=review_prompt, **route)
                 else:
                     attempt["kind"] = "local_reply"
                     if key not in self.local_replies:
@@ -237,19 +296,14 @@ class Run:
                     raw = encoded(self.local_replies[key]).decode()
                 attempt["raw"] = raw
                 attempt["parsed"] = parse_reply(raw)
-                if previous.get("insufficient_phrases"):
-                    output = handler.validate(stage, attempt["parsed"], inputs["previous"], after_retry=True)
-                else:
-                    output = handler.validate(stage, attempt["parsed"], inputs["previous"])
+                if stage == "phrases" and self.local_replies is not None:
+                    if (drafts := attempt["parsed"].pop("drafts", None)) is not None:
+                        attempt["drafts"] = drafts
+                output = handler.forward(stage, attempt["parsed"], inputs["previous"])
             attempt["output"] = output
             record.update(output=output, selected_version=attempt["id"])
         except Exception as error:
             attempt["error"] = str(error)
-            if isinstance(error, nodes.InsufficientPhrases):
-                attempt["insufficient_phrases"] = True
-                raise
-            if isinstance(error, nodes.ConditionCoverageError):
-                raise
             raise ValueError(f"{key} / {attempt['id']}：{error}") from error
         finally:
             attempt["finished"] = now()
@@ -259,6 +313,8 @@ class Run:
     def revise(self, stage, point_id, file):
         if self.manifest["status"] == "complete":
             raise ValueError("已发布的运行已封存，请新建运行")
+        if "pending_snapshot" in self.manifest:
+            raise ValueError("配套文件正在发布，请先 resume 完成本次发布")
         if self.manifest.get("publishing") and self.sidecar().is_file():
             if digest(self.sidecar().read_bytes()) == self.manifest["publishing"]:
                 raise ValueError("配套文件正在发布，请先 resume 完成本次发布")
@@ -291,7 +347,7 @@ class Run:
             revision["parsed"] = parse_json(revision["raw"])
             previous = record["input"]["previous"]
             handler = seed_nodes if "seed" in previous else nodes
-            revision["output"] = handler.validate(stage, revision["parsed"], previous)
+            revision["output"] = handler.forward(stage, revision["parsed"], previous)
             record.update(output=revision["output"], selected_version=revision["id"])
         except Exception as error:
             revision["error"] = str(error)
@@ -305,6 +361,12 @@ class Run:
             return
         if pause_after:
             self.manifest["pause_after"] = pause_after
+        progress = Progress(sum(not group["utterances"] for group in self.base["groups"]) if self.base else 0)
+        if "pending_snapshot" in self.manifest:
+            self.finish_snapshot()
+            if self.manifest["status"] == "complete":
+                progress.report(phase="complete", written=self.manifest["published_snapshot"]["groups"], force=True)
+                return
         pending = self.manifest.get("publishing")
         if pending and self.sidecar().is_file():
             detail = self.sidecar().read_bytes()
@@ -319,6 +381,14 @@ class Run:
                 return
         self.status("running")
         records = {}
+        published_ids = []
+        if self.manifest.get("published_snapshot"):
+            published = self.manifest["published_snapshot"]
+            main = Path(self.manifest["output"])
+            if self.file_digest(main) != published["library"] or self.file_digest(self.sidecar()) != published["detail"]:
+                raise ValueError("上次写出的主库或溯源已被修改")
+            published_ids = [group["id"] for group in read(main)["groups"]]
+        progress.report(written=self.manifest.get("published_snapshot", {}).get("groups", 0))
 
         def checkpoint(stage):
             if stage == self.manifest.get("pause_after"):
@@ -343,13 +413,16 @@ class Run:
             for group in self.base["groups"]:
                 base_groups[group["id"]] = {key: value for key, value in group.items() if key in {
                     "id", "name", "event_name", "extra_key", "scope", "expression", "priority",
-                    "instruction", "ignored", "publication_hold"}}
+                    "instruction", "ignored", "publication_hold", "conditions_error", "version", "mode"}}
                 if not group["utterances"]:
                     point = base_library.seed_point(group, self.source)
                     if point["id"] in points:
                         raise ValueError("知识点 ID 与已有空组冲突：" + point["id"])
                     points[point["id"]] = point
                     seeds[point["id"]] = group
+        for pid in points:
+            progress.move(pid, "queued", 1 if pid in seeds else None)
+        progress.report(phase="split")
         split_input = {"run_id": self.manifest["run_id"], "versions": {"identify": identify["selected_version"]},
                        "points": list(points.values())}
         split = self.evaluate("split", None, split_input, lambda: [
@@ -375,128 +448,226 @@ class Run:
             elif self.base is not None:
                 branch_data["scenario_discovery"] = True
             branch_records = {}
+            group_count = 1 if pid in seeds else None
             for stage in branch_stages:
+                progress.move(pid, stage, group_count)
                 previous = dict(branch_data)
                 inputs = {"point": point, "previous": previous,
                           "versions": {key: record["selected_version"] for key, record in branch_records.items()}}
                 upstream_versions = None
                 if stage == "enrich":
                     previous["source"] = inputs["source"] = self.source
-                    previous["related_points"] = [points[k] for k in point["related_ids"]]
+                    previous["related_points"] = [points[k] for k in point["related_ids"] if k in points]
                     # An edit to an unrelated point must not resend this branch to the model.
                     upstream_versions = {"identify": identify["selected_version"], "split": split["selected_version"]}
                 if stage == "conditions" and pid not in seeds and base_groups:
                     event_names = {row["event"] for row in previous["events"]["events"]}
                     branch_data["base_groups"] = previous["base_groups"] = {
                         gid: group for gid, group in base_groups.items() if group["event_name"] in event_names}
+                compute = None
+                if stage == "phrases":
+                    active = [row for row in previous["conditions"]["conditions"]
+                              if not (row.get("placeholder") or row.get("merged_group_id"))]
+                    previous["conditions"] = {**previous["conditions"], "conditions": active}
+                    if not active:
+                        compute = lambda: {"point_id": pid, "groups": []}
                 try:
-                    result = self.evaluate(stage, pid, inputs, upstream_versions=upstream_versions)
-                except (nodes.InsufficientPhrases, nodes.ConditionCoverageError):
-                    result = self.evaluate(stage, pid, inputs, upstream_versions=upstream_versions)
-                except ValueError:
-                    if self.base is None:
-                        raise
-                    last = read(self.node_path(stage, pid))["attempts"][-1]
-                    if "raw" not in last:
-                        raise
-                    result = self.evaluate(stage, pid, inputs, upstream_versions=upstream_versions)
+                    result = self.evaluate(stage, pid, inputs, compute=compute, upstream_versions=upstream_versions)
+                except Exception:
+                    progress.move(pid, "failed", group_count)
+                    raise
                 branch_records[result["id"]] = result
                 branch_data[stage] = result["output"]
-            return branch_data, branch_records
+                if stage == "conditions":
+                    group_count = sum(not (row.get("placeholder") or row.get("merged_group_id")
+                                           or row.get("conditions_error")) for row in result["output"]["conditions"])
+                if stage == "phrases":
+                    valid_ids = {row["id"] for row in branch_data["conditions"]["conditions"]
+                                 if not (row.get("placeholder") or row.get("merged_group_id")
+                                         or row.get("conditions_error"))}
+                    group_count = sum(row["condition_id"] in valid_ids and bool(nodes.selected_phrases(row))
+                                      for row in result["output"]["groups"])
+            progress.move(pid, "ready", group_count)
+            return branch_data, branch_records, group_count or 0
 
         branches = {}
         errors = {}
-        with ThreadPoolExecutor(max_workers=self.manifest["jobs"]) as pool:
-            futures = {pool.submit(branch, pid): pid for pid in points}
-            for future in as_completed(futures):
-                pid = futures[future]
-                try:
-                    branches[pid], branch_records = future.result()
-                except Exception as error:
-                    errors[pid] = str(error)
-                    continue
-                records.update(branch_records)
-        if errors:
-            raise ValueError("\n".join(errors[pid] for pid in points if pid in errors))
-        if checkpoint(branch_stages[-1]):
-            return
-        branches = {pid: branches[pid] for pid in points}
-
-        def assemble():
+        def assemble(completed, *, interim=False):
             if self.base is None:
-                library, links = nodes.assemble(branches)
-                return {"library": library, "groups": trace_groups(library, links, branches)}
-            discovered, links, checks = nodes.assemble(
-                {pid: row for pid, row in branches.items() if pid not in seeds}, defer_playability=True)
-            fills, filled_links, fixed_checks = seed_nodes.collect({pid: branches[pid] for pid in seeds})
+                library, links = nodes.assemble(completed)
+                arrange(library, interim)
+                return {"library": library, "groups": trace_groups(library, links, completed)}
+            discovered, links, _ = nodes.assemble(
+                {pid: row for pid, row in completed.items() if pid not in seeds}, defer_playability=True)
+            if published_ids:
+                published = set(published_ids)
+                discovered["groups"].sort(key=lambda group: group["id"] not in published)
+            fills, filled_links, _ = seed_nodes.collect({pid: completed[pid] for pid in seeds if pid in completed})
             library, duplicates = base_library.merge(self.base, fills, discovered)
+            arrange(library, interim)
             discovered_links = dict(links)
             for gid in duplicates:
                 del links[gid]
             refinements = {}
             for gid, sentences in links.items():
+                if not sentences:
+                    continue
                 link = next(iter(sentences.values()))
-                conditions = branches[link["point_id"]]["conditions"]["conditions"]
+                conditions = completed[link["point_id"]]["conditions"]["conditions"]
                 condition = next(row for row in conditions if row["id"] == link["condition_id"])
                 if "base_group_id" in condition:
                     refinements[gid] = condition["base_group_id"]
             links.update(filled_links)
-            base_library.validate_library(library)
-            base_library.check_playability(library, {**checks, **fixed_checks}, refinements)
-            retained = [g["id"] for g in self.base["groups"] if g["utterances"]]
-            groups = trace_groups(library, links, branches, retained=retained)
-            coverage = scenario_discovery.report(segments, identify["output"]["coverage"], branches, links,
+            available = {group["id"] for group in library["groups"]}
+            retained = [g["id"] for g in self.base["groups"] if g["utterances"] and g["id"] in available]
+            groups = trace_groups(library, links, completed, retained=retained)
+            if interim:
+                links = {gid: sentences for gid, sentences in links.items() if gid in available}
+                duplicates = {gid: target for gid, target in duplicates.items() if target in available}
+                refinements = {gid: target for gid, target in refinements.items() if gid in available}
+            coverage = scenario_discovery.report(segments, identify["output"]["coverage"], completed, links,
                                                  discovered_links, duplicates, refinements)
             return {"library": library, "groups": groups, "duplicate_groups": duplicates,
                     "retained_groups": retained, "coverage": coverage}
 
+        def arrange(library, interim):
+            ordered = {gid: index for index, gid in enumerate(published_ids)}
+            if interim:
+                library["groups"] = [group for group in library["groups"] if usable_group(group)]
+            library["groups"].sort(key=lambda group: ordered.get(group["id"], len(ordered)))
+
+        def write_bundle(result, completed, *, final):
+            library = encoded(result["library"])
+            detail = review_trace(self.manifest, library, result["groups"], completed, records)
+            if self.local_replies is not None:
+                detail["local_replies_sha256"] = self.manifest["local_replies_sha256"]
+            if self.base is not None:
+                retained_ids = set(result["retained_groups"])
+                inherited = base_library.inherit_trace(detail, self.base_trace,
+                    [group for group in self.base["groups"] if group["id"] in retained_ids])
+                detail["base_library"] = {"name": self.manifest["base_library_name"],
+                                         "sha256": self.manifest["base_library_sha256"],
+                                         "duplicate_groups": result["duplicate_groups"],
+                                         "retained_with_history": sorted(inherited),
+                                         "retained_without_new_trace": sorted(retained_ids - inherited)}
+                detail["coverage"] = result["coverage"]
+            if errors:
+                detail["branch_errors"] = errors
+            self.save_snapshot(result["library"], detail, final=final)
+            published_ids[:] = [group["id"] for group in result["library"]["groups"]]
+            progress.report(written=sum(map(usable_group, result["library"]["groups"])), force=True)
+
+        progress.report(phase="branches")
+        pending_groups = 0
+        pending_since = None
+        with ThreadPoolExecutor(max_workers=self.manifest["jobs"]) as pool:
+            futures = {pool.submit(branch, pid): pid for pid in points}
+            active = set(futures)
+            while active:
+                done, active = wait(active, timeout=PROGRESS_SECONDS, return_when=FIRST_COMPLETED)
+                for future in sorted(done, key=lambda item: futures[item]):
+                    pid = futures[future]
+                    try:
+                        branches[pid], branch_records, count = future.result()
+                    except Exception as error:
+                        errors[pid] = str(error)
+                        continue
+                    records.update(branch_records)
+                    if count:
+                        pending_groups += count
+                        if pending_since is None:
+                            pending_since = monotonic()
+                overdue = pending_since is not None and monotonic() - pending_since >= BATCH_SECONDS
+                if active and not pause_stage and (pending_groups >= BATCH_GROUPS or overdue):
+                    result = assemble(branches, interim=True)
+                    ready_ids = {group["id"] for group in result["library"]["groups"]}
+                    prior = set(published_ids)
+                    pending_groups = len(ready_ids - prior) if prior <= ready_ids else 0
+                    if pending_groups and (pending_groups >= BATCH_GROUPS or overdue):
+                        write_bundle(result, branches, final=False)
+                        pending_groups = 0
+                    if not pending_groups:
+                        pending_since = None
+                progress.report()
+        if errors and (not branches or pause_stage in BRANCH_STAGES):
+            raise ValueError("\n".join(errors[pid] for pid in points if pid in errors))
+        if checkpoint(branch_stages[-1]):
+            return
+        branches = {pid: branches[pid] for pid in points if pid in branches}
+        progress.report(phase="assemble")
         versions = {key: records[key]["selected_version"] for key in sorted(records)}
         assemble_input = {"branches": branches, "versions": versions}
         if self.base is not None:
             assemble_input["base_library_sha256"] = self.manifest["base_library_sha256"]
-        result = self.evaluate("assemble", None, assemble_input, assemble)
+        result = self.evaluate("assemble", None, assemble_input, lambda: assemble(branches))
         records["assemble"] = result
         if checkpoint("assemble"):
             return
-        library = encoded(result["output"]["library"])
-        detail = review_trace(self.manifest, library, result["output"]["groups"], branches, records)
-        if self.local_replies is not None:
-            detail["local_replies_sha256"] = self.manifest["local_replies_sha256"]
-        if self.base is not None:
-            retained_ids = set(result["output"]["retained_groups"])
-            inherited = base_library.inherit_trace(detail, self.base_trace,
-                [group for group in self.base["groups"] if group["id"] in retained_ids])
-            detail["base_library"] = {"name": self.manifest["base_library_name"],
-                                     "sha256": self.manifest["base_library_sha256"],
-                                     "duplicate_groups": result["output"]["duplicate_groups"],
-                                     "retained_with_history": sorted(inherited),
-                                     "retained_without_new_trace": sorted(retained_ids - inherited)}
-            detail["coverage"] = result["output"]["coverage"]
-        detail_bytes = encoded(detail)
-        self.manifest["publishing"] = digest(detail_bytes)
-        self.status("publishing")
-        self.publish(library, detail_bytes)
-        self.status("complete", output=self.manifest["output"])
+        write_bundle(result["output"], branches, final=True)
+        progress.report(phase="complete", force=True)
 
     def sidecar(self):
         main = Path(self.manifest["output"])
         return main.with_name(main.stem + "-detail.json")
 
+    @staticmethod
+    def file_digest(path):
+        try:
+            return digest(path.read_bytes())
+        except FileNotFoundError:
+            return None
+
+    def save_snapshot(self, library, detail, *, final):
+        snapshot = {"library": digest(encoded(library)), "detail": digest(encoded(detail)),
+                    "groups": sum(map(usable_group, library["groups"]))}
+        if snapshot != self.manifest.get("published_snapshot"):
+            save(self.directory / "publication.json", {"library": library, "detail": detail})
+            self.manifest["pending_snapshot"] = {**snapshot, "final": final}
+            self.status("publishing")
+            self.finish_snapshot()
+        elif final:
+            if (self.file_digest(Path(self.manifest["output"])) != snapshot["library"]
+                    or self.file_digest(self.sidecar()) != snapshot["detail"]):
+                raise ValueError("上次写出的主库或溯源已被修改")
+            self.status("complete", output=self.manifest["output"])
+
+    def finish_snapshot(self):
+        pending = self.manifest["pending_snapshot"]
+        files = read(self.directory / "publication.json")
+        library, detail = encoded(files["library"]), encoded(files["detail"])
+        if (digest(library) != pending["library"] or digest(detail) != pending["detail"]
+                or files["detail"]["library_sha256"] != pending["library"]):
+            raise ValueError("待发布的主库与溯源摘要不一致")
+        self.publish(library, detail)
+        self.manifest["published_snapshot"] = {key: pending[key] for key in ("library", "detail", "groups")}
+        del self.manifest["pending_snapshot"]
+        if pending["final"]:
+            self.status("complete", output=self.manifest["output"])
+        else:
+            self.status("running")
+
     def publish(self, library, detail):
         main = Path(self.manifest["output"])
         sidecar = self.sidecar()
         # A reader can discover the main file only after its sidecar is durable.
-        # Identical bytes also handle a crash between the two links or before the checkpoint.
-        for path, expected in [(main, library), (sidecar, detail)]:
-            if path.exists() and path.read_bytes() != expected:
+        # Either old or new bytes are valid during recovery from a half-written pair.
+        previous = self.manifest.get("published_snapshot", {})
+        targets = [(sidecar, detail, previous.get("detail")), (main, library, previous.get("library"))]
+        for path, expected, old_hash in targets:
+            if self.file_digest(path) not in (old_hash, digest(expected)):
                 raise ValueError(f"输出文件已存在且内容不同：{path}")
         if main.exists() and not sidecar.exists():
             raise ValueError(f"该主库已存在且缺少本次运行的溯源文件：{main}")
-        for path, expected in [(sidecar, detail), (main, library)]:
+        for path, expected, old_hash in targets:
+            current = self.file_digest(path)
+            if current == digest(expected):
+                continue
+            if current != old_hash:
+                raise ValueError(f"另一运行已占用输出文件：{path}")
             try:
-                write_bytes(path, expected, exclusive=True)
+                write_bytes(path, expected, exclusive=old_hash is None)
             except FileExistsError:
-                if path.read_bytes() != expected:
+                if self.file_digest(path) != digest(expected):
                     raise ValueError(f"另一运行已占用输出文件：{path}")
 
 
@@ -504,7 +675,7 @@ def trace_groups(library, links, branches, *, retained=()):
     groups = {}
     for group in library["groups"]:
         gid = group["id"]
-        if gid in retained:
+        if gid in retained or not group["utterances"]:
             continue
         sentences = {}
         for utterance in group["utterances"]:
@@ -520,8 +691,6 @@ def trace_groups(library, links, branches, *, retained=()):
         if not sentences or gid in groups or sentences.keys() != links[gid].keys():
             raise ValueError(f"组级溯源不完整：{gid}")
         groups[gid] = {"sentences": sentences}
-    if (not groups and not retained) or groups.keys() != links.keys():
-        raise ValueError("组目录与溯源索引不一致")
     return groups
 
 
@@ -554,7 +723,7 @@ def review_trace(manifest, library, groups, branches, records):
                 "related_knowledge": "\n".join(dict.fromkeys(ref["quote"] for ref in related))}
 
     def pick(row, *fields):
-        return {field: row[field] for field in fields}
+        return {field: row.get(field, "") for field in fields}
 
     prompts_by_point = {}
     for pid, branch in branches.items():
@@ -595,9 +764,20 @@ def review_trace(manifest, library, groups, branches, records):
             **pick(first, "point_id", "event_id", "condition_id"),
             "knowledge_list_id": identify_id,
             "prompt_ids": prompts,
-            "writing": phrases["writing"],
+            "writing": phrases.get("writing", {}),
             "sentences": {sid: row["text"] for sid, row in sentences.items()},
         }
+        key = node_key("phrases", pid)
+        adopted = version(key, records[key]["selected_version"])
+        if "drafts" in adopted:
+            draft_group = next((row for row in adopted["drafts"].get("groups", []) if row.get("condition_id") == cid), {})
+            details["groups"][gid]["phrase_review"] = {
+                "drafts": draft_group.get("candidates", []), "candidates": phrases["candidates"], "review": phrases.get("review", ""),
+            }
+            if "review_prompt" in adopted:
+                ref = f"{key}/{adopted['id']}/review"
+                details["prompts"][ref] = adopted["review_prompt"]
+                details["groups"][gid]["phrase_review"]["prompt_id"] = ref
     return details
 
 
@@ -612,8 +792,9 @@ def parser():
     start.add_argument("--local-replies", type=Path, help="使用本地审编节点回复 JSON，在本机跑同一套校验和发布")
     start.add_argument("--model", required=True)
     start.add_argument("--node-config", type=Path, help="指定各模型阶段使用的 provider、model 和 API 设置 JSON")
-    start.add_argument("--jobs", type=int, default=4)
+    start.add_argument("--jobs", type=int, default=32, help="知识点与模板组分支并行数，默认 32")
     resume = commands.add_parser("resume", help="恢复暂停或失败的运行")
+    resume.add_argument("--jobs", type=int, help="覆盖本次及后续恢复的分支并行数")
     revise = commands.add_parser("revise", help="保存人工修订的模型输出 JSON")
     revise.add_argument("--stage", choices=("identify", *BRANCH_STAGES), required=True)
     revise.add_argument("--point")
@@ -629,6 +810,8 @@ def main(argv=None):
     args = parser().parse_args(argv)
     directory = args.run_dir.resolve()
     try:
+        if getattr(args, "jobs", None) is not None and args.jobs < 1:
+            raise ValueError("--jobs 须为正整数")
         if args.command == "start":
             source = args.source.read_text(encoding="utf-8-sig")
             output = args.output.resolve()
@@ -665,9 +848,9 @@ def main(argv=None):
                         base_meta["base_trace_sha256"] = digest(candidate)
             if output.suffix.lower() != ".json" or output.stem.lower().endswith("-detail"):
                 raise ValueError("输出须为主库 JSON 文件")
-            if not source.strip() or args.jobs < 1 or not args.model.strip():
-                raise ValueError("需要非空文字稿、模型名称和至少一个并行任务")
-            reserved = {"run.json", "base-library.json", "base-trace.json", "local-replies.json"}
+            if not source.strip() or not args.model.strip():
+                raise ValueError("需要非空文字稿和模型名称")
+            reserved = {"run.json", "base-library.json", "base-trace.json", "local-replies.json", "publication.json"}
             if (output.parent == directory and output.name in reserved) or output.is_relative_to(directory / "nodes"):
                 raise ValueError("输出文件与运行记录冲突")
             directory.mkdir(parents=True, exist_ok=True)
@@ -687,6 +870,11 @@ def main(argv=None):
                                                "provider": args.provider, "jobs": args.jobs, "output": str(output),
                                                **base_meta, **local_meta, **node_config})
             run = Run(directory)
+            if args.command == "resume" and run.manifest["status"] != "complete":
+                run.reuse_failed_attempts = run.node_path("assemble", None).is_file()
+                if args.jobs is not None:
+                    run.reuse_failed_attempts |= run.manifest["status"] == "running"
+                    run.manifest["jobs"] = args.jobs
             if args.command == "revise":
                 run.revise(args.stage, args.point, args.file)
             else:

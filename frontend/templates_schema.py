@@ -189,7 +189,9 @@ def validate_group(group, events, entities, notes):
             elif not number(value):raise ValueError('数字比较需要数字值')
         else:raise ValueError('参数不支持该比较方式')
     unique(group['utterances'],'话术')
-    if not group['utterances']:raise ValueError('每组至少需要一条话术')
+    if not group['utterances'] and not (group.get('syntax_version') in KEYED_SYNTAX_VERSIONS and
+                                       (group.get('conditions_error') or group.get('instruction'))):
+        raise ValueError('每组至少需要一条话术')
     from src.python.condition import entity_utterance_references, literal_in_bindings, numeric_utterance_bindings, utterance_references
     references = {}
     for u in group['utterances']:

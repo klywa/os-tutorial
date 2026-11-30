@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import re
 
+from .editorial import check_auction_wording
+
 
 HERE = Path(__file__).resolve().parent
 RESOURCE = HERE / 'references/event-examples.json'
@@ -20,6 +22,7 @@ def validate_row(row, event):
     if (not isinstance(row, dict) or row.keys() != REQUIRED
             or any(not isinstance(row[key], str) or not row[key].strip() for key in REQUIRED)):
         raise ValueError(f'{event} 的样例只能包含非空的条件和话术')
+    check_auction_wording(event, row['utterance'])
     if '拍卖' in event and not any(ENERGY.search(part) and BUDGET.search(part)
                                  for part in re.split(r'[。！？；，]', row['utterance'])):
         raise ValueError(f'{event} 的样例话术须明确写出拍卖预算')

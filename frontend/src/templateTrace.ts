@@ -46,7 +46,7 @@ export function parseTemplateTrace(raw:string):TemplateTrace{
   const item=group as TraceGroup,point=Object.hasOwn(points,item.point_id)?points[item.point_id] as TracePoint:undefined;
   const sentences=Object.values(item.sentences);
   if(!point||!point.events.some(event=>event.id===item.event_id)||!point.conditions.some(condition=>condition.id===item.condition_id&&condition.event_id===item.event_id)||
-   !Object.hasOwn(lists,item.knowledge_list_id)||sentences.length!==6||sentences.some(text=>!text.trim())||
+   !Object.hasOwn(lists,item.knowledge_list_id)||sentences.length<1||sentences.length>6||sentences.some(text=>!text.trim())||
    Object.entries(item.prompt_ids).some(([stage,ref])=>!stages.includes(stage as TraceStage)||!Object.hasOwn(prompts,ref)))
    throw new Error('溯源文件的模板组记录不完整：'+id);
  }

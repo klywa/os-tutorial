@@ -13,7 +13,7 @@ import {StructuredFields} from './StructuredEditor';
 import {KnowledgeTraceDialog} from './KnowledgeTraceDialog';
 import {LocalFileFeedback} from './TemplateFeedback';
 import {useAuth} from './auth';
-import {bundleNoteEntry,downloadDirectoryNoteCopy,downloadKnowledgeJson,isFileWriteDenied,KnowledgeNoteBundle,knowledgeDirectoryPicker,knowledgeNodeTrace,knowledgeOverviewTrace,readKnowledgeFile,submitKnowledgeBundle,workspaceWorkflowDirectory,type BundleNote,type BundleProposalResult,type KnowledgeBundleDirectory,type KnowledgeBundleHandle} from './knowledgeNoteBundle';
+import {bundleNoteEntry,downloadDirectoryNoteCopy,downloadKnowledgeJson,isFileWriteDenied,KnowledgeNoteBundle,knowledgeDirectoryPicker,knowledgeNodeTrace,knowledgeOverviewTrace,readKnowledgeDirectoryFile,submitKnowledgeBundle,workspaceWorkflowDirectory,type BundleNote,type BundleProposalResult,type KnowledgeBundleDirectory,type KnowledgeBundleHandle} from './knowledgeNoteBundle';
 import type {Season} from './seasons';
 import type {Entity,KnowledgeNode,Note,ReadingDocument} from './types';
 import {fileNotePreferences,rememberNoteDirectory,rememberOpenedNote,sameFileHandle,type NoteDirectorySource,type OpenedNote} from './fileNoteHistory';
@@ -218,9 +218,10 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
    const source=await identifyDirectory(handle);
    if(entry){
     if(source.kind!=='bundle')throw Error('请选择包含这份文件的目录');
-    const file=await source.handle.getFileHandle(entry.name) as KnowledgeBundleHandle;
+    const {handle:fileHandle,raw}=await readKnowledgeDirectoryFile(source.handle,entry.name);
+    const file=fileHandle as KnowledgeBundleHandle;
     if(entry.handle&&!(await sameFileHandle(entry.handle,file)))throw Error('所选目录中的文件与这条打开记录不一致');
-    const opened=KnowledgeNoteBundle.open(entry.name,await readKnowledgeFile(await file.getFile()),file);
+    const opened=KnowledgeNoteBundle.open(entry.name,raw,file);
     if(!opened.entries.some(note=>note.id===entry.noteId))throw Error('所选目录中的文件与这条打开记录不一致');
     const saved=await rememberOpenedNote(historyKey,{...entry,directory:source});
     setHistory(saved.history);
@@ -233,9 +234,10 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
    await setDirectory(source);
   });
  }
- async function openBundle(handle:KnowledgeBundleHandle,directory:KnowledgeBundleDirectory,source:BundleDirectorySource,selectedId=''){
-  const opened=KnowledgeNoteBundle.open(handle.name,await readKnowledgeFile(await handle.getFile()),handle);
-  await showBundle(opened,handle,directory,source,selectedId);
+ async function openBundle(name:string,directory:KnowledgeBundleDirectory,source:BundleDirectorySource,selectedId=''){
+  const {handle,raw}=await readKnowledgeDirectoryFile(directory,name);
+  const file=handle as KnowledgeBundleHandle;
+  await showBundle(KnowledgeNoteBundle.open(name,raw,file),file,directory,source,selectedId);
  }
  async function showBundle(opened:KnowledgeNoteBundle,handle:KnowledgeBundleHandle,directory:KnowledgeBundleDirectory,source:BundleDirectorySource,selectedId:string){
   let traceError='';
@@ -249,7 +251,7 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
  function openFromFolder(handle:KnowledgeBundleHandle,folder:BundleFolder){
   if(working||!allowLeave())return;
   closeDirectory();
-  void fileAction(()=>openBundle(handle,folder.directory,folder.source));
+  void fileAction(()=>openBundle(handle.name,folder.directory,folder.source));
  }
  async function reopen(entry:OpenedNote){
   if(working)return;
@@ -270,8 +272,7 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
    const current=folder?.source;
    const same=current?.kind==='bundle'&&source.kind==='bundle'&&await sameFileHandle(current.handle,source.handle);
    const directory=source.kind==='workspace'?await workspaceWorkflowDirectory():source.handle;
-   const handle=await directory.getFileHandle(entry.name) as KnowledgeBundleHandle;
-   await openBundle(handle,directory,same?current:source,entry.noteId);
+   await openBundle(entry.name,directory,same?current:source,entry.noteId);
   });
  }
  async function reload(){

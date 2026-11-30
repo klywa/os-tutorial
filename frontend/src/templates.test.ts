@@ -161,6 +161,15 @@ describe('template filtering and editing',()=>{
   expect(filterTemplateGroups([{...common,expression:'arg1 is "赵云"'}],{...filters,actionQuery:'赵云'})).toHaveLength(1);
   expect(filterTemplateGroups([{...common,expression:'not (arg1 is "赵云")'}],{...filters,actionQuery:'赵云'})).toEqual([]);
  });
+ it('combines selected events with both template searches',()=>{
+  const group={...common,syntax_version:'0.4' as const,extra_key:'吕布',utterances:[{id:'u',text:'提升承伤能力。'}]};
+  const groups=[group,{...group,id:'sell',event_id:'sell'},{...group,id:'ready',event_id:'ready'},
+   {...group,id:'other-hero',extra_key:'曹操'},{...group,id:'other-text',utterances:[]}];
+  const filters={event:'',eventIds:['buy','sell'],player:'',lineup:'',query:'承伤',actionQuery:'吕布'};
+  expect(filterTemplateGroups(groups,filters).map(item=>item.id)).toEqual(['common','sell']);
+  expect(filterTemplateGroups(groups,{...filters,eventIds:[]}).map(item=>item.id)).toEqual(['common','sell','ready']);
+  expect(filterTemplateGroups(groups,{...filters,event:'sell'}).map(item=>item.id)).toEqual(['sell']);
+ });
  it('finds both rendered utterance text and the authored slot reference',()=>{
   const group={...common,conditions:[],utterances:[{id:'u',text:'先留{arg1.名称}，下轮再换'}]};
   const labels={utteranceBindings:{common:{'arg1.名称':['虞姬','李白']}}};

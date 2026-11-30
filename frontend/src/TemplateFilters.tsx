@@ -1,5 +1,6 @@
-import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
-import {emptyTemplateFilters,lineupPlayer,orderTemplateEvents,templateRangeValues,type TemplateEvent,type TemplateFilters,type TemplateGroup} from './templates';
+import {useEffect,useId,useRef,useState} from 'react';
+import {emptyTemplateFilters,lineupPlayer,orderTemplateEvents,templateFilterCount,templateRangeValues,type TemplateEvent,type TemplateFilters,type TemplateGroup} from './templates';
+import {TemplateDialog} from './TemplateEditor';
 import type {Note} from './types';
 import MetadataSuggestions,{matchMetadataChoices,templateMetadataScope} from './MetadataSuggestions';
 
@@ -76,83 +77,48 @@ function MetadataFilter({label,values,available,onChange}:{
  </fieldset>;
 }
 
-export function TemplateFilterPopup({active,children}:{active:number;children:ReactNode}){
- const [open,setOpen]=useState(false);
- const menu=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null);
- const id=useId();
- useEffect(()=>{
-  if(!open)return;
-  function outside(e:PointerEvent){if(!menu.current?.contains(e.target as Node))setOpen(false);}
-  document.addEventListener('pointerdown',outside);
-  return ()=>document.removeEventListener('pointerdown',outside);
- },[open]);
- return <div className="template-filter-menu" ref={menu}
-  onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))setOpen(false);}}
-  onKeyDown={e=>{if(open&&e.key==='Escape'){e.stopPropagation();setOpen(false);trigger.current?.focus();}}}>
-  <button type="button" ref={trigger} aria-expanded={open} aria-controls={id} onClick={()=>setOpen(!open)}>筛选 {active>0&&<span>（{active}）</span>} ▾</button>
-  <div className="template-filter-options" id={id} hidden={!open}>{children}</div>
- </div>;
-}
-
-export function TemplateLineupEventFilter({events,selected,onChange,disabled}:{
- events:TemplateEvent[];selected:ReadonlySet<string>;onChange:(ids:string[])=>void;disabled:boolean;
+function TemplateEventFilter({events,eventIds,onChange}:{
+ events:TemplateEvent[];eventIds:string[];onChange:(ids:string[])=>void;
 }){
- const [open,setOpen]=useState(false),[query,setQuery]=useState('');
- const panel=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null);
+ const [query,setQuery]=useState('');
+ const input=useRef<HTMLInputElement>(null);
  const id=useId();
+ const selected=new Set(eventIds);
  const choices=events.map(event=>({id:event.id,label:event.name.replace(/^解释为何\s*/u,'')}));
  const matched=new Set(matchMetadataChoices(choices.map(event=>event.label),query,[]));
  const results=choices.filter(event=>matched.has(event.label));
- useEffect(()=>{
-  if(!open)return;
-  function outside(event:PointerEvent){
-   if(event.target instanceof Node&&!panel.current?.contains(event.target))close();
-  }
-  document.addEventListener('pointerdown',outside);
-  return ()=>document.removeEventListener('pointerdown',outside);
- },[open]);
- function close(){setOpen(false);setQuery('');}
  function toggle(eventId:string){
   const next=new Set(selected);
   if(next.has(eventId))next.delete(eventId);else next.add(eventId);
   onChange([...next]);
  }
- return <div className="template-lineup-event-filter" ref={panel}
-  onBlur={event=>{
-   if(event.relatedTarget&&!event.currentTarget.contains(event.relatedTarget))close();
-  }}
-  onKeyDown={event=>{
-   if(!open||event.nativeEvent.isComposing||event.key!=='Escape')return;
-   event.preventDefault();event.stopPropagation();input.current?.focus();close();
-  }}>
-  <div className="template-lineup-event-input">
+ return <fieldset className="template-filter-events"><legend>事件</legend>
+  <div className="template-filter-event-input">
    <input ref={input} type="search" aria-label="搜索事件类型" aria-controls={id} placeholder="搜索事件类型"
-    value={query} disabled={disabled||!events.length} onFocus={()=>setOpen(true)} onClick={()=>setOpen(true)}
-    onChange={event=>{setQuery(event.target.value);setOpen(true);}}
+    value={query} disabled={!events.length} onChange={event=>setQuery(event.target.value)}
     onKeyDown={event=>{
      if(event.nativeEvent.isComposing||event.key!=='Enter')return;
      event.preventDefault();
-     if(open&&results.length===1)toggle(results[0].id);
+     if(results.length===1)toggle(results[0].id);
     }}/>
-   {selected.size>0&&<button type="button" aria-label="清除事件选择" disabled={disabled}
+   {selected.size>0&&<button type="button" aria-label="清除事件选择"
     onClick={()=>{input.current?.focus();setQuery('');onChange([]);}}>清除（{selected.size}）</button>}
   </div>
-  <fieldset className="template-filter-options template-lineup-event-options" aria-label="事件类型" id={id} hidden={!open} disabled={disabled}>
-   <div className="template-lineup-event-list">
+   <div className="template-filter-event-list" id={id}>
     {results.map(event=><label className="template-filter-toggle" key={event.id}>
      <input type="checkbox" checked={selected.has(event.id)} onChange={()=>toggle(event.id)}/>
      <span>{event.label}</span>
     </label>)}
     {!results.length&&<span className="muted">没有匹配的事件</span>}
    </div>
-  </fieldset>
- </div>;
+ </fieldset>;
 }
 
-export default function TemplateFilterBar({filters,patch,groups,players,lineups,disabled,showMode=true}:{
+export default function TemplateFilterBar({filters,patch,groups,events,players,lineups,disabled,showMode=true}:{
  filters:TemplateFilters;
  patch:(value:Partial<TemplateFilters>)=>void;
  groups:TemplateGroup[];
+ events:TemplateEvent[];
  players:{id:string;name:string}[];
  lineups:Note[];
  disabled:boolean;
@@ -160,8 +126,9 @@ export default function TemplateFilterBar({filters,patch,groups,players,lineups,
 }){
  const [history,setHistory]=useState(loadHistory);
  const [showHistory,setShowHistory]=useState(false);
- const active=[filters.player,filters.lineup,filters.version,showMode&&filters.mode,filters.review_status,filters.actor].filter(Boolean).length+
-  (filters.tags?.length??0)+(filters.batch?.length??0)+Number(!!filters.onlyFixed)+Number(filters.hideIgnored===false);
+ const [open,setOpen]=useState(false);
+ const firstFilter=useRef<HTMLSelectElement>(null);
+ const active=templateFilterCount(filters,showMode);
  const users=choices(groups,group=>group.last_modified_by?.kind==='user'?[group.last_modified_by.username??'']:[]);
  function remember(value:string){
   const query=value.trim();
@@ -173,14 +140,30 @@ export default function TemplateFilterBar({filters,patch,groups,players,lineups,
   setShowHistory(false);
  }
  return <fieldset className="template-filters" disabled={disabled}>
-   <TemplateFilterPopup active={active}>
-    <label>棋手<select value={filters.player} onChange={e=>patch({player:e.target.value})}>
+  <div className="template-search">
+   <div className="template-search-general" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setShowHistory(false);}}>
+   <input type="search" aria-label="搜索模板" placeholder="话术、条件或模板名称（逗号分隔关键词）" value={filters.query}
+    onChange={e=>patch({query:e.target.value})} onFocus={()=>setShowHistory(true)} onClick={()=>setShowHistory(true)}
+    onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();remember(filters.query);}if(e.key==='Escape')setShowHistory(false);}}/>
+   {showHistory&&history.length>0&&<div className="template-search-history" aria-label="最近搜索">
+    {history.map(query=><button type="button" key={query} onClick={()=>{patch({query});remember(query);}}>{query}</button>)}
+   </div>}
+   </div>
+   <input type="search" aria-label="搜索动作参数" placeholder="动作参数" value={filters.actionQuery??''}
+    onChange={e=>patch({actionQuery:e.target.value})}/>
+  </div>
+   <button className="template-filter-trigger" type="button" aria-haspopup="dialog" aria-expanded={open}
+    onClick={()=>setOpen(true)}>筛选{active>0&&<span>（{active}）</span>}</button>
+   {open&&<TemplateDialog title="筛选" className="template-filter-dialog" onClose={()=>setOpen(false)}>
+    <div className="template-filter-options">
+    <label>棋手<select ref={firstFilter} value={filters.player} onChange={e=>patch({player:e.target.value})}>
      <option value="">全部棋手</option><option value="common">仅通用棋手</option>{players.map(player=><option key={player.id} value={player.id}>{player.name}（含通用）</option>)}
     </select></label>
     <label>阵容棋手组合<select value={filters.lineup} onChange={e=>patch({lineup:e.target.value})}>
      <option value="">全部组合</option><option value="common">仅通用组合</option>
      {lineups.filter(note=>lineupPlayer(note)&&(!filters.player||lineupPlayer(note)===filters.player)).map(note=><option key={note.id} value={note.id}>{note.title}（含通用）</option>)}
     </select></label>
+    <TemplateEventFilter events={events} eventIds={filters.eventIds??[]} onChange={eventIds=>patch({eventIds})}/>
     {(['version','mode'] as const).filter(field=>showMode||field==='version').map((field,index)=><label key={field}>{index===0?'版本':'模式'}
      <select value={filters[field]??''} onChange={e=>patch({[field]:e.target.value})}>
       <option value="">全部</option>{choices(groups,group=>templateRangeValues(group[field])).map(value=><option key={value}>{value}</option>)}
@@ -200,19 +183,11 @@ export default function TemplateFilterBar({filters,patch,groups,players,lineups,
      <label className="template-filter-toggle"><input type="checkbox" checked={!!filters.onlyFixed} onChange={e=>patch({onlyFixed:e.target.checked})}/>只显示固定话术</label>
      <label className="template-filter-toggle"><input type="checkbox" checked={filters.hideIgnored??true} onChange={e=>patch({hideIgnored:e.target.checked})}/>隐藏忽略内容</label>
     </fieldset>
-    <button type="button" disabled={!active} onClick={()=>patch({...emptyTemplateFilters,event:filters.event,query:filters.query,actionQuery:filters.actionQuery})}>清空筛选</button>
-   </TemplateFilterPopup>
-  <div className="template-search">
-   <div className="template-search-general" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setShowHistory(false);}}>
-   <input type="search" aria-label="搜索模板" placeholder="话术、条件或模板名称（逗号分隔关键词）" value={filters.query}
-    onChange={e=>patch({query:e.target.value})} onFocus={()=>setShowHistory(true)} onClick={()=>setShowHistory(true)}
-    onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();remember(filters.query);}if(e.key==='Escape')setShowHistory(false);}}/>
-   {showHistory&&history.length>0&&<div className="template-search-history" aria-label="最近搜索">
-    {history.map(query=><button type="button" key={query} onClick={()=>{patch({query});remember(query);}}>{query}</button>)}
-   </div>}
-   </div>
-   <input type="search" aria-label="搜索动作参数" placeholder="动作参数" value={filters.actionQuery??''}
-    onChange={e=>patch({actionQuery:e.target.value})}/>
-  </div>
+    <button type="button" disabled={!active} onClick={()=>{
+     firstFilter.current?.focus();
+     patch({...emptyTemplateFilters,event:filters.event,query:filters.query,actionQuery:filters.actionQuery});
+    }}>清空筛选</button>
+    </div>
+   </TemplateDialog>}
  </fieldset>;
 }

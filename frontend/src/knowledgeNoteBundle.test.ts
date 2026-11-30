@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {KnowledgeNoteBundle,knowledgeNodeTrace,knowledgeOverviewTrace,type KnowledgeBundleHandle} from './knowledgeNoteBundle';
+import {KnowledgeNoteBundle,knowledgeNodeTrace,knowledgeOverviewTrace,readKnowledgeDirectoryFile,type KnowledgeBundleHandle} from './knowledgeNoteBundle';
 
 const note=(id:string,value:string,revision?:string)=>({
  metadata:{id,title:id,type:'other',...(revision?{revision}:{}),extension:{keep:true}},
@@ -57,6 +57,26 @@ describe('workflow note files',()=>{
   await bundle.loadDirectoryDetail(directory);
   expect(requested).toEqual(['输出-detail.json']);
   expect(knowledgeNodeTrace(bundle.detail,'第一篇','entry','原正文').stages[0]?.output).toBe('原正文');
+ });
+
+ it('reacquires a file by name when a browser File becomes unreadable after replacement',async()=>{
+  const fresh={name:'输出.json',async getFile(){return {async text(){return source();}};}};
+  const stale={name:'输出.json',async getFile(){return {async text(){throw new DOMException('stale file','NotReadableError');}};}};
+  const handles=[stale,fresh];
+  const result=await readKnowledgeDirectoryFile({async getFileHandle(){return handles.shift()!;}},'输出.json');
+  expect(result).toEqual({handle:fresh,raw:source()});
+  expect(handles).toHaveLength(0);
+ });
+
+ it('also reacquires an unreadable detail file without changing the opened note',async()=>{
+  const bundle=KnowledgeNoteBundle.open('输出.json',source());
+  let requests=0;
+  await bundle.loadDirectoryDetail({async getFileHandle(){
+   if(++requests===1)return {async getFile(){throw new DOMException('stale handle','NotReadableError');}};
+   return {async getFile(){return {async text(){return JSON.stringify(detail);}};}};
+  }});
+  expect(requests).toBe(2);
+  expect(bundle.detail?.run_id).toBe('run');
  });
 
  it('keeps the main file readable and permits retry when its sidecar is missing',async()=>{

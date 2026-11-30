@@ -380,7 +380,7 @@ class LocalSyncTests(unittest.TestCase):
 class LocalPathTests(unittest.TestCase):
     def test_knowledge_generation_publish_allowlist(self):
         folder = 'workflow/knowledge_generation/'
-        for path in ('hero_fields.py', 'run.py', 'README.md', 'knowledge/S2.json',
+        for path in ('card_reference.py', 'test_card_reference.py', 'hero_fields.py', 'run.py', 'README.md', 'knowledge/S2.json',
                      'prompts/knowledge_update.md', 'references/slots.json'):
             self.assertTrue(sync.allowed_local_path(folder + path), path)
         for path in ('knowledge/private.json', 'references/local.json', 'personal/v2.json',

@@ -26,11 +26,11 @@ function ConditionRanges({value}:{value:string}){
  append(source.length);
  return <>{stack[0].children}</>;
 }
-export function TemplateConditionPreview({expression,edit,expressionEdit,allowCopy=true,removed=false,config={},autoStart=false,onExit}:{expression:string;edit?:{label:string;disabled:boolean;onClick:()=>void};expressionEdit?:ExpressionEdit;allowCopy?:boolean;removed?:boolean;config?:ConditionEditingConfig;autoStart?:boolean;onExit?:()=>void}){
+export function TemplateConditionPreview({expression,edit,expressionEdit,allowCopy=true,removed=false,config={},autoStart=false,onExit,conditionError}:{expression:string;conditionError?:string;edit?:{label:string;disabled:boolean;onClick:()=>void};expressionEdit?:ExpressionEdit;allowCopy?:boolean;removed?:boolean;config?:ConditionEditingConfig;autoStart?:boolean;onExit?:()=>void}){
  const output=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),[message,setMessage]=useState('');
  const [draft,setDraft]=useState<(ExpressionEdit&{text:string})|null>(()=>autoStart&&expressionEdit?{...expressionEdit,text:expressionEdit.value}:null);
  const [saving,setSaving]=useState(false),[error,setError]=useState('');
- const formatted=<ConditionRanges value={expression}/>;
+ const formatted=conditionError&&!expression?null:<ConditionRanges value={expression}/>;
  function begin(){if(expressionEdit&&!edit?.disabled){setMessage('');setDraft({...expressionEdit,text:expressionEdit.value});}}
  function close(){setDraft(null);setError('');onExit?.();requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}
  async function save(){
@@ -53,7 +53,10 @@ export function TemplateConditionPreview({expression,edit,expressionEdit,allowCo
    }
   }
  }
- return <div className="template-condition-preview"><h3>完整触发条件</h3>
+ return <div className={`template-condition-preview${conditionError?' template-condition-invalid':''}`}><h3>完整触发条件
+  {conditionError&&<span className="template-condition-diagnostic" tabIndex={0} aria-label={conditionError}>
+   <span aria-hidden="true">ⓘ</span><span className="template-condition-tooltip" aria-hidden="true">{conditionError}</span>
+  </span>}</h3>
   {draft?<form className="template-expression-editor" data-template-dirty={draft.text!==draft.value||saving?true:undefined} onSubmit={e=>{e.preventDefault();void save();}}
    onBlur={onExit?e=>{if(!saving&&draft.text.trim()===draft.value.trim()&&!e.currentTarget.contains(e.relatedTarget))close();}:undefined}>
    <ConditionTextEditor label="正式条件表达式" rows={3} autoFocus value={draft.text} readOnly={saving} config={config}

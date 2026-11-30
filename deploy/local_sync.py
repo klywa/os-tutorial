@@ -91,8 +91,8 @@ def allowed_local_path(path):
             }
     if parts[:2] == ('workflow', 'knowledge_generation'):
         return '/'.join(parts[2:]) in {
-            'README.md', 'hero_fields.py', 'lineup_overview.py', 'media.py', 'notes.py', 'run.py',
-            'test_media.py', 'test_run.py', 'knowledge/S1.json', 'knowledge/S2.json',
+            'README.md', 'card_reference.py', 'hero_fields.py', 'lineup_overview.py', 'media.py', 'notes.py', 'run.py',
+            'test_card_reference.py', 'test_media.py', 'test_run.py', 'knowledge/S1.json', 'knowledge/S2.json',
             'prompts/asr_correction.md', 'prompts/knowledge_slots.md', 'prompts/knowledge_update.md',
             'prompts/lineup_overview.md', 'references/slots.json', 'references/writing-strategy.md',
         }

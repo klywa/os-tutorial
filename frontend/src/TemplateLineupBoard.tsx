@@ -1,16 +1,15 @@
-import {templateReviewLabels,type TemplateEvent,type TemplateFilters,type TemplateGroup} from './templates';
+import type {TemplateEvent,TemplateGroup} from './templates';
 import {parseFileConditionText} from './templateConditionText';
 import {keyedTemplateSyntax,catalogV04,lineupName,namedConditionValues,readV04Condition,type ConditionNodeV04} from './templateV04';
 import type {TemplateEntityEntry} from './templateEntityIndex';
-import {TemplateFilterPopup} from './TemplateFilters';
 
 type Scope={lineups?:string[];players?:string[];playerRestricted?:boolean;lineupRestricted?:boolean};
 export type LineupTabs=Map<string,Map<string,Set<string>>>;
 export const unscopedLineup='未限定阵容';
 export type LineupDrill={kind:'entity'|'event'|'column'|'generalHero';key:string;event?:string};
 export const generalHeroLabel='通用英雄事件';
-type BoardFilters=Pick<TemplateFilters,'review_status'|'onlyFixed'|'hideIgnored'>;
 type ReviewCounts=readonly [total:number,initial:number,final:number];
+type LineupBrowseOption={name:string;player:string;label:string;counts:ReviewCounts};
 const countLabels=['总数','初核完成','复核完成'];
 
 export function lineupTemplateCounts(ids:ReadonlySet<string>,reviews:ReadonlyMap<string,TemplateGroup['review_status']>):ReviewCounts{
@@ -166,56 +165,50 @@ export function lineupBoardRows(groups:TemplateGroup[],entries:TemplateEntityEnt
  return {cards,other,generalHeroEvents,generalHeroIds,columnIds,reviews:new Map([...groups,...fallback].map(group=>[group.id,group.review_status]))};
 }
 
-export function TemplateLineupSidebar({names,tabs,query,selected,player,counts,onQuery,onSelect}:{names:string[];tabs:LineupTabs;query:string;
- selected:string;player:string;counts:(name:string,player:string)=>ReviewCounts;onQuery:(query:string)=>void;onSelect:(name:string,player:string)=>void}){
- const terms=query.trim().toLocaleLowerCase().split(/\s+/u);
- const match=(name:string)=>terms.every(term=>name.toLocaleLowerCase().includes(term));
- const matches=names.flatMap(name=>{
-  const branches=[...(tabs.get(name)?.keys()??[])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'zh-CN'));
-  return ['',...branches].flatMap(branch=>{
-   const label=branch?name+'-'+branch:name;
-   return match(label)?[{name,branch,label}]:[];
-  });
- });
- const unscoped=tabs.has(unscopedLineup);
- function item(name:string,branch:string,label:string){
-  const active=selected===name&&player===branch,values=counts(name,branch);
-  const className=(name===unscopedLineup?'template-lineup-unscoped ':branch?'template-lineup-branch ':'')+(active?'selected':'');
-  return <button key={label} type="button" aria-pressed={active} className={className} aria-label={label}
-   aria-description={describeCounts(values)} onClick={()=>onSelect(name,branch)}><span>{label}</span><LineupCounts counts={values}/></button>;
+export function lineupBrowseOptions(names:string[],tabs:LineupTabs,counts:(name:string,player:string)=>ReviewCounts,hideEmpty:boolean){
+ const options:LineupBrowseOption[]=[];
+ const add=(name:string,player:string)=>{
+  const values=counts(name,player);
+  if(!hideEmpty||values[0])options.push({name,player,label:player?name+'-'+player:name,counts:values});
+ };
+ if(tabs.has(unscopedLineup))add(unscopedLineup,'');
+ for(const name of names){
+  add(name,'');
+  const players=[...(tabs.get(name)?.keys()??[])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  for(const player of players)add(name,player);
  }
+ return options;
+}
+
+export function TemplateLineupSidebar({options,query,selected,player,onQuery,onSelect}:{options:LineupBrowseOption[];query:string;
+ selected:string;player:string;onQuery:(query:string)=>void;onSelect:(name:string,player:string)=>void}){
+ const terms=query.trim().toLocaleLowerCase().split(/\s+/u);
+ const matches=options.filter(({name,label})=>name===unscopedLineup||terms.every(term=>label.toLocaleLowerCase().includes(term)));
  return <aside className="template-events template-lineup-sidebar" aria-label="阵容列表">
   <label className="template-entity-search">搜索阵容<input type="search" value={query} onChange={e=>onQuery(e.target.value)}/></label>
-  {unscoped&&item(unscopedLineup,'',unscopedLineup)}
-  {matches.map(({name,branch,label})=>item(name,branch,label))}
+  {matches.map(({name,player:branch,label,counts})=>{
+   const active=selected===name&&player===branch;
+   const className=(name===unscopedLineup?'template-lineup-unscoped ':branch?'template-lineup-branch ':'')+(active?'selected':'');
+   return <button key={JSON.stringify([name,branch])} type="button" aria-pressed={active} className={className} aria-label={label}
+    aria-description={describeCounts(counts)} onClick={()=>onSelect(name,branch)}><span>{label}</span><LineupCounts counts={counts}/></button>;
+  })}
   {!matches.length&&<p className="muted">没有符合条件的阵容。</p>}
  </aside>;
 }
 
-export default function TemplateLineupBoard({name,players,player,filters,rows,eventNames,onPlayer,onFilter,onDrill}:{
- name:string;players:string[];player:string;filters:BoardFilters;rows:ReturnType<typeof lineupBoardRows>;
- eventNames:ReadonlyMap<string,string>;onPlayer:(player:string)=>void;onFilter:(filters:BoardFilters)=>void;onDrill:(drill:LineupDrill)=>void;
+export default function TemplateLineupBoard({name,players,player,rows,eventNames,onPlayer,onDrill}:{
+ name:string;players:string[];player:string;rows:ReturnType<typeof lineupBoardRows>;
+ eventNames:ReadonlyMap<string,string>;onPlayer:(player:string)=>void;onDrill:(drill:LineupDrill)=>void;
 }){
- if(!name)return <p className="empty">当前没有明确归属阵容的模板组。</p>;
+ if(!name)return <p className="empty">没有符合筛选的模板组。</p>;
  const eventName=(id:string)=>(eventNames.get(id)??id).replace(/^解释为何\s*/u,'');
- const activeFilters=Number(!!filters.review_status)+Number(!!filters.onlyFixed)+Number(filters.hideIgnored===false);
  const columnHeading=(key:string,label:string)=><h3><button type="button" className="template-lineup-column-heading"
   disabled={!rows.columnIds.get(key)?.size} onClick={()=>onDrill({kind:'column',key})}>{label}</button></h3>;
  const counts=(ids:Set<string>)=><LineupCounts counts={lineupTemplateCounts(ids,rows.reviews)}/>;
  return <>
   <div className="template-lineup-heading"><h2>{name}</h2>
-   <div role="group" aria-label="阵容棋手">{['',...players].map(tab=>
+   <div role="group" aria-label="阵容棋手">{players.map(tab=>
     <button key={tab} type="button" aria-pressed={tab===player} onClick={()=>onPlayer(tab)}>{tab||'通用'}</button>)}</div>
-   <div className="template-lineup-filters"><TemplateFilterPopup active={activeFilters}>
-    <label className="template-lineup-review">审核状态 <select value={filters.review_status??''} onChange={e=>onFilter({review_status:e.target.value as BoardFilters['review_status']})}>
-     <option value="">全部状态</option><option value="unmarked">未标记</option>
-     {Object.entries(templateReviewLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-    </select></label>
-    <label className="template-filter-toggle"><input type="checkbox" checked={!!filters.onlyFixed}
-     onChange={e=>onFilter({onlyFixed:e.target.checked})}/>只显示固定话术</label>
-    <label className="template-filter-toggle"><input type="checkbox" checked={filters.hideIgnored??true}
-     onChange={e=>onFilter({hideIgnored:e.target.checked})}/>隐藏忽略内容</label>
-   </TemplateFilterPopup></div>
   </div>
   <div className="template-lineup-columns" data-lineup-scroll="columns">
    {columns.map(([category,label])=>{

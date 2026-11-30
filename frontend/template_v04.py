@@ -65,7 +65,10 @@ def validate_rule(group, event):
     if version not in KEYED_SYNTAX_VERSIONS:
         raise ConditionError("不支持此模板语法版本")
     key, expression = group.get("extra_key"), group.get("expression")
-    if version == CURRENT_VERSION:
+    if group.get("conditions_error"):
+        if not isinstance(key, str) or not isinstance(expression, str):
+            raise ConditionError("额外信息键和条件须为文本")
+    elif version == CURRENT_VERSION:
         from src.python.condition.v04 import validate_key_expression
         validate_key_expression(event, key, expression)
     else:
@@ -112,7 +115,7 @@ def runtime_tree(public, entities, notes, meta):
     events = {event["id"]: event for event in public["events"]}
     result = defaultdict(lambda: defaultdict(list))
     for group in public["groups"]:
-        if group.get("publication_hold"):
+        if group.get("publication_hold") or group.get("conditions_error") or not group["utterances"]:
             continue
         definition = events[group["event_id"]]
         event = definition["name"]

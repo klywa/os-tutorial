@@ -7,10 +7,9 @@ from frontend.template_v04 import upgrade_rule
 from src.python.condition.v04 import catalog, compile_expression, load_library, matching_keys, validate_key, winning_pool
 
 from . import nodes
-from .editorial import _condition_key
 
 
-FILL_FIELDS = {"utterances", "explanation_before", "explanation_source", "explanation_after"}
+FILL_FIELDS = {"utterances", "explanation_before", "explanation_source", "explanation_after", "conditions_error"}
 
 
 def migrate(library):
@@ -35,7 +34,8 @@ def validate_library(library, *, draft=False):
     groups = nodes._index(document.get("groups"), "模板组")
     players, lineups = nodes._scope_catalog()
     for group in groups.values():
-        nodes.validate_rule(group, group["event_name"])
+        if not group.get("conditions_error"):
+            nodes.validate_rule(group, group["event_name"])
         # File annotations and group visibility stay with the local document.
         group.pop("file_comments", None)
         group.pop("ignored", None)
@@ -54,9 +54,7 @@ def validate_library(library, *, draft=False):
 
 
 def definition(group):
-    event = group["event_name"]
-    expression = nodes.effective_expression(group.get("scope", {}), group["expression"])
-    return event, group["extra_key"], _condition_key(compile_expression(event, expression).node)
+    return nodes.trigger_definition(group["event_name"], group)
 
 
 def merge(library, fills, discovered):
@@ -67,13 +65,14 @@ def merge(library, fills, discovered):
     for group in result["groups"]:
         gid = group["id"]
         ids.add(gid)
-        known.setdefault(definition(group), gid)
+        if not (group.get("conditions_error") or group.get("ignored") or group.get("publication_hold")):
+            known.setdefault(definition(group), gid)
         if not group["utterances"]:
             patch = fills.get(gid, {})
-            if not patch.get("utterances") or patch.keys() - FILL_FIELDS:
-                raise ValueError(f"模板组 {gid} 的补全缺少话术或修改了固定字段")
+            if patch.keys() - FILL_FIELDS:
+                raise ValueError(f"模板组 {gid} 的补全修改了固定字段")
             group.update(deepcopy(patch))
-            outstanding.remove(gid)
+            outstanding.discard(gid)
     if outstanding:
         raise ValueError("补全引用了非空或不存在的模板组：" + "、".join(sorted(outstanding)))
 
@@ -81,7 +80,8 @@ def merge(library, fills, discovered):
     new_events = {event["name"]: event for event in discovered["events"]}
     skipped = {}
     for group in discovered["groups"]:
-        gid, key = group["id"], definition(group)
+        gid = group["id"]
+        key = None if group.get("conditions_error") else definition(group)
         if key in known:
             skipped[gid] = known[key]
             continue
@@ -92,7 +92,8 @@ def merge(library, fills, discovered):
             definitions[event] = new_events[event]
             result["events"].append(deepcopy(definitions[event]))
         ids.add(gid)
-        known[key] = gid
+        if key is not None:
+            known[key] = gid
         result["groups"].append(deepcopy(group))
     return result, skipped
 
@@ -133,7 +134,7 @@ def inherit_trace(detail, previous, groups):
 def runtime(library):
     events = {}
     for group in library["groups"]:
-        if group.get("ignored") or group.get("publication_hold"):
+        if group.get("ignored") or group.get("publication_hold") or group.get("conditions_error"):
             continue
         utterances = [{"id": line["id"], "text": line["text"]} for line in group["utterances"]
                       if not line.get("ignored")]

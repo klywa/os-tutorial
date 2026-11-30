@@ -2,6 +2,7 @@ import {createContext,useContext,useRef,useState} from 'react';
 import type {ClipboardEvent} from 'react';
 import {EntityText} from './EntityCards';
 import ConditionTextEditor from './ConditionTextEditor';
+import {TemplateCardUtterances} from './TemplateGroupCardFrame';
 import {placeholderKeys,renderUtterance,templateId,visibleTemplateUtterances,type TemplateEvent,type TemplateGroup,type TemplateParameter,type UtteranceBindings,type UtteranceVisibility} from './templates';
 import {slotToken,validateV04Template,type KeyedTemplateSyntax} from './templateV04';
 import {invalidDirectPaths,TemplateUtteranceSlots} from './TemplateUtteranceSlots';
@@ -140,8 +141,9 @@ export default function TemplateUtterances({commentCounts,onFeedback,utterances,
    {state.errors[id]&&<small role="alert" className="template-inline-error">{state.errors[id]}</small>}
   </form>;
  }
- return <section className="template-read-utterances" aria-label="模板话术">
-  <div className="template-utterance-heading"><h3>{shownCount===liveCount?'全部话术':'筛选后话术'} <small>{shownCount===liveCount?'每条等概率 · 共 '+liveCount+' 条':'显示 '+shownCount+' / '+liveCount+' 条'}</small></h3>{editable&&onSave&&<button disabled={disabled} onClick={()=>start()}>＋ 新增话术</button>}</div>
+ return <TemplateCardUtterances heading={shownCount===liveCount?'全部话术':'筛选后话术'}
+  caption={shownCount===liveCount?'每条等概率 · 共 '+liveCount+' 条':'显示 '+shownCount+' / '+liveCount+' 条'}
+  action={editable&&onSave&&<button disabled={disabled} onClick={()=>start()}>＋ 新增话术</button>}>
   {!shown.length&&<p className="muted">没有符合筛选的话术。</p>}
   <ul onCopy={copyUtteranceText}>{shown.sort((a,b)=>displayRank(a)-displayRank(b)).map((row,index)=>{
    const {id,ignored,fixed}=row,text=renderUtterance(row.text,bindings);
@@ -170,5 +172,5 @@ export default function TemplateUtterances({commentCounts,onFeedback,utterances,
    </li>;
   })}</ul>
   {Object.values(state.drafts).filter(draft=>!utterances.some(row=>row.id===draft.id)).map(editor)}
- </section>;
+ </TemplateCardUtterances>;
 }

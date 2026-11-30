@@ -89,6 +89,8 @@ def formal_merge_key(group, event, entities, notes):
     from template_v04 import compile_expression, effective_expression as effective_v04
     from templates_schema import group_modes, group_versions
 
+    if group.get('conditions_error'):
+        return None
     scope = group['scope']
     player = entities.get(scope['player_id'], {}).get('name')
     lineup = notes.get(scope['lineup_note_id'], {}).get('title')
@@ -243,7 +245,7 @@ def fork_direct_changes(current, changes):
 
 
 _MISSING = object()
-_RULE = ('expression','condition_tree','editor_mode','conditions','syntax_version','extra_key','publication_hold')
+_RULE = ('expression','condition_tree','editor_mode','conditions','syntax_version','extra_key','publication_hold','conditions_error')
 _CONFLICT = '正式条件和提案修改了同一处，请对照两版条件后定稿。草稿已保留。'
 
 

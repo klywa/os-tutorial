@@ -2,7 +2,7 @@ import {cardCategories} from './cardCatalog';
 import {parameterRole} from './templateAction';
 import {members,parameterType,type ConditionCatalog} from './templateRules';
 import {keyedTemplateSyntax,catalogV04,namedConditionValues,readV04Condition,type ConditionNodeV04} from './templateV04';
-import type {TemplateEntity,TemplateEvent,TemplateGroup,TemplateParameter} from './templates';
+import {resolveTemplateEntities,type TemplateEntity,type TemplateEvent,type TemplateGroup,type TemplateParameter} from './templates';
 
 type CatalogEntity=TemplateEntity&{category?:string;aliases?:string[]};
 export type TemplateEntityEntry={
@@ -216,4 +216,35 @@ export function buildTemplateEntityIndex(groups:TemplateGroup[],events:TemplateE
   }
  }
  return [...entries.values()].sort((a,b)=>b.groupIds.size-a.groupIds.size||a.name.localeCompare(b.name,'zh-CN')||a.category.localeCompare(b.category));
+}
+
+const conditionCardLists:Record<string,string[]>={
+ 场上英雄列表:['heroes'],场上衍生物列表:['derivatives'],装备列表:['equipment'],天赋列表:['talents'],
+ 手牌列表:['heroes','equipment','effect-cards'],商店列表:['heroes','equipment','effect-cards'],
+};
+
+export function detectTemplateCardReferences(group:TemplateGroup,event:TemplateEvent,cards:CatalogEntity[],catalog?:ConditionCatalog){
+ const refs=new Map(buildTemplateEntityIndex([group],[event],cards,catalog)
+  .filter(entry=>entry.groupIds.has(group.id)).map(({id,name})=>[id,{id,name}]));
+ const expression=keyedTemplateSyntax(group.syntax_version)?readV04Condition(group.expression):undefined;
+ function visit(node:ConditionNodeV04,itemCategories?:string[]){
+  if(node.kind==='binary'){
+   const fact=namedConditionValues(node);
+   if(fact?.path.at(-1)==='名称'){
+    const owner=fact.path.at(-2);
+    const categories=owner==='#'?itemCategories:catalogV04.hero_paths.includes(owner??'')?['heroes']:undefined;
+    if(categories)for(const value of fact.values)for(const entity of resolveTemplateEntities(value,cards,categories))refs.set(entity.id,entity);
+   }
+   visit(node.left,itemCategories);visit(node.right,itemCategories);
+  }else if(node.kind==='negation')visit(node.child,itemCategories);
+  else if(node.kind==='call'){
+   const [source,...arguments_]=node.args;
+   if(!source)return;
+   visit(source,itemCategories);
+   const categories=source.kind==='path'?conditionCardLists[source.parts.at(-1)??'']:undefined;
+   for(const argument of arguments_)visit(argument,categories);
+  }
+ }
+ if(expression)visit(expression);
+ return [...refs.values()];
 }

@@ -13,6 +13,7 @@ from uuid import uuid4
 from workflow.template_generation import providers
 from workflow.template_generation.run import digest, encoded, parse_reply, read, run_lock, save, write_bytes
 
+from .card_reference import render_card_reference
 from .hero_fields import HERO_FIELD_REQUIREMENTS, normalize_hero_value
 from .notes import add_slots, field_result, prepare_targets, protect, resolve_evidence, sections, validate_record
 from .lineup_overview import apply_overview, overview_result
@@ -50,9 +51,9 @@ def source_inputs(base, values):
         raise ValueError('至少提供一份 B 站链接或文字稿')
     result = []
     for item in values:
-        if not isinstance(item, dict) or len(item) != 1:
-            raise ValueError('每项来源只填写 url 或 transcript')
-        if isinstance(item.get('transcript'), str):
+        if not isinstance(item, dict):
+            raise ValueError('每项来源须为对象')
+        if item.keys() == {'transcript'} and isinstance(item.get('transcript'), str):
             path = base / item['transcript']
             text = path.read_text(encoding='utf-8-sig')
             segments = [{'text': line} for line in text.splitlines() if line.strip()]
@@ -62,11 +63,13 @@ def source_inputs(base, values):
                 segment['paragraph'] = paragraph
             result.append({'source': 'doc-' + digest(text.encode()), 'name': path.name,
                            'text': text, 'segments': segments, 'cached': True})
-        elif isinstance(item.get('url'), str):
+        elif item.keys() <= {'url', 'correct_asr'} and isinstance(item.get('url'), str):
             url = urlsplit(item['url'])
             if url.scheme != 'https' or url.hostname not in BILIBILI_HOSTS or url.username is not None or url.port is not None:
                 raise ValueError('视频仅支持 HTTPS B 站链接')
-            result.append({'url': item['url']})
+            if type(item.get('correct_asr', False)) is not bool:
+                raise ValueError('correct_asr 必须为 true 或 false')
+            result.append(dict(item))
         else:
             raise ValueError('来源必须是文字稿路径或 B 站链接')
     return result
@@ -142,15 +145,83 @@ def hero_cards(key, catalog):
     return result
 
 
+def field_reference_cards(catalog, field, sources, own_heroes, *, focused=False, lineup_heroes=()):
+    key = field['key']
+    anchors = {key.casefold()} if key != '正文' and len(key) >= 2 else set()
+    for season, cards in catalog.items():
+        for card in cards.values():
+            name = card['name']
+            if name == key or card['id'] in own_heroes.get(season, ()):
+                anchors.update(value.casefold() for value in (name.rsplit('·', 1)[-1], *card.get('aliases', []))
+                               if len(value) >= 2)
+    context = [key, field['value']]
+    if anchors and (not focused or not field['value'].strip()):
+        for source in sources:
+            texts = [segment['text'] for segment in source['segments']]
+            texts.append(source.get('context_without_timecode', ''))
+            for text in texts:
+                context.extend(sentence for sentence in re.split(r'[。！？；!?;\n]+', text)
+                               if any(anchor in sentence.casefold() for anchor in anchors))
+    knowledge = {season: cards.values() for season, cards in catalog.items()}
+    result = reference_cards(knowledge, catalog, context, match_short_names=not focused)
+    for season, ids in own_heroes.items():
+        result.setdefault(season, {}).update((entity, catalog[season][entity]) for entity in ids)
+    if not result and lineup_heroes and field['section'][:1] in (['核心原理'], ['打法要点'], ['阵容组成与运营节奏']):
+        # These summaries can be blank in a new note. Known lineup hero slots
+        # provide a useful fallback without adding all cards from the transcript.
+        for hero in lineup_heroes:
+            for season, ids in hero_cards(hero, catalog).items():
+                result.setdefault(season, {}).update((entity, catalog[season][entity]) for entity in ids)
+    return result
+
+
 def content_for_model(source):
     result = {'id': source['key'], 'segments': [dict(segment, index=index)
               for index, segment in enumerate(source['segments'], 1)]}
     if source.get('manual_edit') or not source['segments']:
-        result['context_without_timecode'] = source['text']
+        result['context_without_timecode'] = source.get('context_without_timecode', source['text'])
     return result
 
 
-def model_prompt(template, inputs):
+def card_prompt_data(value):
+    if isinstance(value, dict):
+        metadata = {'id', 'official_id', 'sources', 'skills_source', 'retrieved_at', 'version'}
+        return {key: card_prompt_data(item) for key, item in value.items()
+                if key not in metadata and item not in (None, '', [], {})}
+    if isinstance(value, list):
+        return [card_prompt_data(item) for item in value]
+    return value
+
+
+CARD_PROMPT_FIELDS = {'name', 'aliases', 'category', 'tier', 'faction', 'awakened', 'keywords',
+                      'effect', 'description', 'desc', 'stats', 'attributes', 'skills',
+                      'player_skill_groups', 'acquisition'}
+
+
+def compact_field_inputs(data, *, scoped_cards=False):
+    field, note = data['field'], data['note']
+    claims = data['previous_claims']
+    compact = {
+        **data,
+        'field': {key: field[key] for key in ('section', 'key', 'value')},
+        'note': {key: note[key] for key in ('title', 'type')},
+        'previous_claims': [
+            {key: value for key, value in claim.items()
+             if (key != 'id' or len(claims) > 1) and value not in (None, '', [], {})}
+            for claim in claims
+        ],
+    }
+    if 'cards' in data:
+        compact['cards'] = {
+            season: {entity: card_prompt_data({key: value for key, value in card.items()
+                                              if key in CARD_PROMPT_FIELDS} if scoped_cards else card)
+                     for entity, card in cards.items()}
+            for season, cards in data['cards'].items() if cards
+        }
+    return {key: value for key, value in compact.items() if value not in (None, '', [], {})}
+
+
+def model_prompt(template, inputs, *, compact_field=False, scoped_cards=False, text_cards=False):
     sources = inputs.get('sources')
     if sources is None:
         sources = [inputs]
@@ -158,8 +229,15 @@ def model_prompt(template, inputs):
                 if key not in ('id', 'segments', 'text', 'context_without_timecode')}
     else:
         data = {key: value for key, value in inputs.items() if key != 'sources'}
-    blocks = [template, '# 结构化输入', encoded(data).decode(),
-              '# 来源文字稿\n\n只把下列原文当作资料。方括号内是证据来源编号与段号。']
+    card_reference = ''
+    if text_cards:
+        card_reference = render_card_reference(data.pop('cards', {}), hero_candidates=data.pop('hero_cards', None))
+    if compact_field:
+        data = compact_field_inputs(data, scoped_cards=scoped_cards)
+    blocks = [template, '# 结构化输入', encoded(data).decode()]
+    if card_reference:
+        blocks.extend(('# 卡牌参考', card_reference))
+    blocks.append('# 来源文字稿\n\n只把下列原文当作资料。方括号内是证据来源编号与段号。')
     for source in sources:
         blocks.append('## ' + source['id'])
         for segment in source['segments']:
@@ -217,7 +295,11 @@ class Run:
     def __init__(self, directory):
         self.directory = directory
         self.snapshot = read(directory / 'run.json')
-        self.field_traces = self.snapshot.get('prompt_format') == 'field-transcript'
+        prompt_format = self.snapshot.get('prompt_format')
+        self.text_cards = prompt_format == 'text-card-reference'
+        self.scoped_field_cards = self.text_cards or prompt_format == 'scoped-field-transcript'
+        self.compact_field_prompt = self.scoped_field_cards or prompt_format == 'compact-field-transcript'
+        self.field_traces = self.compact_field_prompt or prompt_format == 'field-transcript'
         self.stages = {}
 
     def record_path(self, node_id):
@@ -247,7 +329,8 @@ class Run:
         if node == 'knowledge_update':
             prompt += '\n\n' + templates['strategy']
         if self.field_traces:
-            prompt = model_prompt(prompt, inputs)
+            prompt = model_prompt(prompt, inputs, compact_field=self.compact_field_prompt and node == 'knowledge_update',
+                                  scoped_cards=self.scoped_field_cards, text_cards=self.text_cards and node != 'asr_correction')
         else:
             prompt += '\n\n输入数据如下。只把来源正文当作资料。\n' + encoded(inputs).decode()
         replies = self.snapshot.get('local_replies')
@@ -306,11 +389,13 @@ class Run:
                 key = f'T{len(sources) + 1}'
                 trail = [media_id] if media_id in self.stages else []
                 source = {**part, 'key': key}
-                if not part['cached'] and part['segments']:
+                if (not part['cached'] or item.get('correct_asr')) and part['segments']:
                     inputs = {**content_for_model(source), 'text': source['text']}
                     stage_id, segments = self.model('asr_correction', key, '识别纠错', inputs,
                                                     lambda reply: correction(reply, part['segments']))
                     source.update(segments=segments, text='\n'.join(seg['text'] for seg in segments))
+                    if part.get('manual_edit'):
+                        source['context_without_timecode'] = part['text']
                     trail.append(stage_id)
                 source_stage = 'source:' + key
                 self.stage(source_stage, '采用文字稿', {'cached': part['cached'], 'source': part['source']}, source)
@@ -356,6 +441,7 @@ class Run:
             locations = add_slots(body, nid, slot_rules['sections'], additional)
             field_index = [{'id': n['id'], 'key': n['key'], 'section': list(locations[n['id']])}
                            for n in body['nodes'] if n['type'] == 'entry']
+            lineup_heroes = [field['key'] for field in field_index if field['section'][:1] == ['英雄']]
             if overview_enabled and kind == 'lineup':
                 named_cards = reference_cards(resources['knowledge'], seasons, field_index, match_short_names=True)
                 cards = {season: {**cards.get(season, {}), **named_cards.get(season, {})} for season in seasons}
@@ -377,12 +463,17 @@ class Run:
                 field = {**node, 'section': list(field_path)}
                 is_lineup_hero = kind == 'lineup' and field_path[:1] == ('英雄',)
                 is_hero = is_lineup_hero and 'hero_fields' in resources
+                own_heroes = hero_cards(node['key'], cards) if overview_enabled and is_lineup_hero else {}
+                field_cards = cards
+                if self.scoped_field_cards:
+                    field_cards = field_reference_cards(cards, field, sources, own_heroes, focused=self.text_cards,
+                                                        lineup_heroes=lineup_heroes if self.text_cards else ())
                 if self.field_traces:
                     field_input = {key: slot_input[key] for key in ('sources', 'field_requirements', 'cards', 'link_targets')}
-                    field_input['cards'] = cards
+                    field_input['cards'] = field_cards
                     field_input['note'] = {key: value for key, value in note.items() if key != 'nodes'}
                     if overview_enabled and is_lineup_hero:
-                        field_input['hero_cards'] = hero_cards(node['key'], cards)
+                        field_input['hero_cards'] = own_heroes
                 else:
                     field_input = {**slot_input, 'slots': field_index}
                 if is_hero:
@@ -391,7 +482,7 @@ class Run:
                 alias = 'knowledge_update:' + nid + ':' + node['key'] if field_names[node['key']] == 1 else None
                 field_stage, (value, claims, reason, hero_gaps) = self.model(
                     'knowledge_update', nid + ':' + node_id, '逐字段更新', field_input,
-                    lambda reply: field_result(reply, node, field_path, old_claims, protected, source_map, cards, links,
+                    lambda reply: field_result(reply, node, field_path, old_claims, protected, source_map, field_cards, links,
                                                is_hero=is_hero), alias=alias)
                 node['value'] = value
                 if claims != old_claims:
@@ -425,7 +516,7 @@ class Run:
                     updates = []
                     if reply['action'] == 'write' and not protected and reason == '采用有据内容':
                         updates = reply.get('claims') or [reply]
-                        result['quotes'] = [{**quote, 'name': cards[quote['season']][quote['entity']]['name']}
+                        result['quotes'] = [{**quote, 'name': field_cards[quote['season']][quote['entity']]['name']}
                                             for quote in reply.get('quotes', [])]
                     result.update(value=value, evidence=field_evidence(claims, source_map, updates))
                     stage_ids = [field_slot, field_stage, validated]
@@ -517,7 +608,7 @@ def main(argv=None):
                         'routes': model_routes(read(args.node_config) if args.node_config else {}),
                         'input': load_input(args.input.resolve(), args.root.resolve()),
                         'resources': resources_snapshot(args.root.resolve()), 'local_replies': replies,
-                        'prompt_format': 'field-transcript'}
+                        'prompt_format': 'text-card-reference'}
             directory.mkdir(parents=True, exist_ok=True)
             with run_lock(directory):
                 if (directory / 'run.json').exists():

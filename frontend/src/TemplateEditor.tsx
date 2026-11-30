@@ -1,6 +1,7 @@
 import {invalidDirectPaths,TemplateUtteranceSlots} from './TemplateUtteranceSlots';
 import {UtteranceLength} from './TemplateUtterances';
-import {effectiveExpression,orderTemplateEvents,templateExplanationFields,upgradeKeyedGroup} from './templates';
+import {effectiveExpression,orderTemplateEvents,templateExplanationFields,templateGameModes,templateRangeValues,upgradeKeyedGroup} from './templates';
+import {seasons} from './seasons';
 import {keyedTemplateSyntax,registeredEvent,slotToken,wildcardKey} from './templateV04';
 import {TemplateConditionPreview} from './TemplateConditionPreview';
 import ConditionTextEditor from './ConditionTextEditor';
@@ -9,9 +10,14 @@ import TemplateScopeFields from './TemplateScopeFields';
 import {fileTemplateScopeName} from './templateFile';
 import TemplateRuleEditor from './TemplateRuleEditor';
 import {completeTree,emptyTree,listPaths,newLeaf,renderRule,treeEntities,type ConditionCatalog,type ConditionNode} from './templateRules';
-import {useContext,useEffect,useId,useRef,useState,type ReactNode} from 'react';
+import {useContext,useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import MetadataSuggestions,{TemplateMetadataChoices,templateMetadataScope} from './MetadataSuggestions';
-import {categoryNames,EntityChip,useCards} from './EntityCards';
+import {categoryNames,EntityChip,ReadingCards,useCards} from './EntityCards';
+import TemplateGroupCardFrame,{TemplateCardUtterances} from './TemplateGroupCardFrame';
+import TemplateCardTrigger from './TemplateCardTrigger';
+import TemplateInlineMetadata from './TemplateInlineMetadata';
+import {canonicalTemplateName,changeTemplateArgument} from './templateInlineTrigger';
+import {detectTemplateCardReferences} from './templateEntityIndex';
 import NewTemplateParameter from './NewTemplateParameter';
 import type {Entity,Note} from './types';
 import {deriveTemplateEntities,parseConditionValue,placeholderKeys,templateExplanationLimit,templateId,valueText,type TemplateCondition,type TemplateEvent,type TemplateGroup,type TemplateParameter,type TemplateRange} from './templates';
@@ -20,8 +26,11 @@ export function TemplateDialog({title,onClose,children,wide=false,className=''}:
  const panel=useRef<HTMLElement>(null),closeRef=useRef(onClose);closeRef.current=onClose;
  useEffect(()=>{
   const previous=document.activeElement as HTMLElement,node=panel.current;
-  node?.querySelector<HTMLElement>('input,button,textarea,select')?.focus();
+  (node?.querySelector<HTMLElement>('[data-dialog-initial-focus]')??node?.querySelector<HTMLElement>('input,button,textarea,select'))?.focus({preventScroll:true});
   function key(event:KeyboardEvent){
+   if(event.key!=='Escape'&&event.key!=='Tab')return;
+   const dialogs=document.querySelectorAll('.template-dialog[aria-modal="true"]');
+   if(node!==dialogs[dialogs.length-1])return;
    if(event.key==='Escape'&&!event.isComposing&&event.keyCode!==229){event.preventDefault();closeRef.current();}
    if(event.key!=='Tab'||!node)return;
    const focusable=Array.from(node.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary,[tabindex="0"]'))
@@ -34,7 +43,7 @@ export function TemplateDialog({title,onClose,children,wide=false,className=''}:
    else if(!event.shiftKey&&active===last){event.preventDefault();first?.focus();}
   }
   document.addEventListener('keydown',key);
-  return ()=>{document.removeEventListener('keydown',key);previous?.focus();};
+  return ()=>{document.removeEventListener('keydown',key);previous?.focus({preventScroll:true});};
  },[]);
  return <div className="template-overlay"><section ref={panel} className={['template-dialog',wide?'template-dialog-wide':'',className].filter(Boolean).join(' ')} role="dialog" aria-modal="true" aria-label={title}><header><h2>{title}</h2><button type="button" aria-label={'关闭'+title} onClick={onClose}>×</button></header>{children}</section></div>;
 }
@@ -63,8 +72,19 @@ function TemplateTagInput({tags,onChange,label='标签'}:{tags:string[];onChange
  </div>;
 }
 
-const rangeInput=(value:TemplateRange|undefined)=>Array.isArray(value)?value.join(','):value??'';
-const editRange=(previous:TemplateRange|undefined,value:string)=>Array.isArray(previous)||/[,，、]/.test(value)?value.split(/[,，、]/):value;
+function TemplateRangeChoices({label,options,selected,onChange}:{
+ label:string;options:readonly string[];selected:string[];onChange:(values:string[])=>void;
+}){
+ return <div className="template-range-choices" role="group" aria-label={label}>
+  <span>{label}</span>
+  {options.map(option=><label key={option}>
+   <input type="checkbox" checked={selected.includes(option)}
+    onChange={event=>onChange(options.filter(value=>value===option?event.target.checked:selected.includes(value)))}/>
+   {option}
+  </label>)}
+ </div>;
+}
+
 function trimRange(value:TemplateRange|undefined):TemplateRange|undefined{
  if(!Array.isArray(value))return value?.trim();
  const values=value.map(item=>item.trim()).filter(Boolean);
@@ -72,13 +92,15 @@ function trimRange(value:TemplateRange|undefined):TemplateRange|undefined{
 }
 
 export type TemplateEditorScratch={draft?:TemplateGroup;conditionText?:string;addedParameters?:TemplateParameter[];parameterAdding?:boolean;resolve?:boolean;error?:string;busy?:boolean;onComplete?:()=>void};
-export default function TemplateEditor({group,review=false,creating=false,embedded=false,localFile=false,allowEventParameters=true,scopeName,entities:archivedEntities=[],conditionLinks={},catalog,events,players,lineups,annotator,onSave,onSaveAndApprove,onClose,onDirty,formalConflict,scratch}:{group:TemplateGroup;scratch?:TemplateEditorScratch;review?:boolean;creating?:boolean;embedded?:boolean;localFile?:boolean;allowEventParameters?:boolean;scopeName?:(id:string|null)=>string;catalog?:ConditionCatalog;entities?:{id:string;name:string}[];conditionLinks?:Record<string,{id:string;name:string}[]>;events:TemplateEvent[];players:Entity[];lineups:Note[];annotator:boolean;onSave:(group:TemplateGroup,event?:TemplateEvent,resolve?:boolean)=>Promise<void>;onSaveAndApprove?:(group:TemplateGroup,event?:TemplateEvent,resolve?:boolean)=>Promise<void>;formalConflict?:string;onClose:()=>void;onDirty?:(dirty:boolean)=>void}){
+export default function TemplateEditor({group,review=false,creating=false,embedded=false,localFile=false,allowEventParameters=true,scopeName,entities:archivedEntities=[],conditionLinks={},catalog,events,players,lineups,annotator,onSave,onSaveAndApprove,onClose,onDirty,onOpenEventSettings,formalConflict,scratch}:{group:TemplateGroup;scratch?:TemplateEditorScratch;review?:boolean;creating?:boolean;embedded?:boolean;localFile?:boolean;allowEventParameters?:boolean;scopeName?:(id:string|null)=>string;catalog?:ConditionCatalog;entities?:{id:string;name:string}[];conditionLinks?:Record<string,{id:string;name:string}[]>;events:TemplateEvent[];players:Entity[];lineups:Note[];annotator:boolean;onSave:(group:TemplateGroup,event?:TemplateEvent,resolve?:boolean)=>Promise<void>;onSaveAndApprove?:(group:TemplateGroup,event?:TemplateEvent,resolve?:boolean)=>Promise<void>;formalConflict?:string;onClose:()=>void;onDirty?:(dirty:boolean)=>void;onOpenEventSettings?:()=>void}){
  const [draft,setDraft]=useState(()=>scratch?.draft??structuredClone(group)),[busy,setBusy]=useState(!!scratch?.busy),[error,setError]=useState(scratch?.error??'');const cards=useCards(),lastText=useRef<HTMLTextAreaElement|null>(null);
  const utteranceSection=useRef<HTMLElement>(null);
  const [conditionText,setConditionText]=useState(scratch?.conditionText);
  const [resolve,setResolve]=useState(!!scratch?.resolve),uid=useId();
  const [addedParameters,setAddedParameters]=useState<TemplateParameter[]>(scratch?.addedParameters??[]),[parameterAdding,setParameterAdding]=useState(!!scratch?.parameterAdding);
- const baseEvent=events.find(e=>e.id===draft.event_id),event=baseEvent?{...baseEvent,parameters:[...baseEvent.parameters,...addedParameters]}:undefined,dirty=JSON.stringify(draft)!==JSON.stringify(group)||conditionText!==undefined||addedParameters.length>0||parameterAdding;
+ const baseEvent=events.find(e=>e.id===draft.event_id);
+ const event=baseEvent&&addedParameters.length?{...baseEvent,parameters:[...baseEvent.parameters,...addedParameters]}:baseEvent;
+ const dirty=JSON.stringify(draft)!==JSON.stringify(group)||conditionText!==undefined||addedParameters.length>0||parameterAdding;
  useEffect(()=>{onDirty?.(dirty);return()=>onDirty?.(false);},[dirty,onDirty]);
  useEffect(()=>{if(scratch)Object.assign(scratch,{draft,conditionText,addedParameters,parameterAdding,resolve,error});},[scratch,draft,conditionText,addedParameters,parameterAdding,resolve,error]);
  const mounted=useRef(true);
@@ -113,13 +135,17 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
  }
  const v04=keyedTemplateSyntax(draft.syntax_version);
  const boundName=(id:string|null)=>id?(fileTemplateScopeName('player',id)??fileTemplateScopeName('lineup',id)??players.find(row=>row.id===id)?.name??lineups.find(row=>row.id===id)?.title??archivedEntities.find(row=>row.id===id)?.name??scopeName?.(id)??id):null;
+ const conditionDraft=v04&&conditionText!==undefined
+  ?{...draft,...resolveConditionEdit(conditionText,draft,id=>boundName(id)??id,{fileMode:localFile,players,lineups})}:draft;
+ const detectedCards=useMemo(()=>creating&&event?detectTemplateCardReferences(conditionDraft,event,cards,catalog):[],
+ [creating,event,cards,catalog,draft.id,draft.syntax_version,draft.extra_key,draft.expression,draft.conditions,conditionText]);
  const preview=effectiveExpression(boundName(draft.scope.player_id),boundName(draft.scope.lineup_note_id),draft.expression??renderRule(draft.condition_tree??emptyTree()),draft.syntax_version);
  const wordingBriefLength=Array.from(draft.wording_brief??'').length;
  const explanationLength=Array.from(draft.explanation??'').length;
  async function save(approve:boolean){if(busy)return;setError('');try{
   if(explanationLength>templateExplanationLimit)throw new Error('说明与依据最多可填写 300 字');
   if(parameterAdding)throw new Error('请先添加事件参数，或取消新增参数');
-  if(!draft.name.trim())throw new Error('请填写模板组名称');if(!event)throw new Error('请选择事件');if(!draft.utterances.length||draft.utterances.some(u=>!u.text.trim()))throw new Error('至少填写一条完整话术');
+  if(!creating&&!draft.name.trim())throw new Error('请填写模板组名称');if(!event)throw new Error('请选择事件');if(!draft.utterances.length||draft.utterances.some(u=>!u.text.trim()))throw new Error('至少填写一条完整话术');
   if(draft.editor_mode!=='text'&&draft.condition_tree&&!completeTree(draft.condition_tree))throw new Error('请填写完整的条件，并为每个子组添加条件');
   if(!Number.isSafeInteger(draft.priority??0))throw new Error('优先级必须是整数');
   const conditions=draft.conditions.map(c=>{const p=event.parameters.find(p=>p.key===c.parameter_key);if(!p)throw new Error('条件引用了不存在的参数');const v=c.value,range=Array.isArray(v)?v:[];return {...c,value:parseConditionValue(p.type,c.operator,p.type==='entity'?String((v as {id?:string})?.id??''):String(c.operator==='between'?range[0]??'':v??''),p.type==='entity'?String((v as {name?:string})?.name??''):String(range[1]??''))};});
@@ -129,46 +155,132 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
    if(invalid.length)throw new Error('话术引用需要可用的单值路径：'+[...new Set(invalid)].join('、'));
   }
   setSaving(true);
-  const condition=v04&&conditionText!==undefined?resolveConditionEdit(conditionText,draft,id=>boundName(id)??id,{fileMode:localFile,players,lineups}):{};
-  const value=upgradeKeyedGroup({...draft,...condition,name:draft.name.trim(),version:trimRange(draft.version),mode:trimRange(draft.mode),conditions},event.name);
+  const value=upgradeKeyedGroup({...conditionDraft,
+   name:creating?(canonicalTemplateName(conditionDraft,event)??event.name):draft.name.trim(),
+   related_entities:creating?[...new Map([...draft.related_entities,...detectedCards].map(card=>[card.id,card])).values()]:draft.related_entities,
+   version:trimRange(draft.version),mode:trimRange(draft.mode),conditions},event.name);
   const addedEvent=addedParameters.length?event:undefined;
   if(approve&&onSaveAndApprove)await onSaveAndApprove(value,addedEvent,!!formalConflict&&resolve);
   else await onSave(value,addedEvent,!!formalConflict&&resolve);onDirty?.(false);onClose();
  }catch(e){const message=(e as Error).message;if(scratch)scratch.error=message;setError(message);}finally{setSaving(false);}}
- const entities=deriveTemplateEntities(draft,event,cards,archivedEntities,group,conditionLinks,events.find(e=>e.id===group.event_id));
+ const entities=deriveTemplateEntities(creating?{...conditionDraft,related_entities:[...draft.related_entities,...detectedCards]}:draft,
+  event,cards,archivedEntities,group,conditionLinks,events.find(e=>e.id===group.event_id));
  const title=review?'修改模板提案':creating?'新建模板组':annotator?'提议修改模板':'编辑模板组';
- const form=<form aria-label={embedded?title:undefined} className="template-form" onSubmit={e=>{e.preventDefault();void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='approve');}}><fieldset disabled={busy}><div className="template-form-grid">{!embedded&&<><label>模板组名称<input value={draft.name} onChange={e=>patch({name:e.target.value})} required/></label><label>触发事件<select value={draft.event_id} onChange={e=>{if((conditionText||draft.expression||draft.condition_tree?.kind==='leaf'||draft.conditions.length||addedParameters.length||parameterAdding)&&!confirm('切换事件会清空现有条件和本次新增参数，继续吗？'))return;setConditionText(undefined);setAddedParameters([]);setParameterAdding(false);patch({event_id:e.target.value,conditions:[],condition_tree:v04?null:emptyTree(),expression:'',editor_mode:v04?'text':'tree',extra_key:v04?wildcardKey(events.find(row=>row.id===e.target.value)?.name??''):undefined});}}><option value="">选择事件</option>{orderTemplateEvents(events).filter(e=>!v04||registeredEvent(e.name)).map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></label></>}{!v04&&<TemplateScopeFields scope={draft.scope} options={{players,lineups,scopeName:id=>boundName(id)??id,localFile}} onChange={scope=>patch({scope})}/>}</div>
+ const availableEvents=orderTemplateEvents(events).filter(row=>!v04||registeredEvent(row.name));
+ function changeEvent(eventId:string){
+  const extraKey=v04?wildcardKey(availableEvents.find(row=>row.id===eventId)?.name??''):undefined;
+  if(!draft.event_id){
+   patch({event_id:eventId,extra_key:draft.extra_key||extraKey});
+   return;
+  }
+  if((conditionText||draft.expression||draft.condition_tree?.kind==='leaf'||draft.conditions.length||addedParameters.length||parameterAdding)&&
+   !confirm('切换事件会清空现有条件和本次新增参数，继续吗？'))return;
+  setConditionText(undefined);
+  setAddedParameters([]);
+  setParameterAdding(false);
+  patch({event_id:eventId,conditions:[],condition_tree:v04?null:emptyTree(),expression:'',editor_mode:v04?'text':'tree',extra_key:extraKey});
+ }
+ const eventField=<label>触发事件<select data-dialog-initial-focus={creating?'':undefined} value={draft.event_id} onChange={e=>changeEvent(e.target.value)}>
+   <option value="">选择事件</option>{availableEvents.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
+ </select></label>;
+ const identity=!embedded&&<>
+  <label>模板组名称<input value={draft.name} onChange={e=>patch({name:e.target.value})} required/></label>{eventField}
+ </>;
+ const versions=draft.version===undefined?['S1']:templateRangeValues(draft.version).map(value=>value.toUpperCase());
+ const modes=templateRangeValues(draft.mode);
+ const versionField=<TemplateRangeChoices label="版本" options={seasons} selected={versions} onChange={version=>patch({version})}/>;
+ const modeField=<TemplateRangeChoices label="模式" options={[...new Set([...templateGameModes,...templateRangeValues(group.mode),...modes])]}
+  selected={modes} onChange={mode=>patch({mode})}/>;
+ const priorityField=<label>优先级<input type="number" step="1" value={draft.priority??0} onChange={e=>patch({priority:Number(e.target.value)})}/></label>;
+ const keyField=<label>额外信息键<input value={draft.extra_key??''} placeholder={wildcardKey(event?.name??'')} onChange={e=>patch({extra_key:e.target.value})}/></label>;
+ const scopeFields=v04?null:<TemplateScopeFields scope={draft.scope} options={{players,lineups,scopeName:id=>boundName(id)??id,localFile}} onChange={scope=>patch({scope})}/>;
+ const metadata=<>
  <div className="template-form-grid">
-  <label>版本<input value={rangeInput(draft.version)} maxLength={80} list={uid+"-seasons"} placeholder="多个值用逗号分隔" onChange={e=>patch({version:editRange(draft.version,e.target.value)})}/></label><datalist id={uid+"-seasons"}><option value="S1"/><option value="S2"/></datalist>
-  <label>模式<input value={rangeInput(draft.mode)} maxLength={80} placeholder="多个值用逗号分隔" onChange={e=>patch({mode:editRange(draft.mode,e.target.value)})}/></label>
+  {versionField}{modeField}
   <TemplateTagInput tags={draft.tags??[]} onChange={tags=>patch({tags})}/>
   <TemplateTagInput label="批次" tags={draft.batch??[]} onChange={batch=>patch({batch})}/>
  </div>
+ <label>优先级<input type="number" step="1" value={draft.priority??0} onChange={e=>patch({priority:Number(e.target.value)})}/><small>{v04?'先按键的具体度，再按优先级。同档话术共同参与抽取。':'先选最高优先级。同级优先采用条件更严格的组，剩余候选组等概率抽取。'}</small></label>
+ </>;
+ const explanation=<>
  {templateExplanationFields.map(([field,label])=><label key={field}>说明与依据-{label}<textarea rows={3} value={draft[field]??''} onChange={e=>patch({[field]:e.target.value})}/></label>)}
  <label className="template-explanation-field">话术构思<textarea rows={3} value={draft.wording_brief??''} aria-describedby={uid+"-brief-count"} onChange={e=>patch({wording_brief:e.target.value})}/>
  <small id={uid+"-brief-count"}>已写 {wordingBriefLength} 字</small></label>
  {!!group.explanation&&<label className="template-explanation-field">旧版说明与依据<textarea aria-describedby={uid+"-count"} aria-invalid={explanationLength>templateExplanationLimit} rows={2} value={draft.explanation??''} onChange={e=>patch({explanation:e.target.value})}/>
  <small id={uid+"-count"} className={explanationLength>templateExplanationLimit?'error':''}>{explanationLength} / {templateExplanationLimit} 字</small></label>}
- <label>优先级<input type="number" step="1" value={draft.priority??0} onChange={e=>patch({priority:Number(e.target.value)})}/><small>{v04?'先按键的具体度，再按优先级。同档话术共同参与抽取。':'先选最高优先级。同级优先采用条件更严格的组，剩余候选组等概率抽取。'}</small></label>
- {formalConflict!==undefined&&<div className="template-diff"><p>正式条件有冲突，请对照当前正式条件并在下方定稿。</p>
-  <pre>{formalConflict||'无条件限制'}</pre>
-  <label><span><input type="checkbox" checked={resolve} onChange={event=>setResolve(event.target.checked)}/> 使用下方条件作为合并结果</span></label>
- </div>}
+ </>;
+ const conditions=<>
  {v04?<section>
-  {!embedded&&<label>额外信息键<input value={draft.extra_key??''} placeholder={wildcardKey(event?.name??'')} onChange={e=>patch({extra_key:e.target.value})}/><small>具体键段已锁定的参数不再写入条件。用 * 表示通配。</small></label>}
-  <div><span>条件表达式</span><ConditionTextEditor key={draft.event_id} label="条件表达式" rows={5} value={conditionText??preview}
+  {!embedded&&!creating&&<>{keyField}<small>具体键段已锁定的参数不再写入条件。用 * 表示通配。</small></>}
+  <div>{creating?<h3>完整触发条件</h3>:<span>条件表达式</span>}<ConditionTextEditor key={draft.event_id} label="条件表达式" rows={5} value={conditionText??preview}
    config={{event,catalog,v04:true}} onChange={value=>setConditionText(value===preview?undefined:value)}/></div>
-  <TemplateConditionPreview expression={conditionText??preview}/>
+  {!creating&&<TemplateConditionPreview expression={conditionText??preview}/>}
  </section>:<TemplateRuleEditor key={draft.event_id} preview={preview} draft={draft} event={event} catalog={catalog} patch={patch}/>}
  {allowEventParameters&&!v04&&<button type="button" disabled={!event||parameterAdding} onClick={()=>setParameterAdding(true)}>＋ 新增事件参数</button>}
  {parameterAdding&&event&&<NewTemplateParameter event={event} onAdd={addParameter} onCancel={()=>setParameterAdding(false)}/>}
  {addedParameters.length>0&&<p role="status">将随模板保存新增参数：{addedParameters.map(p=>p.name).join('、')}</p>}
- <section ref={utteranceSection}><h3>全部话术 <small className="muted">每条等概率</small></h3>{v04?<p className="muted">用 <code>{'{{我方.主C.名称}}'}</code> 引用当前局面，单花括号按普通文字处理。</p>:<p className="muted">点击参数插入 {'{key}'}。可直接引用单个实体的名称（如 <code>{'{玩家.主C}'}</code>），也可引用必选数值比较中的实际数字。双花括号 {'{{文字}}'} 表示原样文字。</p>}<div className="template-parameter-tools">{!v04&&event?.parameters.map(p=><button type="button" key={p.id} onClick={()=>insertUtteranceSlot(p.key)}>{p.name} <code>{'{'+p.key+'}'}</code></button>)}<TemplateUtteranceSlots event={event} catalog={catalog} v04={v04} onInsert={insertUtteranceSlot}/></div>{draft.utterances.map((u,i)=><div className="template-utterance-edit" key={u.id}><div className="template-utterance-draft"><label>话术 {i+1}{u.fixed&&<small className="template-fixed">已固定</small>}<ConditionTextEditor slots dataId={u.id} label={'话术 '+(i+1)} config={{event,catalog,v04}}
-  value={u.text} rows={3} onFocus={node=>{lastText.current=node;}} onChange={text=>patch({utterances:draft.utterances.map(x=>x.id===u.id?{...x,text}:x)})}/></label><UtteranceLength text={u.text}/></div><button type="button" aria-label={'删除话术'+(i+1)} disabled={!!u.fixed} onClick={()=>patch({utterances:draft.utterances.filter(x=>x.id!==u.id)})}>删除</button></div>)}<button type="button" onClick={()=>patch({utterances:[...draft.utterances,{id:templateId('utterance'),text:''}]})}>＋ 添加话术</button></section>
+ </>;
+ const slotTools=<div className="template-parameter-tools">{!v04&&event?.parameters.map(p=><button type="button" key={p.id} onClick={()=>insertUtteranceSlot(p.key)}>{p.name} <code>{'{'+p.key+'}'}</code></button>)}<TemplateUtteranceSlots event={event} catalog={catalog} v04={v04} onInsert={insertUtteranceSlot}/></div>;
+ const addUtterance=<button type="button" onClick={()=>patch({utterances:[...draft.utterances,{id:templateId('utterance'),text:''}]})}>＋ {creating?'新增话术':'添加话术'}</button>;
+ const utterances=<>
+ {!creating&&<h3>全部话术 <small className="muted">每条等概率</small></h3>}
+ {!creating&&<>{v04?<p className="muted">用 <code>{'{{我方.主C.名称}}'}</code> 引用当前局面，单花括号按普通文字处理。</p>:<p className="muted">点击参数插入 {'{key}'}。可直接引用单个实体的名称（如 <code>{'{玩家.主C}'}</code>），也可引用必选数值比较中的实际数字。双花括号 {'{{文字}}'} 表示原样文字。</p>}{slotTools}</>}
+{draft.utterances.map((u,i)=><div className="template-utterance-edit" key={u.id}><div className="template-utterance-draft"><label>话术 {i+1}{u.fixed&&<small className="template-fixed">已固定</small>}<ConditionTextEditor slots dataId={u.id} label={'话术 '+(i+1)} config={{event,catalog,v04}}
+  value={u.text} rows={3} onFocus={node=>{lastText.current=node;}} onChange={text=>patch({utterances:draft.utterances.map(x=>x.id===u.id?{...x,text}:x)})}/></label><UtteranceLength text={u.text}/></div><button type="button" aria-label={'删除话术'+(i+1)} disabled={!!u.fixed} onClick={()=>patch({utterances:draft.utterances.filter(x=>x.id!==u.id)})}>删除</button></div>)}
+ {creating?slotTools:addUtterance}
+ </>;
+ const relatedCards=<>
  <section><h3>关联卡牌</h3>
  {draft.editor_mode==='text'?<><label>按名称添加关联卡牌<select value="" onChange={e=>{const selected=cards.find(c=>c.id===e.target.value);if(selected){const next=cards.filter(c=>c.name===selected.name&&c.category===selected.category&&!draft.related_entities.some(r=>r.id===c.id)).map(({id,name})=>({id,name}));patch({related_entities:[...draft.related_entities,...next]});}}}><option value="">选择卡牌</option>{cards.filter((c,i)=>cards.findIndex(x=>x.category===c.category&&x.name===c.name)===i).map(c=><option key={c.id} value={c.id}>{c.name} · {categoryNames[c.category]??c.category}</option>)}</select></label>
  <div className="template-chips">{draft.related_entities.map(ref=><button type="button" key={ref.id} onClick={()=>patch({related_entities:draft.related_entities.filter(r=>r.id!==ref.id)})}>移除 {ref.name}</button>)}</div></>:<p className="muted">实体名称条件和适用棋手将关联同类同名卡牌。</p>}
  <div className="template-chips">{entities.map(e=>localFile?<span key={e.id} className="entity-chip">{e.name}</span>:<EntityChip key={e.id} ids={[e.id]} label={e.name}/>)}</div></section>
+ </>;
+ const card=creating&&<TemplateGroupCardFrame className="template-new-group" aria-label="模板组草稿"
+  heading={<>{event&&<span className="template-action-badge">{event.name.replace(/^解释为何\s*/u,'')}</span>}
+   <h2>{canonicalTemplateName(conditionDraft,event)??event?.name??'请选择触发事件'}</h2></>}
+  titleControls={<details className="template-create-explanation"><summary>说明与依据</summary><div className="template-form-grid">{explanation}</div></details>}
+  metadata={<>{eventField}{versionField}{modeField}
+   <TemplateInlineMetadata label="标签" values={draft.tags??[]} onSave={async tags=>patch({tags})}/>
+   <TemplateInlineMetadata label="批次" values={draft.batch??[]} onSave={async batch=>patch({batch})}/>
+   {v04&&keyField}{priorityField}
+   {onOpenEventSettings&&!availableEvents.length&&<button type="button" onClick={onOpenEventSettings}>事件与参数</button>}
+  </>}
+  conditions={<>
+   {event&&<TemplateCardTrigger group={conditionDraft} event={event} fileMode={localFile}
+    onSaveArgument={v04?async (parameter,value,entityId)=>{
+     const next=changeTemplateArgument(conditionDraft,event,parameter,value,entityId);
+     setDraft(next);
+     setConditionText(undefined);
+    }:undefined}/>}
+   <div className="template-condition-scopes">{scopeFields??<>
+    <span>棋手：{boundName(conditionDraft.scope.player_id)??'通用'}</span>
+    <span>阵容：{boundName(conditionDraft.scope.lineup_note_id)??'通用'}</span>
+   </>}</div>
+   {!!entities.length&&<div className="template-chips" aria-label="关联卡牌">{entities.map(entity=>
+    localFile?<span className="entity-chip" key={entity.id}>{entity.name}</span>:
+    <EntityChip key={entity.id} ids={[entity.id]} label={entity.name} portrait/>)}</div>}
+   {conditions}
+  </>}
+  utterances={<TemplateCardUtterances sectionRef={utteranceSection} heading="全部话术"
+   caption={'每条等概率 · 共 '+draft.utterances.length+' 条'} action={addUtterance}>{utterances}</TemplateCardUtterances>}
+ />;
+ const form=<form aria-label={embedded?title:undefined} className={creating?'template-form template-create-form':'template-form'} onSubmit={e=>{e.preventDefault();void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='approve');}}>
+ <fieldset disabled={busy}>
+ {creating?card:<>
+  <div className="template-form-grid">{identity}{scopeFields}</div>
+  {metadata}{explanation}
+ {formalConflict!==undefined&&<div className="template-diff"><p>正式条件有冲突，请对照当前正式条件并在下方定稿。</p>
+  <pre>{formalConflict||'无条件限制'}</pre>
+  <label><span><input type="checkbox" checked={resolve} onChange={event=>setResolve(event.target.checked)}/> 使用下方条件作为合并结果</span></label>
+ </div>}
+  {conditions}<section ref={utteranceSection}>{utterances}</section>{relatedCards}
+ </>}
  {error&&<p role="alert" className="error">{error}</p>}<footer><button type="button" onClick={close}>取消</button><button className="primary" disabled={busy}>{busy?'保存中…':review?(onSaveAndApprove?'保存提案':annotator?'保存提案修改':'保存审核稿'):annotator?'提交修改提案':'保存模板'}</button>{onSaveAndApprove&&<button type="submit" value="approve" className="primary" disabled={busy}>保存并采纳本组</button>}</footer></fieldset></form>;
- return embedded?form:<TemplateDialog title={title} onClose={close} wide>{form}</TemplateDialog>;
+ if(embedded)return form;
+ return <TemplateDialog title={title} onClose={close} wide
+  className={creating?'template-detail-panel template-browse-popup template-create-dialog':undefined}>
+  {creating?<ReadingCards cardSearch alwaysShowDock>
+   <div className="template-card-stack template-browse-popup-cards template-create-main">{form}</div>
+  </ReadingCards>:form}
+ </TemplateDialog>;
 }

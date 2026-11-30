@@ -122,16 +122,18 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
   const syntaxVersion=row.syntax_version;
   const v04=keyedTemplateSyntax(syntaxVersion);
   if(syntaxVersion!==undefined&&!v04)throw new Error('不支持模板语法版本。');
+  const conditionError=row.conditions_error;
+  if(conditionError!==undefined&&(!v04||!validName(conditionError)))throw new Error('条件诊断须为非空文本。');
   const validUtterance=(value:unknown)=>v04?record(value)&&validName(value.id)&&validName(value.text)
    &&['ignored','fixed'].every(key=>value[key]===undefined||typeof value[key]==='boolean'):validName(value);
-  if(!validName(row.name)||typeof row.expression!=='string'||!Array.isArray(row.utterances)||!row.utterances.length||
+  if(!validName(row.name)||typeof row.expression!=='string'||!Array.isArray(row.utterances)||(!row.utterances.length&&!(v04&&(conditionError||validName(row.instruction))))||
    !row.utterances.every(validUtterance)||row.condition_tree!=null&&!validTree(row.condition_tree))
    throw new Error('模板组无效：'+String(row.name??''));
   if(v04){
    if(typeof row.extra_key!=='string')throw new Error('模板组需要额外信息键。');
    if(row.editor_mode==='tree'||row.condition_tree||Array.isArray(row.conditions)&&row.conditions.length)
     throw new Error('使用额外信息键的模板须填写文本条件。');
-   validateKeyedCondition(event.name,row.extra_key,row.expression,syntaxVersion);
+   if(!conditionError)validateKeyedCondition(event.name,row.extra_key,row.expression,syntaxVersion);
    const rows=row.utterances as {id:string;text:string}[];
    if(new Set(rows.map(item=>item.id)).size!==rows.length)throw new Error('话术 ID 重复。');
    for(const entry of rows)validateV04Template(event.name,entry.text,syntaxVersion);
@@ -179,6 +181,7 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
    priority:typeof row.priority==='number'?row.priority:0,
    ...(v04?{syntax_version:syntaxVersion,extra_key:row.extra_key as string}:{}),
    ...(typeof row.publication_hold==='string'?{publication_hold:row.publication_hold}:{}),
+   ...(typeof conditionError==='string'?{conditions_error:conditionError}:{}),
    utterances:v04?row.utterances as TemplateGroup['utterances']:row.utterances.map((text,index)=>legacyUtterance(text,index,row.legacy_utterance_flags)),
    ...Object.fromEntries(metadata.filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]])),
   };
@@ -368,7 +371,7 @@ function fileGroupKey({value,row}:FileGroupRow,event:TemplateEvent|undefined){
   JSON.stringify([parameter_key,operator,record(value)?value.name??value:value])).sort();
  return JSON.stringify([group.name.trim(),group.event_id,event?.name,parameters,group.syntax_version,group.extra_key,
   condition(effective),clauses,
-  templateRangeKey(templateVersionValues(group.version)),templateRangeKey(templateRangeValues(group.mode)),!!group.ignored,group.publication_hold??'']);
+  templateRangeKey(templateVersionValues(group.version)),templateRangeKey(templateRangeValues(group.mode)),!!group.ignored,group.publication_hold??'',group.conditions_error ? group.id : '']);
 }
 
 function mergeFileGroup(target:FileGroupRow,source:FileGroupRow,original:TemplateGroup|undefined):FileGroupRow{
@@ -478,7 +481,7 @@ export function writeTemplateDocument(file:TemplateFile,changes:TemplateChange[]
   if(value.ignored)row.ignored=true;else delete row.ignored;
   const flags=keyedTemplateSyntax(value.syntax_version)?undefined:legacyFlags(value.utterances);
   if(flags)row.legacy_utterance_flags=flags;else delete row.legacy_utterance_flags;
-  for(const key of ['syntax_version','extra_key','publication_hold'] as const){
+  for(const key of ['syntax_version','extra_key','publication_hold','conditions_error'] as const){
    if(value[key]===undefined)delete row[key];else row[key]=value[key];
   }
   if(value.conditions.length)row.conditions=value.conditions.map(({id:_,value,...condition})=>({...condition,value:record(value)?value.name:value}));

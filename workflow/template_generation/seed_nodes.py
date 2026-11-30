@@ -8,7 +8,7 @@ def prepare(stage, source, point, previous):
     group = previous["seed"]
     context = {field: group[field] for field in ("event_name", "extra_key", "expression", "instruction")}
     context["scope"] = group.get("scope", {})
-    locked = "固定模板组\n" + nodes._dump(context) + (
+    locked = nodes.GROUP_STANDARD + "\n\n固定模板组\n" + nodes._dump(context) + (
         "\n匹配规则由程序提供。只解释 instruction 要求的收益，原文中需要其他局面事实才成立的做法，"
         "不得当作这组的播报前提。可以说明机制及未来可获得的收益，不能断言特定局势已经发生。"
         "证据以指定原文、附带卡面和规则为准。拒绝编造数值。")
@@ -26,10 +26,6 @@ def prepare(stage, source, point, previous):
         shape = {"point_id": point["id"], "reason": "角度依据", "limited": "条件已经保证的事实",
                  "not_limited": "条件没保证的事实", "expected": "值得讲述的具体收益", "wording": "可用措辞和边界"}
         task = "只补解释角度和措辞边界，保留固定事件、键和条件。"
-        if base_library.fixed_cases(group) is None:
-            shape["cases"] = [{"kind": "positive、negative 或 missing", "reason": "依据", "state": {}}]
-            task += "另提交正例、反例及缺值用例，证明固定规则可求值。用例可以包含正式动作和状态字段。"
-            prior["condition_catalog"] = nodes.catalog()
     return "\n\n".join((locked, task, nodes._dump(prior), "只返回该形状的 JSON：" + nodes._dump(shape)))
 
 
@@ -63,10 +59,24 @@ def validate(stage, result, previous, *, after_retry=False):
                    scope=group.get("scope", {}), extra_key=group["extra_key"], expression=group["expression"], cases=cases)
         return {"point_id": point_id, "conditions": [row]}
     if stage == "phrases":
-        nodes._validate_phrases(result, previous, after_retry=after_retry,
-                                candidate_count=6 if previous.get("local_replies") else 16)
+        nodes._validate_phrases(result, previous, after_retry=after_retry)
         return result
     raise ValueError("未知固定组节点：" + stage)
+
+
+def forward(stage, result, previous):
+    group = previous["seed"]
+    if stage in ("enrich", "phrases"):
+        return nodes.forward(stage, result, previous)
+    point_id = previous["point"]["id"]
+    if stage == "events":
+        return {"point_id": point_id, "events": [
+            {"id": "fixed_event", "event": group["event_name"], "expected": result.get("expected", "")}]}
+    row = {field: result.get(field, "") for field in ("reason", "limited", "not_limited", "expected", "wording")}
+    row.update(id="fixed_condition", event_id="fixed_event", layer="base", name=group["name"],
+               scope=group.get("scope", {}), extra_key=group["extra_key"], expression=group["expression"])
+    nodes.diagnose_condition_syntax(row, group["event_name"])
+    return {"point_id": point_id, "conditions": [row]}
 
 
 def collect(branches):
@@ -76,15 +86,16 @@ def collect(branches):
         gid = group["id"]
         knowledge, conditions = branch["enrich"], branch["conditions"]
         condition = conditions["conditions"][0]
-        phrase = validate("phrases", branch["phrases"], branch, after_retry=True)["groups"][0]
-        candidates = {row["id"]: row["text"] for row in phrase["candidates"]}
-        links[gid], lines, checks[gid] = {}, [], condition["cases"]
-        for selected in phrase["selected"]:
+        phrase = nodes.phrase_group(branch["phrases"], condition["id"])
+        candidates = nodes.selected_phrases(phrase)
+        links[gid], lines, checks[gid] = {}, [], condition.get("cases", [])
+        for selected, text in candidates.items():
             uid = nodes._stable("u", gid, selected)
-            lines.append({"id": uid, "text": candidates[selected]})
+            lines.append({"id": uid, "text": text})
             links[gid][uid] = {"point_id": pid, "event_id": condition["event_id"], "condition_id": condition["id"],
                                "candidate_id": selected}
         fills[gid] = {"utterances": lines, "explanation_before": knowledge["knowledge"] + "\n" + condition["reason"],
                       "explanation_source": nodes._dump([*knowledge["source_refs"], *knowledge["card_refs"]]),
-                      "explanation_after": phrase["review"]}
+                      "explanation_after": phrase.get("review", ""),
+                      **({"conditions_error": condition["conditions_error"]} if "conditions_error" in condition else {})}
     return fills, links, checks

@@ -9,6 +9,11 @@ import unittest
 from unittest.mock import patch
 
 
+def prompt_context(prompt):
+    context = prompt.split('\n\n# 结构化输入\n\n', 1)[1].split('\n\n# 来源文字稿', 1)[0]
+    return json.loads(context.split('\n\n# 卡牌参考\n\n', 1)[0])
+
+
 class RunTests(unittest.TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
@@ -78,6 +83,10 @@ class RunTests(unittest.TestCase):
         self.assertEqual(len(review), 1)
         self.assertEqual(review[0]['output']['action'], 'keep')
         self.assertIn('买牌前查看当前手牌。', review[0]['prompt'])
+        context = prompt_context(review[0]['prompt'])
+        self.assertEqual(context['field'], {'key': '正文', 'section': [], 'value': '保留我'})
+        self.assertEqual(context['note'], {'title': '已有笔记', 'type': 'other'})
+        self.assertEqual(review[0]['input']['field']['id'], 'old')
         new_field = [s for key, s in detail['stages'].items() if key.startswith('knowledge_update:new-note:')][0]
         self.assertNotIn('nodes', new_field['input']['note'])
         self.assertNotIn('slots', new_field['input'])
@@ -110,6 +119,43 @@ class RunTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.read('notes.json')['notes']), 2)
 
+    def test_previous_prompt_formats_recover_pending_and_completed_nodes(self):
+        from workflow.knowledge_generation.run import Run
+        from workflow.template_generation.run import save
+
+        inputs = {
+            'sources': [{'id': 'T1', 'segments': [{'index': 1, 'text': '普通女娲可上场。'}]}],
+            'note': {'title': '示例', 'type': 'lineup', 'id': 'note-1'},
+            'field': {'key': '女娲', 'section': ['英雄'], 'value': ''},
+            'previous_claims': [],
+            'cards': {'S2': {'card:1': {'name': '女娲', 'category': 'heroes'}}},
+        }
+        stage_id = 'knowledge_update:field-1'
+        route = {'provider': 'local', 'model': 'editorial'}
+        for mode in (None, 'field-transcript', 'compact-field-transcript', 'scoped-field-transcript'):
+            with self.subTest(mode=mode):
+                directory = self.root / (mode or 'legacy')
+                snapshot = {'route': route, 'routes': {}, 'resources': {
+                    'prompts': {'knowledge_update': '# 逐字段审核和写作'}, 'strategy': '示例规则',
+                }, 'local_replies': {stage_id: {'action': 'keep'}}}
+                if mode:
+                    snapshot['prompt_format'] = mode
+                save(directory / 'run.json', snapshot)
+                pending = Run(directory)
+                save(pending.record_path(stage_id), {'label': '逐字段更新', 'input': inputs,
+                                                      'provider': route, 'attempts': []})
+                self.assertEqual(pending.model('knowledge_update', 'field-1', '逐字段更新', inputs, lambda r: r)[1],
+                                 {'action': 'keep'})
+                saved_prompt = pending.stages[stage_id]['prompt']
+                self.assertNotIn('# 卡牌参考', saved_prompt)
+                self.assertIn('"cards"', saved_prompt)
+                snapshot['local_replies'][stage_id] = {'action': 'gap'}
+                save(directory / 'run.json', snapshot)
+                completed = Run(directory)
+                self.assertEqual(completed.model('knowledge_update', 'field-1', '逐字段更新', inputs, lambda r: r)[1],
+                                 {'action': 'keep'})
+                self.assertEqual(completed.stages[stage_id]['prompt'], saved_prompt)
+
     def test_video_trace_keeps_the_exact_cited_segment_when_timestamps_repeat(self):
         from workflow.knowledge_generation.run import field_evidence
 
@@ -121,6 +167,28 @@ class RunTests(unittest.TestCase):
         update = {'evidence': [{'source': 'T1', 'first': 2, 'last': 2}]}
         self.assertEqual(field_evidence([claim], {'T1': source}, [update]),
                          [{**claim['evidence'][0], 'first': 2, 'last': 2, 'text': '本字段证据'}])
+
+    def test_cached_video_can_opt_into_asr_correction(self):
+        from workflow.knowledge_generation.run import Run, source_inputs
+
+        url = 'https://www.bilibili.com/video/BV1234567890/?p=1'
+        original = {'source': 'BV1234567890:p1', 'cached': True, 'text': '剑木',
+                    'segments': [{'text': '剑木', 'start': 4, 'end': 6}]}
+        run = Run.__new__(Run)
+        run.directory = self.root
+        run.stages = {}
+        run.snapshot = {'root': str(self.root), 'input': {'sources': source_inputs(
+            self.root, [{'url': url, 'correct_asr': True}])}}
+
+        def correct(node, key, label, inputs, validate):
+            return f'{node}:{key}', validate({'edits': [{'segment': 1, 'text': '建木'}]})
+
+        with patch('workflow.knowledge_generation.media.prepare_video', return_value=original), \
+                patch.object(run, 'model', side_effect=correct) as model:
+            sources = run.prepare_sources()
+        self.assertEqual(model.call_args.args[:3], ('asr_correction', 'T1', '识别纠错'))
+        self.assertEqual(sources['T1']['segments'], [{'text': '建木', 'start': 4, 'end': 6}])
+        self.assertEqual(original['segments'][0]['text'], '剑木')
 
     def test_sibling_fields_can_read_all_paragraphs_but_only_trace_their_own_evidence(self):
         data = self.read('input.json')
@@ -215,6 +283,10 @@ class RunTests(unittest.TestCase):
         self.assertEqual(claims[0]['evidence'][0], old_ref)
         self.assertEqual(claims[0]['evidence'][1]['paragraph_start'], 2)
         self.assertEqual(claims[1]['evidence'][0]['paragraph_start'], 1)
+        stage = self.read('notes-detail.json')['stages']['knowledge_update:existing:old']
+        context = prompt_context(stage['prompt'])
+        self.assertEqual([claim['id'] for claim in context['previous_claims']], ['c1', 'c2'])
+        self.assertEqual(context['previous_claims'][0]['evidence'], [old_ref])
 
     def test_node_route_overrides_global_model_and_resume_keeps_the_saved_routes(self):
         from workflow.knowledge_generation import run
@@ -225,8 +297,8 @@ class RunTests(unittest.TestCase):
         replies = self.read('replies.json')
 
         def generate(provider, model, prompt, **options):
-            inputs = json.loads(prompt.split('\n\n# 结构化输入\n\n', 1)[1].split('\n\n# 来源文字稿', 1)[0])
-            note_id = inputs['note']['id']
+            inputs = prompt_context(prompt)
+            note_id = {'已有笔记': 'existing', '新规则': 'new-note'}[inputs['note']['title']]
             if 'field' not in inputs:
                 self.assertEqual((provider, model, options), ('gemini', 'gemini-model', {}))
                 key = f'knowledge_slots:{note_id}'
@@ -276,7 +348,7 @@ class RunTests(unittest.TestCase):
         def generate(_, __, prompt, **options):
             if prompt.startswith('# 阵容概览'):
                 return '{}'
-            inputs = json.loads(prompt.split('\n\n# 结构化输入\n\n', 1)[1].split('\n\n# 来源文字稿', 1)[0])
+            inputs = prompt_context(prompt)
             return json.dumps(reply if inputs['field']['key'] == '牛魔' else {'action': 'gap'})
 
         with patch.object(run.providers, 'generate', side_effect=generate):
@@ -349,31 +421,52 @@ class RunTests(unittest.TestCase):
         from workflow.knowledge_generation import run
 
         note_id = 'lineup-test'
-        (self.root / 'guide.txt').write_text('宫本武藏可承担当回合战力。\n精密协作适合后期。\n', encoding='utf-8')
+        (self.root / 'guide.txt').write_text('宫本武藏可承担当回合战力。宫本武藏可用教学长枪。\n精密协作适合后期。\n', encoding='utf-8')
         self.write('input.json', {'sources': [{'transcript': 'guide.txt'}], 'targets': [
             {'type': 'lineup', 'id': note_id, 'player_id': 'player:24', 'title': '测试阵容-常小娥',
-             'seasons': ['S2'], 'sections': [{'title': '英雄', 'keys': ['宫本武藏']}]},
+             'seasons': ['S2']},
         ]})
         season = self.root / 'website-data/seasons/S2'
         season.mkdir(parents=True)
         self.write('website-data/seasons/S2/cards.json', [
-            {'id': 's2:hero', 'name': '宫本武藏', 'category': 'heroes', 'stats': {'法力值': '0/15'},
-             'skills': [{'effect': '三连斩击'}], 'effect': '获得临时等级。'},
+            {'id': 's2:hero', 'official_id': 'hero-42', 'name': '宫本武藏', 'category': 'heroes', 'stats': {'法力值': '0/15'},
+             'skills': [{'id': 'private-skill-key', 'official_id': '42', 'effect': '三连斩击'}], 'effect': '获得临时等级。'},
             {'id': 's2:effect', 'name': '精密协作', 'category': 'effect-cards', 'effect': '增加等级。'},
+            {'id': 's2:equipment', 'name': '教学长枪', 'category': 'equipment', 'effect': '提高攻速。'},
         ])
         evidence = {'source': 'T1', 'first': 1, 'last': 1}
 
         def generate(_, __, prompt, **options):
+            if prompt.startswith('# 知识槽位'):
+                self.assertNotIn('cards', prompt_context(prompt))
+                self.assertIn('宫本武藏 · s2:hero', prompt.split('# 卡牌参考', 1)[1])
+                return json.dumps({'sections': [{'title': '英雄', 'keys': ['宫本武藏']}]})
             if prompt.startswith('# 阵容概览'):
+                self.assertNotIn('cards', prompt_context(prompt))
+                self.assertIn('精密协作 · s2:effect', prompt.split('# 卡牌参考', 1)[1])
                 return json.dumps({'compositions': {'middle': [
                     {'hero': 's2:hero', 'role': '临时战力', 'necessity': 'optional', 'evidence': [evidence]},
                 ]}, 'effect_cards': [{'id': 's2:effect', 'evidence': [{**evidence, 'first': 2, 'last': 2}]}]})
-            data = json.loads(prompt.split('\n\n# 结构化输入\n\n', 1)[1].split('\n\n# 来源文字稿', 1)[0])
+            data = prompt_context(prompt)
+            if data['field']['section'] == ['核心原理']:
+                reference = prompt.split('# 卡牌参考\n\n', 1)[1].split('\n\n# 来源文字稿', 1)[0]
+                self.assertIn('宫本武藏 · s2:hero', reference)
+                self.assertNotIn('精密协作', reference)
             if data['field']['key'] == '宫本武藏':
-                self.assertEqual(data['hero_cards'], {'S2': ['s2:hero']})
-                self.assertEqual(data['cards']['S2']['s2:hero']['stats']['法力值'], '0/15')
+                self.assertNotIn('cards', data)
+                self.assertNotIn('hero_cards', data)
+                reference = prompt.split('# 卡牌参考\n\n', 1)[1].split('\n\n# 来源文字稿', 1)[0]
+                self.assertIn('宫本武藏 · s2:hero · 当前英雄', reference)
+                self.assertIn('教学长枪 · s2:equipment', reference)
+                self.assertNotIn('精密协作', reference)
+                self.assertNotIn('player:24', reference)
+                self.assertIn('精密协作适合后期。', prompt)
+                self.assertIn('法力值：0/15', reference)
+                self.assertNotIn('official_id', reference)
+                self.assertNotIn('private-skill-key', reference)
                 return json.dumps({'action': 'write', 'value': '低法力上限让三连斩击能较快补伤害。',
-                                   'kind': 'mechanic', 'inference': True, 'evidence': [evidence]})
+                                   'kind': 'mechanic', 'inference': True, 'evidence': [evidence],
+                                   'quotes': [{'season': 'S2', 'entity': 's2:hero', 'text': '三连斩击'}]})
             return '{"action":"gap"}'
 
         with patch.object(run.providers, 'generate', side_effect=generate):

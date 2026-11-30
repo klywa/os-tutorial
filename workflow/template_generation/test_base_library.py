@@ -1,6 +1,7 @@
 from copy import deepcopy
 import unittest
 
+from src.python.condition.v04 import winning_pool
 from workflow.template_generation import nodes, run
 
 
@@ -31,7 +32,7 @@ class BaseLibraryTest(unittest.TestCase):
         hidden = {**group("hidden", expression=""), "priority": 100, "ignored": True}
         on_hold = {**group("hold", expression=""), "priority": 100, "publication_hold": "待核实"}
         compiled = base_library.runtime(library(visible, hidden, on_hold))
-        _, winners = nodes.winning_pool(compiled, EVENT, {"动作": {"选中": {"名称": "韩信"}}})
+        _, winners = winning_pool(compiled, EVENT, {"动作": {"选中": {"名称": "韩信"}}})
         self.assertEqual([(row["id"], row["utterance_id"]) for row in winners], [("visible", "u_visible")])
 
     def test_legacy_base_upgrade_preserves_identity_and_removes_redundant_fact(self):
@@ -64,14 +65,15 @@ class BaseLibraryTest(unittest.TestCase):
         self.assertEqual(merged["groups"][0], {**seed, **filled})
         self.assertEqual(merged["groups"][1], original_state)
 
-    def test_fill_refuses_structural_changes_and_unfinished_groups(self):
+    def test_fill_keeps_unfinished_groups_and_refuses_structural_changes(self):
         from workflow.template_generation import base_library
 
         seed = group("seed", empty=True)
-        for patch in ({}, {"seed": {"utterances": []}}, {"seed": {"utterances": group("seed")["utterances"],
-                                                       "expression": "True"}}):
-            with self.subTest(patch=patch), self.assertRaisesRegex(ValueError, "seed"):
-                base_library.merge(library(seed), patch, library())
+        for patch in ({}, {"seed": {"utterances": []}}):
+            merged, _ = base_library.merge(library(seed), patch, library())
+            self.assertEqual(merged["groups"], [seed])
+        with self.assertRaisesRegex(ValueError, "seed"):
+            base_library.merge(library(seed), {"seed": {"expression": "True"}}, library())
 
     def test_seed_conditions_only_accept_explanation_and_keep_the_registered_key(self):
         from workflow.template_generation import base_library, seed_nodes

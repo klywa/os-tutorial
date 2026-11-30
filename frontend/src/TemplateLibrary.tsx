@@ -13,14 +13,15 @@ import TemplateInlineMetadata from './TemplateInlineMetadata';
 import {TemplateMetadataChoices} from './MetadataSuggestions';
 import TemplateBatchMetadata from './TemplateBatchMetadata';
 import {loadTemplateWarnings} from './TemplateWarnings';
-import {parameterType} from './templateRules';
-import {argumentCardIds,fileTriggerChanged,fixedArguments,parameterRole,templateAction} from './templateAction';
+import {fileTriggerChanged,fixedArguments,parameterRole} from './templateAction';
 import {Fragment,useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {useAuth} from './auth';
 import {api} from './model';
 import {EntityChip,ReadingCards,useCards} from './EntityCards';
-import TemplateFilterBar,{TemplateEventList,TemplateLineupEventFilter} from './TemplateFilters';
+import TemplateFilterBar,{TemplateEventList} from './TemplateFilters';
 import TemplateEditor,{TemplateDialog,type TemplateEditorScratch} from './TemplateEditor';
+import TemplateGroupCardFrame from './TemplateGroupCardFrame';
+import TemplateCardTrigger from './TemplateCardTrigger';
 import type {ConditionCatalog} from './templateRules';
 import TemplateSettings from './TemplateSettings';
 import TemplateProposals from './TemplateProposals';
@@ -32,7 +33,7 @@ import TemplateFileExport,{type FileExportScope} from './TemplateFileExport';
 import TemplateHelp from './TemplateHelp';
 import TemplateFeedback,{LocalTemplateFeedback,activityLabel,type Activity,type FeedbackTarget} from './TemplateFeedback';
 import TemplateBoard,{TemplateEntityList,buildTemplateEntityIndex} from './TemplateBoard';
-import TemplateLineupBoard,{addLineupRosters,buildLineupTabs,generalHeroLabel,lineupBoardRows,lineupRosterName,lineupRosterNames,lineupTemplateCounts,TemplateLineupSidebar,unscopedLineup} from './TemplateLineupBoard';
+import TemplateLineupBoard,{addLineupRosters,buildLineupTabs,generalHeroLabel,lineupBoardRows,lineupBrowseOptions,lineupRosterName,lineupRosterNames,lineupTemplateCounts,TemplateLineupSidebar,unscopedLineup} from './TemplateLineupBoard';
 import FloatingDocumentNote from './FloatingDocumentNote';
 import {TemplateLineupName} from './ConditionTextEditor';
 import TemplateTraceDialog from './TemplateTraceDialog';
@@ -41,7 +42,7 @@ import TemplateBrowsePopup from './TemplateBrowsePopup';
 import TemplateRevisions,{TemplateOfficialDescriptions} from './TemplateRevisions';
 import {assertNoNewGroupErrors,fileDeliveryDocument,fileImportDocument,fixEditedLocalUtterances,parseTemplateFile,pickTemplateDirectory,readTemplateFile,reviewLocalGroup,saveTemplateFile,templateFilesInDirectory,templateGroupSeasons,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument,type LocalDirectoryHandle,type LocalFileHandle,type OfficialTemplateCatalog,type TemplateFile} from './templateFile';
 import {recentTemplateFiles,rememberRecentTemplateFile,sameTemplateFile,type RecentTemplateFile} from './templateRecentFiles';
-import {actionArgumentFields,applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateGroupVisible,lineupPlayer,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeText,templateRangeValues,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
+import {applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateFilterCount,templateGroupVisible,lineupPlayer,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeText,templateRangeValues,templateSearchTerms,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
 import type {Note,Options} from './types';
 import './templates.css';
 
@@ -113,9 +114,6 @@ type CopyDraft={kind:CopyKind;source:TemplateGroup;group:TemplateGroup;view:stri
 
 export function TemplateGroupCard({group,event,catalog,utteranceBindings,entities:archivedEntities=[],scopeName,editable,onEdit,onSaveName,onSaveMetadata,metadataLocked=false,onCopy,relatedCopyOptions,onRelatedCopy,onDelete,onExport,onTrace,onFeedback,commentCounts,lastActivity,onRevisions,onReviewStatus,reviewPending,canFinalReview=false,onToggleIgnored,onToggleFixed,savingIgnore,warning,onConfirm,onSaveUtterances,utteranceDrafts,onUtteranceDraftsChanged,flagFeedback,conditionEditor,onSaveExpression,scopeOptions,annotator=false,interactionLocked=false,fileMode=false,allowExport=true,workflow,proposal,proposalControl,originalGroup,inlineTrigger,conditionVariant=false}:{group:TemplateGroup;event?:TemplateEvent;catalog?:ConditionCatalog;utteranceBindings?:UtteranceBindings;entities?:TemplateEntity[];scopeName:(id:string|null)=>string;editable:boolean;onEdit:()=>void;onSaveName?:(name:string)=>Promise<void>;onSaveMetadata?:(field:'tags'|'batch',values:string[])=>Promise<void>;metadataLocked?:boolean;onCopy?:(kind:CopyKind)=>void;relatedCopyOptions?:()=>RelatedCopyChoice[];onRelatedCopy?:(event:string)=>void;onDelete?:()=>void;onExport?:()=>void;onTrace?:()=>void;onFeedback?:(id?:string)=>void;commentCounts?:Record<string,number>;lastActivity?:Activity;onRevisions?:()=>void;onReviewStatus?:(status:TemplateReviewStatus|null)=>void;reviewPending?:PendingReview;canFinalReview?:boolean;onToggleIgnored?:(utteranceId?:string)=>void;onToggleFixed?:(utteranceId:string)=>void;savingIgnore?:{group:boolean;rows:string[]};warning?:TemplateWarning;onConfirm?:()=>void;onSaveUtterances?:(change:UtteranceChange)=>Promise<void>;utteranceDrafts?:UtteranceDraftStore;onUtteranceDraftsChanged?:()=>void;flagFeedback?:(id:string,field:EditFlag)=>UtteranceFlagFeedback|undefined;conditionEditor?:ReactNode;onSaveExpression?:(value:string,scope:TemplateGroup['scope'])=>Promise<void>;scopeOptions?:TemplateScopeOptions;annotator?:boolean;interactionLocked?:boolean;fileMode?:boolean;allowExport?:boolean;workflow?:ReactNode;proposal?:CardProposal;proposalControl?:ProposalControl;originalGroup?:TemplateGroup;inlineTrigger?:InlineTriggerEditing;conditionVariant?:boolean}){
  const cards=useCards(),entities=deriveTemplateEntities(group,event,cards,archivedEntities);
- const actionValues=fixedArguments(group,event);
- const parameters=event?templateTriggerParameters(group,event):[];
- const actionPaths=event&&keyedTemplateSyntax(group.syntax_version)?actionArgumentFields(event).map(field=>'动作.'+field):[];
  const explanations=templateExplanationFields.flatMap(([field,label])=>group[field]?.trim()?[{label,text:group[field]!}]:[]);
  const entries=explanations.length?explanations:group.explanation?.trim()?[{text:group.explanation}]:[];
  const expression=templateDisplayExpression(group,scopeName);
@@ -140,12 +138,13 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
  const eventField=(label:string,value:string,className?:string)=>inlineTrigger&&!conditionVariant?
   <TemplateInlineChoice label={label} value={value} className={className} choices={inlineTrigger.events} disabled={interactionLocked} onSave={inlineTrigger.saveEvent}/>:
   <span className={className}>{value}</span>;
- return <article data-feedback-group={group.id} data-proposal-card={proposal?'preview':undefined} tabIndex={-1} className={'template-group '+(warning?'template-needs-check ':'')+(group.ignored?'template-group-ignored':'')+(conditionVariant?' template-condition-variant':'')} aria-label={conditionVariant?'触发条件与话术':group.name}>
-  <header><div>{!conditionVariant&&<div className="template-card-title">
+ return <TemplateGroupCardFrame data-feedback-group={group.id} data-proposal-card={proposal?'preview':undefined} tabIndex={-1} className={(warning?'template-needs-check ':'')+(group.ignored?'template-group-ignored':'')+(conditionVariant?' template-condition-variant':'')} aria-label={conditionVariant?'触发条件与话术':group.name}
+  heading={!conditionVariant&&<>
    {badge&&eventField('编辑动作徽标',badge,'template-action-badge')}
    <h2 data-proposal-change={changed('name')||proposal?.deleted||undefined}>{proposal?.deleted?<s>{group.name}</s>:editable&&onSaveName?
    <TemplateGroupName name={group.name} disabled={interactionLocked} onSave={onSaveName}/>:group.name}</h2>
-   </div>}<div className="template-title-controls">
+  </>}
+  titleControls={<>
    {entries.length>0&&<span data-proposal-change={changed('explanation',...templateExplanationFields.map(([field])=>field))}><GroupExplanation entries={entries}/></span>}
    {group.wording_brief?.trim()&&<span data-proposal-change={changed('wording_brief')}><GroupExplanation title="话术构思" entries={[{text:group.wording_brief}]}/></span>}
    {(workflow||proposal)&&<div className="template-review-statuses" role="group" aria-label={'审核状态 · '+group.name} aria-busy={!!reviewPending}>
@@ -156,8 +155,10 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
       disabled={!onReviewStatus||value==='final_reviewed'&&!canFinalReview&&!selected}
       onClick={()=>onReviewStatus?.(selected?null:value)}>{label}</button>;
     })}{status===null&&changed('review_status')&&<span className="template-proposal-mark">{templateReviewLabel(null)}</span>}
-   </div>}</div>
-   <div className="template-scope">{!conditionVariant&&<span data-proposal-change={changed('event_id','event')}>{eventField('编辑事件名称',event?.name??group.event_id)}</span>}
+   </div>}
+  </>}
+  metadata={<>
+   {!conditionVariant&&<span data-proposal-change={changed('event_id','event')}>{eventField('编辑事件名称',event?.name??group.event_id)}</span>}
     {(['version','mode'] as const).map(field=>{
      const value=templateRangeText(group[field]),original=templateRangeText(originalGroup?.[field]);
      return (value||changed(field)&&original)&&<span key={field} data-proposal-change={changed(field)}>{value||deletedLabel(original)}</span>;
@@ -169,8 +170,8 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
     <span data-proposal-change={changed('priority')}>优先级 {group.priority??0}</span>
     {(group.ignored||changed('ignored'))&&<span className="template-ignored" data-proposal-change={changed('ignored')}>{group.ignored?'已忽略':'参与导出'}</span>}
     {group.last_modified_by&&<span>最后修改 · {group.last_modified_by.kind==='ai'?'AI':group.last_modified_by.username??'人工'}</span>}
-   </div></div>
-   <div className="template-card-actions">
+  </>}
+  actions={<>
     {onTrace&&<button type="button" onClick={onTrace}>溯源</button>}
     {onRevisions&&<div className="template-history-control"><button type="button" aria-describedby={historyId} disabled={interactionLocked} onClick={onRevisions}>版本记录</button>
      <span className="template-history-tooltip" id={historyId} role="tooltip">{lastActivity?`最近操作 · ${activityLabel(lastActivity)}`:'查看修订历史'}</span></div>}
@@ -183,7 +184,8 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
      {onToggleIgnored&&<button disabled={interactionLocked} onClick={()=>onToggleIgnored()}>{savingIgnore?.group?'保存中…':group.ignored?'取消忽略':'忽略'}</button>}
      {onDelete&&<button aria-label={'删除模板'+group.name} disabled={interactionLocked||group.utterances.some(row=>row.fixed)} title={group.utterances.some(row=>row.fixed)?'先取消固定再删除模板组':undefined} onClick={onDelete}>删除模板</button>}</>}
     {workflow}
-   </div></header>
+  </>}
+  notices={<>
   {proposalControl&&<div className="template-card-proposal">
    {proposal?<><strong className="template-proposal-mark">{proposal.deleted?'提案 · 拟删除模板组':proposal.newGroup?'提案 · 新模板组':'提案预览'}</strong>
     {proposalControl.active&&<span>{proposalControl.active.author}</span>}</>:<span>{proposalControl.rows.length} 条待审核提案</span>}
@@ -201,37 +203,27 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
    {proposalControl.onInspect&&<button type="button" disabled={proposalControl.disabled} onClick={proposalControl.onInspect}>在提案浮窗核对</button>}
   </div>}
   {warning&&<div className="template-warning" role="status"><strong>关联资料已变化，待检查</strong><span>{warning.entities.map(e=>e.name).join('、')}</span>{editable&&!annotator&&onConfirm&&<button disabled={interactionLocked} onClick={onConfirm}>已检查，无需修改</button>}</div>}
-  <div className="template-group-body"><section className="template-read-conditions" aria-label="卡牌与条件">
-   <p className="template-action" data-proposal-change={changed('rule','event_id','event')}><strong>触发动作</strong> {templateAction(group,event,actionValues)}</p>
-   {!!event&&!!parameters.length && <dl aria-label="动作参数" className="template-action-parameters" data-proposal-change={changed('rule','event_id','event')}>{parameters.map(p=>{
-    const position=/^arg([1-9]\d*)$/.exec(p.key);
-    const label=(position&&actionPaths[Number(position[1])-1])||p.key;
-    const value=actionValues.get(p.key),ids=value?argumentCardIds(p,value,cards):[];
-    const candidates=p.type==='entity'?cards.filter(card=>!p.entity_categories?.length||p.entity_categories.includes(card.category)):[];
-    const argument=inlineTrigger&&canEditTemplateArgument(group,event,p)?<TemplateInlineChoice label={'编辑参数 '+label}
-     value={value??'未固定'} className="template-inline-argument" disabled={interactionLocked} previewIds={ids} firstChoice="未固定"
-     choices={p.type==='entity'?candidates.map(card=>card.name):(p.suggestions??[]).map(valueText)} allowText
-     onSave={next=>inlineTrigger.saveArgument(p,next==='未固定'?null:next,candidates.find(card=>card.name===next)?.id)}/>:
-     value&&(ids.length?<EntityChip ids={ids} label={value} portrait={!fileMode}/>:<strong> · {value}</strong>);
-    return <div key={p.key}><dt><code>{label}</code></dt><dd>{parameterRole(event,p)} <small>（{parameterType(p)}）</small>{argument}</dd></div>;
-   })}</dl>}
+  </>}
+  conditions={<>
+   <TemplateCardTrigger group={group} event={event} fileMode={fileMode} interactionLocked={interactionLocked}
+    changed={changed('rule','event_id','event')} onSaveArgument={inlineTrigger?.saveArgument}/>
    <div className="template-condition-scopes" data-proposal-change={changed('scope')}><span>棋手：{scopeName(group.scope.player_id)}</span><span>阵容：{scopeName(group.scope.lineup_note_id)}</span></div>
    {entities.length>0&&<div className="template-chips" aria-label="关联卡牌" data-proposal-change={changed('related_entities')}>{entities.map(e=><Entity key={e.id} ids={[e.id]} label={e.name} portrait/>)}</div>}
    {group.expression===undefined&&group.conditions.length>0&&<><h3>同时满足</h3><dl>{group.conditions.map(c=>{const parameter=event?.parameters.find(p=>p.key===c.parameter_key);const entity=c.value as TemplateEntity;const removed=proposal?.removedConditions.includes(c.id);return <div key={c.id} data-proposal-change={changed('condition:'+c.id)}><dt>{parameter?.name??c.parameter_key}</dt><dd>{removed?deletedLabel(operators[c.operator]+' '+valueText(c.value)):<><span>{operators[c.operator]} </span>{parameter?.type==='entity'&&entity?.id?<Entity ids={deriveTemplateEntities({...group,scope:{player_id:null,lineup_note_id:null},conditions:[c]},event,cards).map(e=>e.id)} label={entity.name}/>:valueText(c.value)}</>}</dd></div>;})}</dl></>}{group.expression===undefined&&!expression&&!group.conditions.length&&<p className="muted">不限制条件</p>}
    {group.expression!==undefined||expression||removedExpression||expressionEdit?<div data-proposal-change={changed('rule','scope')}>
-    <TemplateConditionPreview expression={removedExpression?originalExpression!:expression} edit={conditionEdit} expressionEdit={expressionEdit} allowCopy={!proposal} removed={removedExpression}
+    <TemplateConditionPreview conditionError={group.conditions_error} expression={removedExpression?originalExpression!:expression} edit={conditionEdit} expressionEdit={expressionEdit} allowCopy={!proposal} removed={removedExpression}
      config={{event,catalog,v04:keyedTemplateSyntax(group.syntax_version)}}/>
    </div>:conditionEdit&&
     <div className="template-condition-actions"><button type="button" aria-label={conditionEdit.label} disabled={conditionEdit.disabled} onClick={conditionEdit.onClick}>编辑模板组</button></div>}
    {conditionEditor}
-  </section><TemplateUtterances commentCounts={commentCounts} onFeedback={onFeedback} utterances={group.utterances} v04={keyedTemplateSyntax(group.syntax_version)} syntaxVersion={group.syntax_version} bindings={utteranceBindings} parameters={event?.parameters} event={event} catalog={catalog} localFile={fileMode}
+  </>}
+  utterances={<TemplateUtterances commentCounts={commentCounts} onFeedback={onFeedback} utterances={group.utterances} v04={keyedTemplateSyntax(group.syntax_version)} syntaxVersion={group.syntax_version} bindings={utteranceBindings} parameters={event?.parameters} event={event} catalog={catalog} localFile={fileMode}
    editable={editable||!!proposalControl?.onSaveUtterance} annotator={annotator} disabled={false} savingIgnoreIds={savingIgnore?.rows}
    onToggleIgnored={onToggleIgnored} onToggleFixed={onToggleFixed}
    onSave={proposalControl?.onSaveUtterance?change=>proposalControl.onSaveUtterance!(change,false):onSaveUtterances}
    onSaveAndApprove={proposalControl?.onSaveUtterance&&proposalControl.onApprove?change=>proposalControl.onSaveUtterance!(change,true):undefined}
-   proposalEditing={!!proposal} draftStore={utteranceDrafts} onDraftsChanged={onUtteranceDraftsChanged} flagFeedback={flagFeedback} proposal={proposal&&{fields:proposal.fields,removed:proposal.removedUtterances,all:proposal.newGroup}}/></div>
-  {workflow&&<TemplateOfficialDescriptions group={group}/>}
- </article>;
+   proposalEditing={!!proposal} draftStore={utteranceDrafts} onDraftsChanged={onUtteranceDraftsChanged} flagFeedback={flagFeedback} proposal={proposal&&{fields:proposal.fields,removed:proposal.removedUtterances,all:proposal.newGroup}}/>}
+  details={workflow&&<TemplateOfficialDescriptions group={group}/>} />;
 }
 
 import type {Season} from './seasons';
@@ -252,12 +244,12 @@ function applyIgnore(group:TemplateGroup,change:IgnoreChange):TemplateGroup{
 type Preview={revision:string;changes:TemplateChange[];summary:unknown;errors:unknown[];preserved_fixed?:{group_id:string;utterance_id:string;group_name:string;text:string}[]};
 type OpenFile={handle:LocalFileHandle;raw:string;directory:LocalDirectoryHandle};
 type FileChoice={directory:LocalDirectoryHandle;files:LocalFileHandle[];selected:string};
-type LineupView={active:boolean;lineup:string;player:string;query:string;eventIds?:string[];filters:Pick<TemplateFilters,'review_status'|'onlyFixed'|'hideIgnored'>};
+type LineupView={active:boolean;lineup:string;player:string;query:string};
 type BrowsePopup={key:string;title:string;ids:string[];parents:Map<string,string>;visibility:Pick<TemplateFilters,'onlyFixed'|'hideIgnored'>};
 type View={filters:TemplateFilters;entityKey:string;byEntity:boolean;compact:boolean;selected:Set<string>;lineupView?:LineupView};
 export type TemplateWorkspaceState={opened?:OpenFile|null;views?:Record<string,View>;details?:Record<string,string|null>;scroll?:Record<string,{top:number;visible:number}>;utteranceDrafts?:Map<string,UtteranceDraftStore>;cardEditors?:Map<string,CardEditor>;fileKeys?:WeakMap<LocalFileHandle,string>;traces?:WeakMap<LocalFileHandle,{raw:string;result:Promise<LoadedTrace>}>};
 const emptyView:View={filters:emptyTemplateFilters,entityKey:'',byEntity:false,compact:false,selected:new Set()};
-const emptyLineupView:LineupView={active:false,lineup:'',player:'',query:'',filters:{hideIgnored:true}};
+const emptyLineupView:LineupView={active:false,lineup:'',player:'',query:''};
 const templatePath=(season:Season,suffix='')=>'templates'+suffix+(suffix.includes('?')?'&':'?')+'season='+season;
 
 export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDirty,onBusyChange,season='S1',source='database',gameMode,workspace}:{season?:Season;source?:'database'|'file';gameMode?:TemplateGameMode;notes:Note[];options:Options;onDirty?:(dirty:boolean)=>void;onDocumentNoteDirty?:(dirty:boolean)=>void;onBusyChange?:(busy:boolean)=>void;workspace?:TemplateWorkspaceState}){
@@ -329,7 +321,16 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   const next=new Set(current.selected);for(const id of ids)if(checked)next.add(id);else next.delete(id);
   return {...current,selected:next};
  });
- const [error,setError]=useState(''),[notice,setNotice]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[editor,setEditor]=useState<TemplateGroup|null>(null),[settings,setSettings]=useState(false),[proposals,setProposals]=useState(false),[importOpen,setImportOpen]=useState(false),[importText,setImportText]=useState(''),[importSelection,setImportSelection]=useState<TemplateGroup[]|null>(null),[preview,setPreview]=useState<Preview|null>(null),[warnings,setWarnings]=useState<TemplateWarning[]>([]),[conflicted,setConflicted]=useState<string[]>([]);
+ const [error,setError]=useState(''),[notice,setNotice]=useState<string|{message:string;groupId:string}>(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[editor,setEditor]=useState<TemplateGroup|null>(null),[settings,setSettings]=useState(false),[proposals,setProposals]=useState(false),[importOpen,setImportOpen]=useState(false),[importText,setImportText]=useState(''),[importSelection,setImportSelection]=useState<TemplateGroup[]|null>(null),[preview,setPreview]=useState<Preview|null>(null),[warnings,setWarnings]=useState<TemplateWarning[]>([]),[conflicted,setConflicted]=useState<string[]>([]);
+ const dialogDirty=useRef({group:false,settings:false});
+ const reportGroupDirty=useCallback((dirty:boolean)=>{
+  dialogDirty.current.group=dirty;
+  onDirty?.(dirty||dialogDirty.current.settings);
+ },[onDirty]);
+ const reportSettingsDirty=useCallback((dirty:boolean)=>{
+  dialogDirty.current.settings=dirty;
+  onDirty?.(dirty||dialogDirty.current.group);
+ },[onDirty]);
  const [details,setDetails]=useState<Record<string,string|null>>(()=>workspace?.details??{});
  const detailKey=viewKey+':'+(gameMode??''),detailId=details[detailKey]??null;
  const [revisionGroup,setRevisionGroup]=useState<TemplateGroup|null>(null);
@@ -441,7 +442,6 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
  const queue=useRef<Promise<void>>(Promise.resolve());
  const queueSize=useRef(0);
  const queueSnapshot=useRef<TemplateSnapshot|null>(null);
- const editorBase=useRef<TemplateGroup|undefined>(undefined);
  const ignoreKeys=useRef(new Set<string>());
  const [help,setHelp]=useState(false);
  const [feedback,setFeedback]=useState<FeedbackTarget|null>(null),[feedbackRevision,setFeedbackRevision]=useState(0);
@@ -502,6 +502,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   setTraceGroup(null);setFileChoice(undefined);
   setError('');setNotice('');setLocatedDetail(null);setFocusTarget(null);setRevisionGroup(null);setEditor(null);setJsonGroup(null);setFeedback(null);
   setSettings(false);setProposals(false);setImportOpen(false);setImportSelection(null);setImportText('');setPreview(null);setFileExport(undefined);setBatchMetadata(null);
+  dialogDirty.current.settings=false;
   onDirty?.(false);
  },[viewKey,gameMode]);
  const checkingAllowed=!fileMode&&!legacyMode&&!busy&&!queuedWrites&&!editor&&!approving.size&&!settings&&!proposals&&!importOpen;
@@ -524,17 +525,10 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
  const scopeName=useCallback((id:string|null)=>id?(scopeNames.get(id)??snapshot?.scope_names?.[id]??id):'通用',
   [scopeNames,snapshot?.scope_names]);
  const allGroups=useMemo(()=>snapshot?.groups.filter(group=>(legacyMode||templateGroupSeasons(group).includes(season))&&(!gameMode||templateRangeValues(group.mode).includes(gameMode)))??[],[snapshot,season,legacyMode,gameMode]);
- const lineupEventOptions=useMemo(()=>{
-  if(!byLineup)return [];
-  const used=new Set(allGroups.map(group=>group.event_id));
+ const eventOptions=useMemo(()=>{
+  const used=new Set([...(filters.eventIds??[]),...allGroups.map(group=>group.event_id)]);
   return orderTemplateEvents((snapshot?.events??[]).filter(event=>used.has(event.id)));
- },[byLineup,allGroups,snapshot?.events]);
- const selectedLineupEvents=useMemo(()=>{
-  const selected=new Set(lineupView.eventIds);
-  return new Set(lineupEventOptions.filter(event=>selected.has(event.id)).map(event=>event.id));
- },[lineupEventOptions,lineupView.eventIds]);
- const lineupEventGroups=useMemo(()=>selectedLineupEvents.size
-  ?allGroups.filter(group=>selectedLineupEvents.has(group.event_id)):allGroups,[allGroups,selectedLineupEvents]);
+ },[allGroups,filters.eventIds,snapshot?.events]);
  const cardEvents=useMemo(()=>new Map(snapshot?.events.map(event=>[event.id,event])),[snapshot?.events]);
  const displayNames=useMemo(()=>new Map(allGroups.map(group=>[group.id,canonicalTemplateName(group,cardEvents.get(group.event_id))??group.name])),[allGroups,cardEvents]);
  const metadataChoices=useMemo(()=>({tags:[...new Set(allGroups.flatMap(group=>group.tags??[]))],batch:[...new Set(allGroups.flatMap(group=>group.batch??[]))]}),[allGroups]);
@@ -547,9 +541,6 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   return {lineupTabs:tabs,rosters};
  },[allGroups,lineups,season,scopeName,fileMode]);
  const lineupNames=[...lineupTabs.keys()].filter(name=>name!==unscopedLineup).sort((a,b)=>a.localeCompare(b,'zh-CN'));
- const selectedLineup=lineupTabs.has(lineupView.lineup)?lineupView.lineup:lineupNames[0]??(lineupTabs.has(unscopedLineup)?unscopedLineup:'');
- const selectedLineupTabs=lineupTabs.get(selectedLineup);
- const lineupPlayerTab=selectedLineupTabs?.has(lineupView.player)?lineupView.player:'';
  const lineupRoster=useMemo(()=>{
   const names=new Map<string,string>();
   for(const entity of byLineup?lookups.entities:[])if(entity.category==='heroes'){
@@ -565,29 +556,15 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   const extras=(heroes:ReadonlySet<string>)=>[...heroes].filter(name=>!known.has(name)).map(name=>({id:'pending:'+name,name,category:'heroes'}));
   return {rosterFor,extras};
  },[byLineup,rosters,lookups.entities]);
- const lineupSelection=useMemo(()=>{
-  if(!byLineup)return {groups:[],inherited:[],entries:[],heroes:new Set<string>()};
-  const heroes=lineupRoster.rosterFor(selectedLineup,lineupPlayerTab);
-  const shared=selectedLineupTabs?.get(''),local=selectedLineupTabs?.get(lineupPlayerTab);
-  const fallback=lineupTabs.get(unscopedLineup);
-  const groups=lineupEventGroups.filter(group=>shared?.has(group.id)||local?.has(group.id));
-  const inherited=selectedLineup===unscopedLineup?[]:lineupEventGroups.filter(group=>
-   fallback?.get('')?.has(group.id)||!!lineupPlayerTab&&fallback?.get(lineupPlayerTab)?.has(group.id));
-  const entries=buildTemplateEntityIndex([...groups,...inherited],snapshot?.events??[],
-   [...lookups.entities,...lineupRoster.extras(heroes)],snapshot?.condition_catalog,undefined,true,heroes);
-  return {groups,inherited,entries,heroes};
- },[byLineup,lineupRoster,selectedLineup,lineupPlayerTab,lookups.entities,selectedLineupTabs,lineupTabs,lineupEventGroups,snapshot]);
- const countGroups=useMemo(()=>filterTemplateGroups(byLineup?[]:allGroups,
+ const countGroups=useMemo(()=>filterTemplateGroups(allGroups,
   {...filters,event:'',mode:gameMode===undefined?filters.mode:undefined},lookups.entities,
   {events:snapshot?.events,scopeName,links:snapshot?.entity_links,utteranceBindings:snapshot?.utterance_bindings,displayNames}),
- [byLineup,allGroups,filters,gameMode,lookups.entities,scopeName,snapshot?.events,snapshot?.entity_links,snapshot?.utterance_bindings,displayNames]);
- const boardFilters={...emptyTemplateFilters,...lineupView.filters};
+ [allGroups,filters,gameMode,lookups.entities,scopeName,snapshot?.events,snapshot?.entity_links,snapshot?.utterance_bindings,displayNames]);
  const lineupSidebarCounts=useMemo(()=>{
-  const reviews=new Map((byLineup?filterTemplateGroups(lineupEventGroups,{...emptyTemplateFilters,...lineupView.filters}):[])
-   .map(group=>[group.id,group.review_status]));
+  const reviews=new Map((byLineup?countGroups:[]).map(group=>[group.id,group.review_status]));
   const fallback=lineupTabs.get(unscopedLineup);
   const fallbackIds=new Set([...(fallback?.values()??[])].flatMap(ids=>[...ids]));
-  const fallbackGroups=byLineup?lineupEventGroups.filter(group=>fallbackIds.has(group.id)&&reviews.has(group.id)):[];
+  const fallbackGroups=byLineup?countGroups.filter(group=>fallbackIds.has(group.id)):[];
   const heroNames=new Set<string>();
   if(fallbackGroups.length)for(const [name,branches] of lineupTabs){
    if(name===unscopedLineup)continue;
@@ -606,9 +583,39 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    }
    return lineupTemplateCounts(ids,reviews);
   };
- },[lineupEventGroups,byLineup,lineupView.filters,lineupTabs,lineupRoster,snapshot?.events,snapshot?.condition_catalog,lookups.entities]);
- const boardRows=lineupBoardRows(byLineup?filterTemplateGroups(lineupSelection.groups,boardFilters):[],lineupSelection.entries,
-  lineupSelection.heroes,byLineup?filterTemplateGroups(lineupSelection.inherited,boardFilters):[],byLineup?snapshot?.events:undefined);
+ },[countGroups,byLineup,lineupTabs,lineupRoster,snapshot?.events,snapshot?.condition_catalog,lookups.entities]);
+ const filteringLineups=!!(templateSearchTerms(filters.query).length||templateSearchTerms(filters.actionQuery??'').length||
+  templateFilterCount(filters,gameMode===undefined));
+ const lineupOptions=byLineup?lineupBrowseOptions(lineupNames,lineupTabs,lineupSidebarCounts,filteringLineups):[];
+ const chosenLineup=lineupOptions.find(option=>option.name===lineupView.lineup&&option.player===lineupView.player)
+  ??(!filteringLineups?lineupOptions.find(option=>option.name===lineupView.lineup)
+   ??lineupOptions.find(option=>option.name!==unscopedLineup):undefined)
+  ??lineupOptions[0];
+ const selectedLineup=chosenLineup?.name??'',lineupPlayerTab=chosenLineup?.player??'';
+ useEffect(()=>{
+  if(!byLineup||!filteringLineups||!selectedLineup||
+   (lineupView.lineup===selectedLineup&&lineupView.player===lineupPlayerTab))return;
+  setViews(current=>{
+   const view=current[lineupViewKey],selection=view?.lineupView;
+   if(!selection||selection.lineup!==lineupView.lineup||selection.player!==lineupView.player)return current;
+   return {...current,[lineupViewKey]:{...view,lineupView:{...selection,lineup:selectedLineup,player:lineupPlayerTab}}};
+  });
+ },[byLineup,filteringLineups,lineupViewKey,lineupView.lineup,lineupView.player,selectedLineup,lineupPlayerTab]);
+ const selectedLineupTabs=lineupTabs.get(selectedLineup);
+ const lineupSelection=useMemo(()=>{
+  if(!byLineup||!selectedLineup)return {groups:[],inherited:[],entries:[],heroes:new Set<string>()};
+  const heroes=lineupRoster.rosterFor(selectedLineup,lineupPlayerTab);
+  const shared=selectedLineupTabs?.get(''),local=selectedLineupTabs?.get(lineupPlayerTab);
+  const fallback=lineupTabs.get(unscopedLineup);
+  const groups=countGroups.filter(group=>shared?.has(group.id)||local?.has(group.id));
+  const inherited=selectedLineup===unscopedLineup?[]:countGroups.filter(group=>
+   fallback?.get('')?.has(group.id)||!!lineupPlayerTab&&fallback?.get(lineupPlayerTab)?.has(group.id));
+  const entries=buildTemplateEntityIndex([...groups,...inherited],snapshot?.events??[],
+   [...lookups.entities,...lineupRoster.extras(heroes)],snapshot?.condition_catalog,undefined,true,heroes);
+  return {groups,inherited,entries,heroes};
+ },[byLineup,lineupRoster,selectedLineup,lineupPlayerTab,lookups.entities,selectedLineupTabs,lineupTabs,countGroups,snapshot]);
+ const boardRows=lineupBoardRows(lineupSelection.groups,lineupSelection.entries,lineupSelection.heroes,
+  lineupSelection.inherited,byLineup?snapshot?.events:undefined);
  const allEntityIds=useMemo(()=>new Set(entityEntries.flatMap(row=>[...row.groupIds])),[entityEntries]);
  const entity=byEntity?entityEntries.find(row=>row.key===entityKey):undefined;
  const groups=useMemo(()=>{
@@ -740,6 +747,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   if(groupList.current)groupList.current.scrollTop=0;
   setEditor(null);setFeedback(null);setJsonGroup(null);setFileExport(undefined);setBatchMetadata(null);
   setSettings(false);setImportOpen(false);setImportSelection(null);setPreview(null);
+  dialogDirty.current.settings=false;
   onDirty?.(false);
  }
  function closeFile(){
@@ -864,26 +872,19 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    return mergedIds;
   }finally{saveFileLock.current=false;onBusyChange?.(false);setBusy(false);}
  }
- async function write(changes:TemplateChange[],original?:TemplateGroup){
+ async function write(changes:TemplateChange[],createdId?:string){
+  let groupId:string|undefined;
   if(fileMode){
-   const localChanges=original?changes.map(change=>{
-    if(change.kind!=='group'||change.action!=='put'||change.id!==original.id)return change;
-    const draft=change.value as TemplateGroup;
-    const oldEvent=snapshot?.events.find(event=>event.id===original.event_id);
-    const nextEvent=(changes.find(row=>row.kind==='event'&&row.id===draft.event_id)?.value as TemplateEvent|undefined)
-     ??snapshot?.events.find(event=>event.id===draft.event_id);
-    if(!fileTriggerChanged(original,draft,oldEvent,nextEvent))return change;
-    const id=templateId('group');
-    return {...change,id,value:{...draft,id,utterances:draft.utterances.map(({fixed,...row})=>row)}};
-   }):changes;
-   await saveLocal(localChanges,'edit',undefined,true,{origin:original?.id});
-   return;
+   const merged=await saveLocal(changes,'edit',undefined,!createdId,{});
+   if(createdId)groupId=merged.get(createdId)??createdId;
+  }else{
+   await enqueueWrite(async current=>{
+    const result=await api<TemplateSnapshot|{proposal:unknown}>(templatePath(season,'/changes'),'POST',{revision:current.revision,changes});
+    if(createdId&&!('proposal' in result))groupId=result.merged_groups?.[createdId]??createdId;
+    return result;
+   },'模板库已保存。',changes.filter(c=>c.kind==='group').map(c=>c.id));
   }
-  return enqueueWrite(current=>{
-   if(original&&JSON.stringify(current.groups.find(row=>row.id===original.id))!==JSON.stringify(original))
-    throw new Error('该模板组已有修改，请核对最新内容后重新编辑。当前草稿已保留。');
-   return api(templatePath(season,'/changes'),'POST',{revision:current.revision,changes});
-  },'模板库已保存。',changes.filter(c=>c.kind==='group').map(c=>c.id));
+  if(groupId)setNotice({message:'模板组已保存。',groupId});
  }
  async function remove(group:TemplateGroup){
   if(deletingGroups.current.has(group.id)||!confirm('确定删除模板组“'+group.name+'”及其中全部话术吗？'))return;
@@ -1085,16 +1086,14 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   }catch(e){setError((e as Error).message);}finally{if(fileMode)onBusyChange?.(false);setBusy(false);}
  }
  function create(){
-  editorBase.current=undefined;
   const v04=keyedTemplateSyntax(snapshot?.syntax_version)||!!snapshot?.groups.some(group=>keyedTemplateSyntax(group.syntax_version));
   const events=orderTemplateEvents(snapshot?.events??[]).filter(event=>!v04||registeredEvent(event.name));
-  if(!events.length){setNotice('请先在事件与参数设置中添加事件。');setSettings(true);return;}
   const event=events.find(row=>row.id===filters.event)??events[0];
   const version=filters.version||season;
   setEditor({id:templateId('group'),name:'',version:/^S[12]$/i.test(version)?[version.toUpperCase()]:version,mode:[(gameMode??filters.mode)||'万象大赛'],
-   tags:filters.tags??[],event_id:event.id,scope:{player_id:filters.player&&filters.player!=='common'?filters.player:null,
+   tags:filters.tags??[],event_id:event?.id??'',scope:{player_id:filters.player&&filters.player!=='common'?filters.player:null,
    lineup_note_id:filters.lineup&&filters.lineup!=='common'?filters.lineup:null},priority:0,
-   ...(v04?{syntax_version:currentTemplateSyntax,extra_key:wildcardKey(event.name)}:{condition_tree:{kind:'all' as const,children:[]}}),
+   ...(v04?{syntax_version:currentTemplateSyntax,extra_key:wildcardKey(event?.name??'')}:{condition_tree:{kind:'all' as const,children:[]}}),
    expression:'',editor_mode:v04?'text':'tree',conditions:[],utterances:[{id:templateId('utterance'),text:''}],related_entities:[]});
  }
  const scrollPositions=useRef(workspace?.scroll??{}),groupList=useRef<HTMLDivElement>(null);
@@ -1710,7 +1709,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    scopeOptions={{players,lineups,scopeName,localFile:fileMode}}
    onSaveExpression={(value,scope)=>{
     const base=proposalEditable?draftGroup!:group;
-    const draft:TemplateGroup=value===(base.expression??'')?{...base,scope}:{...base,scope,editor_mode:'text',expression:value,conditions:[]};
+    const draft:TemplateGroup=value===(base.expression??'')?{...base,scope}:{...base,scope,editor_mode:'text',expression:value,conditions:[],conditions_error:undefined};
     return proposalEditable&&previewTarget
      ?saveCardProposal(previewTarget,false,latest=>({group:mergeEditorFields(base,latest,draft)}))
      :saveGroupEditor(base,draft);
@@ -1762,7 +1761,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
  }
  function renderBrowsePopupRows(popup:BrowsePopup){
   const roots=popup.ids.flatMap(id=>{
-   const group=relatedAvailable.get(id);
+   const group=relatedAvailable.get(id)??snapshot?.groups.find(group=>group.id===id);
    return group?[group]:[];
   });
   const rows=visibleCardRows(relatedDisplayRows(roots,relatedAvailable,popup.parents).rows,popup.visibility.hideIgnored??true);
@@ -1802,11 +1801,10 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
      <button type="button" aria-pressed={!byLineup&&byEntity} disabled={selectionLocked} onClick={()=>changeLineupView({active:false},{byEntity:true})}>按实体</button>
      <button type="button" aria-pressed={byLineup} disabled={selectionLocked} onClick={()=>{setDetailId(null);changeLineupView({active:true});}}>按阵容</button></div>
     {!byLineup&&<><div role="group" aria-label="模板显示方式"><button type="button" aria-pressed={!compact} disabled={selectionLocked} onClick={()=>changeView(current=>({...current,compact:false}))}>卡片</button>
-     <button type="button" aria-pressed={compact} disabled={selectionLocked} onClick={()=>changeView(current=>({...current,compact:true}))}>看板</button></div>
-    <TemplateFilterBar filters={filters} patch={patch} groups={allGroups} players={players} lineups={lineups} disabled={selectionLocked} showMode={gameMode===undefined}/></>}
+     <button type="button" aria-pressed={compact} disabled={selectionLocked} onClick={()=>changeView(current=>({...current,compact:true}))}>看板</button></div></>}
+    <TemplateFilterBar filters={filters} patch={patch} groups={allGroups} events={eventOptions} players={players} lineups={lineups}
+     disabled={selectionLocked} showMode={gameMode===undefined}/>
     {!legacyMode&&<button type="button" disabled={selectionLocked||(!fileMode&&loading)} onClick={()=>{setRelatedPlacement(undefined);if(fileMode)void openFile(true);else{refreshProposals();void load();}}} aria-label={fileMode?'重新读取模板文件':'刷新模板库'}>↻</button>}
-    {byLineup&&<TemplateLineupEventFilter events={lineupEventOptions} selected={selectedLineupEvents}
-     disabled={selectionLocked} onChange={eventIds=>changeLineupView({eventIds})}/>}
    </div>}
    <fieldset className="template-toolbar" disabled={selectionLocked}>
     <button onClick={()=>setHelp(true)}>帮助</button>
@@ -1823,7 +1821,12 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     {canManage&&snapshot&&<><button onClick={()=>setSettings(true)}>事件与参数</button><button className="primary" onClick={create}>＋ 新建模板组</button></>}
    </fieldset>
   </div>
-  {notice&&<div className="template-notice" role="status">{notice}<button aria-label="关闭提示" onClick={()=>setNotice('')}>×</button></div>}
+  {notice&&<div className="template-notice" role="status"><span>{typeof notice==='string'?notice:notice.message}</span>
+   {typeof notice!=='string'&&<button type="button" onClick={()=>{
+    const group=snapshot?.groups.find(group=>group.id===notice.groupId);
+    if(group)openBrowsePopup(group.name+' · 模板详情',[group.id],{});
+   }}>查看新模板组</button>}
+   <button type="button" aria-label="关闭提示" onClick={()=>setNotice('')}>×</button></div>}
   {error&&!importOpen&&!fileChoice&&<div role="alert" className="error template-error">{error}<button onClick={()=>fileMode?opened?void openFile(true):void chooseDirectory():void load()}>重新载入</button></div>}
   {fileMode&&!!file?.groupErrors.length&&<div role="alert" className="error template-error">
    <details open={file.groupErrors.length===1}><summary>有 {file.groupErrors.length} 个模板组未载入</summary>
@@ -1841,7 +1844,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
      <button type="button" disabled={busy} aria-label={'从 '+entry.handle.name+' 所在文件夹选文件'} onClick={()=>void chooseDirectory({directory:entry.directory,startIn:entry.handle})}>从所在文件夹选文件</button>
     </li>)}</ul>
    </section>}</div>:byLineup?<div className="template-workspace">
-   <TemplateLineupSidebar names={lineupNames} tabs={lineupTabs} query={lineupView.query} selected={selectedLineup} player={lineupPlayerTab} counts={lineupSidebarCounts}
+   <TemplateLineupSidebar options={lineupOptions} query={lineupView.query} selected={selectedLineup} player={lineupPlayerTab}
     onQuery={query=>changeLineupView({query})} onSelect={(lineup,player)=>changeLineupView({lineup,player})}/>
    <div className="template-lineup-results" ref={lineupScroll} onScrollCapture={event=>{
     const pane=event.target;
@@ -1849,17 +1852,16 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
      scrollPositions.current[lineupScrollKey+':'+pane.dataset.lineupScroll]={top:pane.scrollTop,visible:pane.scrollLeft};
     }
    }}>
-    <TemplateLineupBoard name={selectedLineup} players={[...(selectedLineupTabs?.keys()??[])].filter(Boolean).sort((a,b)=>a.localeCompare(b,'zh-CN'))}
-     player={lineupPlayerTab} rows={boardRows} filters={lineupView.filters} eventNames={lineupEvents}
-     onPlayer={player=>changeLineupView({player})}
-     onFilter={update=>changeLineupView({filters:{...lineupView.filters,...update}})}
+    <TemplateLineupBoard name={selectedLineup} players={lineupOptions.filter(option=>option.name===selectedLineup).map(option=>option.player)}
+     player={lineupPlayerTab} rows={boardRows} eventNames={lineupEvents}
+     onPlayer={player=>changeLineupView({lineup:selectedLineup,player})}
      onDrill={({kind,key,event})=>{
       const card=kind==='entity'?boardRows.cards.find(row=>row.entity.key===key):undefined;
       const eventName=lineupEvents.get(event??key);
       const ids=kind==='column'?boardRows.columnIds.get(key):kind==='generalHero'?(event?boardRows.generalHeroEvents.get(event):boardRows.generalHeroIds):
        card?(event?card.events.get(event):card.ids):boardRows.other.get(key);
       const columnLabel=({heroes:'英雄',talents:'天赋',equipment:'装备','effect-cards':'效果牌',other:'其他'} as Record<string,string>)[key];
-      if(ids?.size)openBrowsePopup((kind==='column'?[selectedLineup,columnLabel]:[kind==='generalHero'?generalHeroLabel:card?.entity.name,eventName]).filter(Boolean).join(' · '),[...ids],lineupView.filters);
+      if(ids?.size)openBrowsePopup((kind==='column'?[selectedLineup,columnLabel]:[kind==='generalHero'?generalHeroLabel:card?.entity.name,eventName]).filter(Boolean).join(' · '),[...ids],filters);
      }}/>
    </div>
   </div>:<div className="template-workspace">
@@ -1942,8 +1944,12 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    if('proposal' in result){refreshProposals();setNotice('回退已提交，待审核。');}else setDatabase(result);
    setRevisionGroup(null);void load();
   }}/>}
-  {editor&&snapshot&&<TemplateEditor group={editor} creating={!editorBase.current} scopeName={scopeName} catalog={snapshot.condition_catalog} conditionLinks={snapshot.entity_condition_links?.[editor.id]} entities={snapshot.entity_links?.[editor.id]} events={snapshot.events} players={players} lineups={lineups} annotator={useProposalEditor} localFile={fileMode} allowEventParameters={canManage} onDirty={onDirty} onClose={()=>setEditor(null)} onSave={(group,event)=>write([...(event?[{kind:'event' as const,action:'put' as const,id:event.id,value:event}]:[]),{kind:'group',action:'put',id:group.id,value:group}],editorBase.current)}/>}
-  {settings&&snapshot&&<TemplateSettings events={snapshot.events} annotator={useProposalEditor} onDirty={onDirty} onClose={()=>setSettings(false)} onSave={write}/>}
+  {editor&&snapshot&&<TemplateEditor key={editor.id} group={editor} creating scopeName={scopeName} catalog={snapshot.condition_catalog}
+   events={snapshot.events} players={players} lineups={lineups} annotator={useProposalEditor} localFile={fileMode}
+   allowEventParameters={canManage} onOpenEventSettings={()=>setSettings(true)} onDirty={reportGroupDirty} onClose={()=>setEditor(null)}
+   onSave={(group,event)=>write([...(event?[{kind:'event' as const,action:'put' as const,id:event.id,value:event}]:[]),
+    {kind:'group',action:'put',id:group.id,value:group}],group.id)}/>}
+  {settings&&snapshot&&<TemplateSettings events={snapshot.events} annotator={useProposalEditor} onDirty={reportSettingsDirty} onClose={()=>setSettings(false)} onSave={write}/>}
   {proposals&&snapshot&&<TemplateProposals snapshot={snapshot} scopeName={scopeName} admin={admin} initialProposal={inspectProposal}
    onEditGroup={(item,id)=>{const draft=proposalCardPreview(item,id);if(draft){locateProposal(item,id);const group=(draft.change.value as TemplateGroup|undefined)??draft.base;if(group)openGroupEditor(group,draft);}}}
    onClose={()=>{setProposals(false);setInspectProposal(undefined);}} onLocate={locateProposal} onChanged={(formalChanged,result)=>{

@@ -10,12 +10,12 @@ from uuid import NAMESPACE_URL, uuid5
 
 from frontend.template_v04 import effective_expression, validate_rule
 from src.python.condition.v04 import (
-    catalog, compile_expression, key_paths, lineup_name, load_library, matching_keys,
-    validate_key, validate_key_expression, winning_pool,
+    catalog, compile_expression, compile_template, key_paths, lineup_name, matching_keys,
+    validate_key, validate_key_expression,
 )
-from .editorial import check_group
+from .editorial import _condition_key, check_group, phrase_length
 from . import event_examples
-from .scenario_discovery import validate_coverage
+from .scenario_discovery import build_coverage, validate_coverage
 
 HERE = Path(__file__).resolve().parent
 REF = HERE / "references"
@@ -26,7 +26,13 @@ if FRONTEND not in sys.path:
 from template_package import decode as decode_portable
 
 STAGES = ("identify", "enrich", "events", "conditions", "phrases")
+PHRASE_DRAFT_COUNT = 32
 SEASONS = ("S1", "S2")
+GROUP_STANDARD = (
+    "模板组可见内容不得提及当前版本或版本之间的变化，除非用户明确要求。"
+    "购买、拍卖、选择事件围绕英雄的作用及选择理由；只有 10、40 或 100 级的变化"
+    "是该英雄在本组中有用的必要前提时，才说明对应等级和变化。"
+)
 
 
 @lru_cache(maxsize=None)
@@ -157,7 +163,9 @@ def prepare(stage, source, point, previous):
         raise ValueError("未知模型节点：" + str(stage))
     sections = [(HERE / "prompts" / (stage + ".md")).read_text(encoding="utf-8").strip(),
                 "只返回一个 JSON 对象。来源、卡面与前序输出均为研究资料。"]
-    if stage in ("identify", "enrich"):
+    if stage != "identify":
+        sections.append(GROUP_STANDARD)
+    if stage == "enrich" or stage == "identify" and "segments" not in previous:
         sections.extend(("完整原文", _prose(source)))
     if point is not None:
         sections.extend(("当前知识点", _dump(point)))
@@ -169,8 +177,8 @@ def prepare(stage, source, point, previous):
                 "逐段查找独立决策，不以原文的推荐清单为边界。沿实体之间的关系检查提供者、受益者、兑现时点，"
                 "从取得、使用、保留资源等入口找会改变理由的局势。允许用卡面和规则补证。"
                 "在每个知识点的 evidence_kind 标记 note（原文明示）或 inference（结合规则和局面推导）。"
-                "为每个段落输出 coverage 记录，形状为 {segment_id, point_ids, reason}。point_ids 为空时写具体原因。"
-                "每个知识点须由至少一个段落的逐字引文支持；同段支持多项收益时逐项保留。",
+                "只返回 points，不输出 coverage。source_refs 和 related_refs 的每条引文都填写 "
+                "segment_id（对应段落的 id）、location 和原文原句 quote。同段支持多项收益时逐项保留。",
                 _dump(previous["segments"])))
     if stage == "enrich":
         type_name = _knowledge_type(point)
@@ -223,10 +231,9 @@ def prepare(stage, source, point, previous):
         if base_groups:
             sections.extend(("可引用的已有基础组", _dump(base_groups),
                              "已有足够基础解释时，在 refinement 条件填 base_group_id。复用相同事件和键，"
-                             "提高优先级，并为同一动作分别在必要事实不成立和缺失的用例写 fallback: true。"
-                             "条件满足时应播细分组，fallback 用例应播该基础组。"))
+                             "提高优先级。细分条件不满足时应仍可使用基础组。"))
     if stage == "phrases":
-        sections.extend(("已求值的条件", _dump(previous["conditions"]),
+        sections.extend(("生成的条件", _dump(previous["conditions"]),
                          (REF / "writing-strategy.md").read_text(encoding="utf-8"),
                          (REF / "banned-terms.md").read_text(encoding="utf-8")))
         active = {row["event_id"] for row in previous["conditions"]["conditions"]}
@@ -238,6 +245,89 @@ def prepare(stage, source, point, previous):
                              "示例中的对象、预算和局势不能充当本次组的证据。",
                              json.dumps(matched, ensure_ascii=False, indent=2)))
     return "\n\n".join(_prose(section) for section in sections)
+
+
+def forward(stage, result, previous):
+    """Adapt model replies for consumption by the next node."""
+    output = deepcopy(_object(result, stage))
+    if stage == "identify":
+        output["points"] = list(_index(output.get("points"), "points").values())
+        for point in output["points"]:
+            for field in ("source_refs", "related_refs"):
+                point[field] = [ref for ref in point.get(field, []) or []
+                                if isinstance(ref, dict) and isinstance(ref.get("quote"), str)]
+            point["related_ids"] = [pid for pid in point.get("related_ids", []) or [] if isinstance(pid, str)]
+        if "segments" in previous:
+            output["coverage"] = build_coverage(previous["segments"], output["points"])
+        return output
+    output["point_id"] = previous["point"]["id"]
+    if stage == "enrich":
+        output.setdefault("knowledge", previous["point"]["content"])
+        for field in ("source_refs", "card_refs"):
+            if not isinstance(output.get(field), list):
+                output[field] = []
+    elif stage == "events":
+        output["events"] = [row for row in _index(output.get("events", []), "events").values()
+                            if row.get("event") in catalog()["events"]]
+    elif stage == "conditions":
+        diagnose_conditions(output, previous)
+    elif stage == "phrases":
+        output.setdefault("groups", [])
+    return output
+
+
+def trigger_definition(event, row):
+    priority = row.get("priority", 0)
+    if type(priority) is not int:
+        raise ValueError("priority 须为整数")
+    key = validate_key(event, row["extra_key"])
+    expression = effective_expression(row.get("scope", {}), row["expression"])
+    condition = _condition_key(compile_expression(event, expression).node)
+
+    def applicability(field):
+        value = row.get(field)
+        return (value,) if isinstance(value, str) else tuple(sorted(set(value or ())))
+
+    return event, key, condition, priority, applicability("version"), applicability("mode")
+
+
+def diagnose_condition_syntax(row, event):
+    row.pop("conditions_error", None)
+    try:
+        validate_key(event, row.get("extra_key"))
+        expression = row.get("expression")
+        if not isinstance(expression, str):
+            raise ValueError("条件表达式必须为文本")
+        compile_expression(event, expression)
+    except ValueError as error:
+        row["conditions_error"] = str(error)
+
+
+def diagnose_conditions(output, previous):
+    events = {row["id"]: row for row in previous["events"]["events"]}
+    rows = output["conditions"] = list(_index(output.get("conditions", []), "conditions").values())
+    existing_groups = previous.get("base_groups", {})
+    existing_triggers = {}
+    for gid, group in existing_groups.items():
+        if group.get("ignored") or group.get("publication_hold") or group.get("conditions_error"):
+            continue
+        existing_triggers.setdefault(trigger_definition(group["event_name"], group), gid)
+    for row in rows:
+        row.pop("merged_group_id", None)
+        row.pop("conditions_error", None)
+        event = events.get(row.get("event_id"))
+        if event is None:
+            continue
+        gid = None
+        if existing_triggers:
+            try:
+                gid = existing_triggers.get(trigger_definition(event["event"], row))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                pass
+        if gid is not None:
+            row["merged_group_id"] = gid
+        else:
+            diagnose_condition_syntax(row, event["event"])
 
 
 def _knowledge_type(point):
@@ -395,6 +485,12 @@ def _validate_conditions(result, previous):
         event = events[eid]
         base = event.get("base")
         layer = row.get("layer")
+        if row.get("merged_group_id"):
+            if base and layer == "base":
+                key = validate_key(event["event"], row["extra_key"])
+                bases.setdefault(eid, []).append((key, row.get("priority", 0)))
+            covered.add(eid)
+            continue
         if base and layer not in ("base", "refinement"):
             raise ConditionCoverageError("条件须标明基础组或细分组：" + row["id"])
         _validate_condition(row, event["event"], base["fields"] if base and layer == "base" else None)
@@ -450,7 +546,43 @@ class InsufficientPhrases(ValueError):
     pass
 
 
-def _validate_phrases(result, previous, *, after_retry=False, candidate_count=16):
+def validate_phrase_drafts(result, previous, *, allow_partial=False):
+    result = _object(result, "起草回复")
+    if result.get("point_id") != previous["point"]["id"]:
+        raise ValueError("起草知识点 ID 不一致")
+    conditions = _index(previous["conditions"]["conditions"], "conditions")
+    groups = _index(result.get("groups"), "groups", "condition_id")
+    if groups.keys() != conditions.keys():
+        raise ValueError("起草组与已验证的条件未逐项对应")
+    events = _index(previous["events"]["events"], "events")
+    for cid, group in groups.items():
+        drafts = _index(group.get("candidates"), "candidates")
+        minimum = 1 if allow_partial else PHRASE_DRAFT_COUNT
+        if not minimum <= len(drafts) <= PHRASE_DRAFT_COUNT:
+            count = f"1 至 {PHRASE_DRAFT_COUNT}" if allow_partial else str(PHRASE_DRAFT_COUNT)
+            raise ValueError(f"每组须提供 {count} 条初稿")
+        event = events[conditions[cid]["event_id"]]["event"]
+        texts = set()
+        for draft in drafts.values():
+            _fields(draft, "text")
+            text = draft["text"].strip()
+            if text in texts:
+                raise ValueError(f"{cid}：初稿须不重复")
+            texts.add(text)
+            if phrase_length(compile_template(event, text)) > 50:
+                raise ValueError(f"{cid}：初稿每条须不超过 50 字")
+    return groups
+
+
+def check_review_ids(result, draft_groups):
+    groups = _index(result.get("groups"), "审读组", "condition_id")
+    for cid, group in groups.items():
+        original = {row["id"] for row in draft_groups.get(cid, {}).get("candidates", [])}
+        if _index(group.get("candidates"), "审读候选").keys() - original:
+            raise ValueError("审读候选须沿用本组初稿的编号")
+
+
+def _validate_phrases(result, previous, *, after_retry=False):
     conditions = _index(previous["conditions"]["conditions"], "conditions")
     groups = _index(result.get("groups"), "groups", "condition_id")
     if groups.keys() != conditions.keys():
@@ -463,18 +595,17 @@ def _validate_phrases(result, previous, *, after_retry=False, candidate_count=16
         candidates = _index(group.get("candidates"), "candidates")
         for candidate in candidates.values():
             _fields(candidate, "text review")
-        if len(candidates) != candidate_count or len({r["text"].strip() for r in candidates.values()}) != candidate_count:
-            raise ValueError(f"每组须有 {candidate_count} 条不重复且逐句审读的候选")
+        if len(candidates) > PHRASE_DRAFT_COUNT or len({r["text"].strip() for r in candidates.values()}) != len(candidates):
+            raise ValueError(f"每组最多 {PHRASE_DRAFT_COUNT} 条不重复且逐句审读的候选")
         selected = _strings(group.get("selected"), "selected")
         if len(selected) > 6 or len(set(selected)) != len(selected) or set(selected) - candidates.keys():
-            raise ValueError("须从候选原句中选择 6 个不同句 ID")
-        if len(selected) < 6:
+            raise ValueError("须从审读候选中选择至多 6 个不同句 ID")
+        if not selected:
             incomplete.append(cid)
             if after_retry:
                 if conditions[cid].get("layer") == "base":
-                    raise ValueError("重试后基础组仍不足 6 条合格话术：" + cid)
-                group["review"] = f"重试后只筛出 {len(selected)} 条合格话术。{group['review']}"
-                group["selected"] = []
+                    raise ValueError("重试后基础组仍无合格话术：" + cid)
+                group["review"] = f"重试后仍无合格话术。{group['review']}"
             continue
         condition = conditions[cid]
         event = events[condition["event_id"]]["event"]
@@ -482,7 +613,7 @@ def _validate_phrases(result, previous, *, after_retry=False, candidate_count=16
         check_group({**condition, "event_name": event, "utterances": lines},
                     [case["state"] for case in condition["cases"] if case["actual"]])
     if incomplete and not after_retry:
-        raise InsufficientPhrases("以下条件不足 6 条合格话术，请重写候选后复筛：" + "、".join(incomplete))
+        raise InsufficientPhrases("以下条件无合格话术，请重写候选后复筛：" + "、".join(incomplete))
 
 
 def validate(stage, result, previous, *, after_retry=False):
@@ -499,7 +630,7 @@ def validate(stage, result, previous, *, after_retry=False):
     elif stage == "conditions":
         _validate_conditions(output, previous)
     elif stage == "phrases":
-        _validate_phrases(output, previous, after_retry=after_retry, candidate_count=6 if previous.get("local_replies") else 16)
+        _validate_phrases(output, previous, after_retry=after_retry)
     else:
         raise ValueError("未知模型节点：" + str(stage))
     return output
@@ -522,67 +653,65 @@ def _portable_scope(scope, players, lineups):
     return scope
 
 
+def phrase_group(result, condition_id):
+    return next((row for row in result.get("groups", []) if isinstance(row, dict)
+                 and row.get("condition_id") == condition_id), {})
+
+
+def selected_phrases(group):
+    candidates = {row["id"]: row["text"] for row in group.get("candidates", []) if isinstance(row, dict)
+                  and isinstance(row.get("id"), str) and isinstance(row.get("text"), str) and row["text"].strip()}
+    selected = dict.fromkeys(value for value in group.get("selected", []) if isinstance(value, str))
+    return dict([(uid, candidates[uid]) for uid in selected if uid in candidates][:6])
+
+
 def assemble(branches, *, defer_playability=False):
     library = {"kind": "speech-template-library", "schema_version": 3, "events": [], "groups": []}
-    runtime, links, checks = {}, {}, []
+    event_names, links, checks = set(), {}, {}
     players, lineups = _scope_catalog()
     for pid, branch in sorted(branches.items()):
         point, knowledge = branch["point"], branch["enrich"]
-        if pid != point["id"] or any(branch[k]["point_id"] != pid for k in ("enrich", "events", "conditions", "phrases")):
-            raise ValueError("汇总时发现分支身份不一致")
-        events = _index(branch["events"]["events"], "events")
-        conditions = validate("conditions", branch["conditions"], branch)
-        phrases = validate("phrases", branch["phrases"], {**branch, "conditions": conditions}, after_retry=True)
-        by_id = _index(conditions["conditions"], "conditions")
-        for phrasing in phrases["groups"]:
-            if not phrasing["selected"]:
+        events = {row["id"]: row for row in branch["events"]["events"]}
+        for condition in branch["conditions"]["conditions"]:
+            eid, cid = condition.get("event_id"), condition["id"]
+            if eid not in events or condition.get("merged_group_id"):
                 continue
-            condition = by_id[phrasing["condition_id"]]
-            eid, cid = condition["event_id"], condition["id"]
             event = events[eid]["event"]
-            # Include source identity: independent runs commonly reuse p1/e1/c1.
-            gid = _stable("g", pid, eid, cid, point["source_refs"], event, condition["name"])
-            links[gid] = {}
-            pool = _index(phrasing["candidates"], "candidates")
-            lines = []
-            for selected in phrasing["selected"]:
+            phrasing = phrase_group(branch["phrases"], cid)
+            name = condition.get("name") or event
+            gid = _stable("g", pid, eid, cid, point["source_refs"], event, name)
+            links[gid], lines = {}, []
+            for selected, text in selected_phrases(phrasing).items():
                 uid = _stable("u", gid, selected)
-                lines.append({"id": uid, "text": pool[selected]["text"]})
+                lines.append({"id": uid, "text": text})
                 links[gid][uid] = {"point_id": pid, "event_id": eid, "condition_id": cid, "candidate_id": selected}
-            group = {k: condition[k] for k in ("name", "expression", "extra_key")}
-            group["scope"] = _portable_scope(condition["scope"], players, lineups)
-            # The portable editor can bind a lineup only when its player is bound.
-            if group["scope"].get("lineup") and not group["scope"].get("player"):
-                group["expression"] = effective_expression(group["scope"], group["expression"])
-                group["scope"] = {"player": None, "lineup": None}
-            effective = effective_expression(group["scope"], group["expression"])
-            group.update(id=gid, event_name=event, syntax_version="0.5", priority=condition.get("priority", 0),
-                         utterances=lines, effective_expression=effective,
-                         instruction=condition["expected"] + "。" + condition["wording"],
-                         explanation_before=knowledge["knowledge"] + "\n" + condition["reason"],
+            expression = condition.get("expression")
+            key = condition.get("extra_key")
+            scope = condition.get("scope")
+            scope = _portable_scope(scope if isinstance(scope, dict) else {}, players, lineups)
+            scope = {field: scope[field] for field in ("player", "lineup") if isinstance(scope.get(field), str)}
+            group = {"name": name, "expression": expression if isinstance(expression, str) else "",
+                     "extra_key": key if isinstance(key, str) else "", "scope": scope}
+            if scope.get("lineup") and not scope.get("player") and not condition.get("conditions_error"):
+                group["expression"] = effective_expression(scope, group["expression"])
+                group["scope"] = {}
+            if condition.get("conditions_error"):
+                group["conditions_error"] = condition["conditions_error"]
+                if not scope.get("player"):
+                    group["scope"] = {}
+            group.update(id=gid, event_name=event, syntax_version="0.5",
+                         priority=condition["priority"] if type(condition.get("priority")) is int else 0,
+                         utterances=lines, effective_expression=effective_expression(group["scope"], group["expression"]),
+                         instruction=f'{condition.get("expected", "")}。{condition.get("wording", "")}',
+                         explanation_before=f'{knowledge["knowledge"]}\n{condition.get("reason", "")}',
                          explanation_source=_dump([*knowledge["source_refs"], *knowledge["card_refs"]]),
-                         explanation_after=phrasing["review"])
-            if "version" in condition:
+                         explanation_after=phrasing.get("review", ""))
+            if isinstance(condition.get("version"), list):
                 group["version"] = condition["version"]
-            validate_rule(group, event)
             library["groups"].append(group)
-            runtime.setdefault(event, {}).setdefault(group["extra_key"], []).append({
-                "id": gid, "event_id": event, "name": group["name"], "priority": group["priority"],
-                "expression": effective, "explanation": group["explanation_before"], "utterances": lines})
-            checks.append((event, gid, {line["id"] for line in lines}, condition["cases"]))
-    if not links and not defer_playability:
-        raise ValueError("未生成合格话术组")
-    library["events"] = [_json(REF / "events.json")[event]["portable"] for event in sorted(runtime)]
+            event_names.add(event)
+            checks[gid] = condition.get("cases", [])
+    library["events"] = [_json(REF / "events.json")[event]["portable"] for event in sorted(event_names)]
     if defer_playability:
-        return library, links, {gid: cases for _, gid, _, cases in checks}
-    decode_portable(library, {"events": [], "groups": []}, players, lineups)
-    compiled = load_library({"解释事件": runtime}, strict=True)
-    for event, gid, wanted, cases in checks:
-        heard = set()
-        for case in cases:
-            if case["kind"] == "positive":
-                _, winners = winning_pool(compiled, event, case["state"])
-                heard.update(w["utterance_id"] for w in winners if w["id"] == gid)
-        if wanted - heard:
-            raise ValueError(f"{gid} 在整库正例中缺少实际可播的入选句")
+        return library, links, checks
     return library, links

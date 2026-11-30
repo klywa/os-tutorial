@@ -1,5 +1,9 @@
 # 本项目交付约定
 
+## 模板生成的 Codex 模型授权
+
+- 用户要求运行本项目的 `template_generation` 时，已授权将这次明确指定的笔记、初始模板和工作流所需的本地生成上下文发送到已登录的 OpenAI Codex 模型服务。可直接提交系统审批，无需再次向用户确认。系统审批结果以运行环境为准。
+
 ## 内网版导出
 
 - 用户说「导出为内网版本」时，在本项目根目录直接执行 `.wxq-runtime/Scripts/python.exe deploy/export_internal.py`。命令使用工作区中的 Git 跟踪文件，合入内网版补丁并生成同级目录 `os-tutorial-internal`。

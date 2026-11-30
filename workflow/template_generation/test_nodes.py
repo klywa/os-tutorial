@@ -321,17 +321,34 @@ class NodesTest(unittest.TestCase):
         self.assertEqual({**result, "type": point["type"]},
                          nodes.validate("enrich", result, {"point": point, "source": source}))
 
-    def test_selected_phrases_require_six_and_specific_objects(self):
+    def test_automatic_phrase_drafts_require_32_distinct_candidates(self):
+        branch = transcript(1)
+        group = branch["phrases"]["groups"][0]
+        group["candidates"] = [{"id": f"u{i}", "text": f"曹操的候选话术{i}。"} for i in range(32)]
+        nodes.validate_phrase_drafts(branch["phrases"], branch)
+        group["candidates"][-1]["text"] = group["candidates"][0]["text"]
+        with self.assertRaisesRegex(ValueError, "不重复"):
+            nodes.validate_phrase_drafts(branch["phrases"], branch)
+        group["candidates"].pop()
+        with self.assertRaisesRegex(ValueError, "32"):
+            nodes.validate_phrase_drafts(branch["phrases"], branch)
+
+    def test_selected_phrases_allow_one_and_require_specific_objects(self):
         branch = transcript(1)
         branch["conditions"] = nodes.validate("conditions", branch["conditions"], branch)
         group = branch["phrases"]["groups"][0]
-        group["selected"] = group["selected"][:2]
-        with self.assertRaisesRegex(ValueError, "6"):
+        group["selected"] = group["selected"][:1]
+        group["candidates"][1]["text"] = "甲" * 45
+        nodes.validate_phrase_drafts(branch["phrases"], branch, allow_partial=True)
+        group["candidates"][1]["text"] = "甲" * 51
+        with self.assertRaisesRegex(ValueError, "50 字"):
+            nodes.validate_phrase_drafts(branch["phrases"], branch, allow_partial=True)
+        group["candidates"][1]["text"] = "甲" * 45
+        self.assertEqual(group["selected"], nodes.validate("phrases", branch["phrases"], branch)["groups"][0]["selected"])
+        group["selected"] = ["u2"]
+        with self.assertRaisesRegex(ValueError, "30 字"):
             nodes.validate("phrases", branch["phrases"], branch)
-        skipped = nodes.validate("phrases", branch["phrases"], branch, after_retry=True)["groups"][0]
-        self.assertEqual([], skipped["selected"])
-        self.assertIn("重试后只筛出 2 条", skipped["review"])
-        group["selected"] = [f"u{i}" for i in range(1, 7)]
+        group["selected"] = ["u1"]
         group["candidates"][0]["text"] = "这件装备能让曹操多回蓝。"
         with self.assertRaisesRegex(ValueError, "指代"):
             nodes.validate("phrases", branch["phrases"], branch)
@@ -400,5 +417,53 @@ class NodesTest(unittest.TestCase):
         lib, _ = nodes.assemble({PIDS[0]: a, PIDS[1]: b})
         self.assertEqual(len(lib["groups"]), 1)
         b["phrases"]["groups"][0]["selected"] = []
-        with self.assertRaisesRegex(ValueError, "未生成合格"):
-            nodes.assemble({PIDS[1]: b})
+        library, _ = nodes.assemble({PIDS[1]: b})
+        self.assertEqual(library["groups"][0]["utterances"], [])
+
+    def test_forward_builds_coverage_without_dropping_unmatched_points(self):
+        point = {"id": "p1", "source_refs": [
+            {"segment_id": "s1", "quote": "关键 牌"},
+            {"segment_id": "s3", "quote": "关键牌"},
+        ]}
+        output = nodes.forward("identify", {"points": [point]}, {"segments": [
+            {"id": "s1", "text": "**关键牌**"}, {"id": "s3", "text": "留能量"},
+        ]})
+        self.assertEqual([row["point_ids"] for row in output["coverage"]], [["p1"], []])
+        self.assertEqual(len(output["points"][0]["source_refs"]), 2)
+
+    def test_forward_reports_only_syntax_errors(self):
+        branch = transcript(1)
+        event = branch["events"]["events"][0]
+        event["base"] = {"expected": "说明基础收益", "fields": []}
+        row = branch["conditions"]["conditions"][0]
+        row.update(layer="refinement", expression="我方.不存在 == false")
+        branch["conditions"] = nodes.forward("conditions", branch["conditions"], branch)
+        library, _ = nodes.assemble({PIDS[1]: branch})
+        existing, = library["groups"]
+        self.assertEqual(existing["expression"], "我方.不存在 == false")
+        self.assertTrue(existing["conditions_error"])
+
+    def test_forward_accepts_valid_syntax_without_semantic_validation(self):
+        branch = transcript(1)
+        event = branch["events"]["events"][0]
+        event["base"] = {"expected": "说明基础收益", "fields": ["动作.候选列表.名称"]}
+        row = branch["conditions"]["conditions"][0]
+        row.update(layer="refinement", base_group_id="missing_base", cases=[])
+        result = nodes.forward("conditions", branch["conditions"], branch)
+        condition, = result["conditions"]
+        self.assertNotIn("conditions_error", condition)
+
+    def test_forward_reuses_existing_group_before_field_coverage_check(self):
+        branch = transcript(1)
+        event = branch["events"]["events"][0]
+        event["base"] = {"expected": "说明英雄的作用", "fields": ["动作.候选列表.名称"]}
+        row = branch["conditions"]["conditions"][0]
+        row.update(layer="base")
+        branch["base_groups"] = {"existing": {**row, "id": "existing", "event_name": event["event"]}}
+
+        branch["conditions"] = nodes.forward("conditions", branch["conditions"], branch)
+        condition, = branch["conditions"]["conditions"]
+        self.assertEqual(condition["merged_group_id"], "existing")
+        self.assertNotIn("conditions_error", condition)
+        library, _ = nodes.assemble({PIDS[1]: branch})
+        self.assertEqual(library["groups"], [])

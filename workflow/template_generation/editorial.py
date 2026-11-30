@@ -1,9 +1,25 @@
 """Workflow copy of the project editorial checks for v0.4 groups."""
 import ast
+import re
 from src.python.condition.v04 import compile_expression, compile_template, render_compiled, validate_key
 
 
+_AUCTION_ORDER = re.compile(
+    r"(?:首|第[一二两三四五六七八九十\d]+)(?:次|轮|场)?(?:竞?拍)"
+    r"|[一二两三123１２３]拍"
+    r"|(?<![本此该上再每当前同这那下各几多一二两三四五六七八九十\d])次拍"
+    r"|(?:拍卖|竞拍)(?:的)?(?:首|第[一二两三四五六七八九十\d]+)(?:次|轮|场)"
+)
+
+
+def check_auction_wording(event, text):
+    if "拍卖" in event and _AUCTION_ORDER.search("".join(text.split())):
+        raise ValueError(f"{event} 的播报话术不得提及拍卖轮次：{text}")
+
+
 def _condition_key(node):
+    if node is None:
+        return ("Unconditional",)
     if isinstance(node, ast.BoolOp):
         children = set()
         for child in node.values:
@@ -38,6 +54,10 @@ def has_awakening_guard(expression):
 
     condition = compile_expression(event, expression).node
     return condition is not None and all(proves(condition, fact) for fact in required)
+
+
+def phrase_length(parts):
+    return sum(len("".join(part.split())) if isinstance(part, str) else 4 for part in parts)
 
 
 def check_group(group, positive_states):
@@ -120,11 +140,11 @@ def check_group(group, positive_states):
     vague_references = ("这件装备", "那件装备", "这个装备", "该装备", "此装备", "这些装备",
                         "这张牌", "那张牌", "该卡牌", "这个英雄", "那个英雄", "唯一最近")
     for text in texts:
+        check_auction_wording(event, text)
         if any(term in text for term in vague_references):
             raise ValueError(f"{group['name']}：含糊指代或禁用措辞须改为明确名称或正式槽位：{text}")
         parts = compile_template(event, text)
-        length = sum(len("".join(part.split())) if isinstance(part, str) else 4 for part in parts)
-        if length > 30:
+        if phrase_length(parts) > 30:
             raise ValueError(f"{group['name']}：每句须不超过 30 字，槽位各计 4 字")
         if len(parts) > 1 and not any(render_compiled(parts, state) is not None for state in positive_states):
             raise ValueError(f"{group['name']}：槽位需要可播正例")

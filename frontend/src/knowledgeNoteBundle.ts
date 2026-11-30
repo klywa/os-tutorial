@@ -120,6 +120,24 @@ export async function readKnowledgeFile(file:{size?:number;text():Promise<string
  return file.text();
 }
 
+export async function readKnowledgeDirectoryFile(directory:Pick<KnowledgeBundleDirectory,'getFileHandle'>,name:string){
+ const read=async()=>{
+  const handle=await directory.getFileHandle(name);
+  return {handle,raw:await readKnowledgeFile(await handle.getFile())};
+ };
+ try{return await read();}
+ catch(error){
+  if(!(error instanceof DOMException&&error.name==='NotReadableError'))throw error;
+  try{return await read();}
+  catch(retryError){
+   if(retryError instanceof DOMException&&retryError.name==='NotReadableError'){
+    throw Error(`暂时无法读取 ${name}。请刷新文件列表，或重新授权笔记目录后重试。`);
+   }
+   throw retryError;
+  }
+ }
+}
+
 export async function submitKnowledgeBundle(bundle:KnowledgeNoteBundle){
  await bundle.assertFileCurrent();
  const response=await sessionFetch(apiUrl('proposals/note-bundle/submit'),{
@@ -194,8 +212,8 @@ export class KnowledgeNoteBundle {
   if(this.detail)return;
   const name=knowledgeDetailName(this.name);
   try{
-   const handle=await directory.getFileHandle(name);
-   await this.attachDetail(name,await readKnowledgeFile(await handle.getFile()));
+   const {raw}=await readKnowledgeDirectoryFile(directory,name);
+   await this.attachDetail(name,raw);
   }catch(error){
    if(error instanceof DOMException&&error.name==='NotFoundError')throw Error('所选文件夹未找到 '+name);
    if(isFileWriteDenied(error))throw Error('未获得溯源文件夹的读取权限，请重试并授权。');

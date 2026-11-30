@@ -79,13 +79,13 @@ export const templateExplanationFields=[
  ['explanation_before','前置思考'],['explanation_source','来源'],['explanation_after','后置校验'],
 ] as const;
 export const templateMetadataLabels={version:'版本',mode:'模式',tags:'标签',batch:'批次',explanation_before:'说明与依据-前置思考',explanation_source:'说明与依据-来源',explanation_after:'说明与依据-后置校验',wording_brief:'话术构思'};
-export type TemplateGroup=TemplateGroupMetadata&{id:string;name:string;ignored?:boolean;event_id:string;expression?:string;priority?:number;condition_tree?:ConditionNode|null;editor_mode?:'tree'|'text';syntax_version?:KeyedTemplateSyntax;extra_key?:string;publication_hold?:string;scope:{player_id:string|null;lineup_note_id:string|null};conditions:TemplateCondition[];utterances:{id:string;text:string;ignored?:boolean;fixed?:boolean}[];related_entities:TemplateEntity[]};
+export type TemplateGroup=TemplateGroupMetadata&{id:string;name:string;ignored?:boolean;event_id:string;expression?:string;priority?:number;condition_tree?:ConditionNode|null;editor_mode?:'tree'|'text';syntax_version?:KeyedTemplateSyntax;extra_key?:string;publication_hold?:string;conditions_error?:string;scope:{player_id:string|null;lineup_note_id:string|null};conditions:TemplateCondition[];utterances:{id:string;text:string;ignored?:boolean;fixed?:boolean}[];related_entities:TemplateEntity[]};
 export type UtteranceBindings=Record<string,string[]>;
 export type TemplateSnapshot={schema_version:number;syntax_version?:KeyedTemplateSyntax;condition_catalog?:ConditionCatalog;scope_names?:Record<string,string>;read_generation?:string;revision:string;events:TemplateEvent[];groups:TemplateGroup[];merged_groups?:Record<string,string>;entity_links?:Record<string,TemplateEntity[]>;entity_condition_links?:Record<string,Record<string,TemplateEntity[]>>;utterance_bindings?:Record<string,UtteranceBindings>};
 // Portable JSON is a separate contract from the canonical editor/proposal model.
 export type PortableTemplateParameter=Omit<TemplateParameter,'id'|'suggestions'>&{id?:string;suggestions?:Array<string|number|boolean>};
 export type PortableTemplateEvent=Omit<TemplateEvent,'id'|'parameters'>&{id?:string;parameters:PortableTemplateParameter[]};
-export type PortableTemplateGroup=TemplateGroupMetadata&{id?:string;name:string;event_name:string;scope:{player:string|null;lineup:string|null};expression:string;effective_expression?:string;priority:number;editor_mode:'tree'|'text';condition_tree?:ConditionNode|null;utterances:string[]};
+export type PortableTemplateGroup=TemplateGroupMetadata&{id?:string;name:string;event_name:string;scope:{player:string|null;lineup:string|null};expression:string;effective_expression?:string;conditions_error?:string;priority:number;editor_mode:'tree'|'text';condition_tree?:ConditionNode|null;utterances:string[]};
 export type PortableTemplateLibrary={kind:'speech-template-library';schema_version:3;condition_catalog:ConditionCatalog;events:(PortableTemplateEvent&{signature:string})[];groups:PortableTemplateGroup[]};
 type TemplateCatalogEntity=TemplateEntity&{category?:string;aliases?:string[]};
 export function resolveTemplateEntities(name:string,catalog:TemplateCatalogEntity[],categories?:string[]):TemplateEntity[]{
@@ -136,8 +136,13 @@ export type TemplateWarning={group_id:string;group_name:string;revision:string;e
 export type WarningSnapshot={items:TemplateWarning[];unseen_items?:TemplateWarning[];notification_revision:string;unseen:boolean};
 export function loginWarningItems(snapshot:WarningSnapshot){return snapshot.unseen_items??(snapshot.unseen?snapshot.items:[]);}
 export type UtteranceVisibility={onlyFixed?:boolean;hideIgnored?:boolean};
-export type TemplateFilters=UtteranceVisibility&{event:string;player:string;lineup:string;query:string;actionQuery?:string;version?:string;mode?:string;tags?:string[];batch?:string[];review_status?:TemplateReviewStatus|''|'unmarked';actor?:string};
-export const emptyTemplateFilters:TemplateFilters={event:'',player:'',lineup:'',query:'',actionQuery:'',version:'',mode:'',tags:[],batch:[],review_status:'',actor:'',onlyFixed:false,hideIgnored:true};
+export type TemplateFilters=UtteranceVisibility&{event:string;eventIds?:string[];player:string;lineup:string;query:string;actionQuery?:string;version?:string;mode?:string;tags?:string[];batch?:string[];review_status?:TemplateReviewStatus|''|'unmarked';actor?:string};
+export const emptyTemplateFilters:TemplateFilters={event:'',eventIds:[],player:'',lineup:'',query:'',actionQuery:'',version:'',mode:'',tags:[],batch:[],review_status:'',actor:'',onlyFixed:false,hideIgnored:true};
+
+export function templateFilterCount(filters:TemplateFilters,showMode=true){
+ return [filters.player,filters.lineup,filters.version,showMode&&filters.mode,filters.review_status,filters.actor].filter(Boolean).length+
+  (filters.eventIds?.length??0)+(filters.tags?.length??0)+(filters.batch?.length??0)+Number(!!filters.onlyFixed)+Number(filters.hideIgnored===false);
+}
 export function visibleTemplateUtterances(rows:TemplateGroup['utterances'],{onlyFixed,hideIgnored=true}:UtteranceVisibility){
  return rows.filter(row=>(!onlyFixed||row.fixed)&&(!hideIgnored||!row.ignored));
 }
@@ -229,7 +234,7 @@ export function fixedArguments(group: TemplateGroup,event?:TemplateEvent) {
  return values;
 }
 
-function templateSearchTerms(query:string):string[]{
+export function templateSearchTerms(query:string):string[]{
  const terms:string[]=[],closing:string[]=[];
  const delimiters:Record<string,string>={'(':')','[':']','{':'}'};
  let start=0,inString=false;
@@ -256,7 +261,9 @@ export function filterTemplateGroups(groups:TemplateGroup[],filters:TemplateFilt
   const modifier=group.last_modified_by??{kind:'ai'};
   return !filters.actor||filters.actor===modifier.kind||(modifier.kind==='user'&&filters.actor==='user:'+modifier.username);
  };
+ const eventIds=new Set(filters.eventIds);
  const scoped=groups.filter(group=>(!filters.event||group.event_id===filters.event)
+  &&(!eventIds.size||eventIds.has(group.event_id))
   &&templateGroupVisible(group,filters)
   &&compatible(group.scope.player_id,filters.player)&&compatible(group.scope.lineup_note_id,filters.lineup)
   &&(!filters.version||templateVersionValues(group.version).includes(filters.version.toUpperCase()))
@@ -318,7 +325,7 @@ export function groupDiffKeys(base:TemplateGroup,next:TemplateGroup){
   const empty=key==='tags'||key==='batch'?[]:'';
   if(JSON.stringify(base[key]??empty)!==JSON.stringify(next[key]??empty))keys.push(key);
  }
- if(['expression','condition_tree','editor_mode','syntax_version','extra_key','publication_hold'].some(key=>JSON.stringify(base[key as keyof TemplateGroup])!==JSON.stringify(next[key as keyof TemplateGroup])))keys.push('rule');for(const key of ['name','event_id','scope','related_entities','priority','ignored'] as const)if(JSON.stringify(base[key])!==JSON.stringify(next[key]))keys.push(key);
+ if(['expression','condition_tree','editor_mode','syntax_version','extra_key','publication_hold','conditions_error'].some(key=>JSON.stringify(base[key as keyof TemplateGroup])!==JSON.stringify(next[key as keyof TemplateGroup])))keys.push('rule');for(const key of ['name','event_id','scope','related_entities','priority','ignored'] as const)if(JSON.stringify(base[key])!==JSON.stringify(next[key]))keys.push(key);
  for(const [field,prefix] of [['conditions','condition'],['utterances','utterance']] as const){const ids=new Set([...base[field],...next[field]].map(v=>v.id));for(const id of ids)if(!(field==='conditions'&&keys.includes('rule'))&&JSON.stringify(base[field].find(v=>v.id===id))!==JSON.stringify(next[field].find(v=>v.id===id)))keys.push(prefix+':'+id);}
  return keys;
 }
@@ -359,7 +366,7 @@ export function applyTemplateGroupFields(base:TemplateGroup,next:TemplateGroup,s
    else delete result[key];
   }
  }
- if(selected.includes('rule'))Object.assign(result,{expression:next.expression,condition_tree:next.condition_tree,editor_mode:next.editor_mode,conditions:next.conditions,syntax_version:next.syntax_version,extra_key:next.extra_key,publication_hold:next.publication_hold});
+ if(selected.includes('rule'))Object.assign(result,{expression:next.expression,condition_tree:next.condition_tree,editor_mode:next.editor_mode,conditions:next.conditions,syntax_version:next.syntax_version,extra_key:next.extra_key,publication_hold:next.publication_hold,conditions_error:next.conditions_error});
 for(const key of ['name','event_id','scope','related_entities','priority','ignored'] as const)if(selected.includes(key))Object.assign(result,{[key]:next[key]});
  for(const [field,prefix] of [['conditions','condition'],['utterances','utterance']] as const){const current=[...result[field]];for(const key of selected.filter(k=>k.startsWith(prefix+':'))){const id=key.slice(prefix.length+1),value=next[field].find(v=>v.id===id),at=current.findIndex(v=>v.id===id);if(at>=0)current.splice(at,1);if(value)current.splice(at<0?current.length:at,0,value as never);}Object.assign(result,{[field]:current});}
  return result;
