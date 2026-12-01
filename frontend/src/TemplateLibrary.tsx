@@ -40,7 +40,7 @@ import TemplateTraceDialog from './TemplateTraceDialog';
 import {detailFileName,loadTemplateTrace,type LoadedTrace} from './templateTrace';
 import TemplateBrowsePopup from './TemplateBrowsePopup';
 import TemplateRevisions,{TemplateOfficialDescriptions} from './TemplateRevisions';
-import {assertNoNewGroupErrors,fileDeliveryDocument,fileImportDocument,fixEditedLocalUtterances,parseTemplateFile,pickTemplateDirectory,readTemplateFile,reviewLocalGroup,saveTemplateFile,templateFilesInDirectory,templateGroupSeasons,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument,type LocalDirectoryHandle,type LocalFileHandle,type OfficialTemplateCatalog,type TemplateFile} from './templateFile';
+import {assertNoNewGroupErrors,fileDeliveryDocument,fileImportDocument,fixEditedLocalUtterances,parseTemplateFile,pickTemplateDirectory,readTemplateFile,reviewLocalGroup,saveTemplateFile,templateFilesInDirectory,templateGroupSeasons,updateLocalComment,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument,type LocalDirectoryHandle,type LocalFileHandle,type LocalTemplateComment,type OfficialTemplateCatalog,type TemplateFile} from './templateFile';
 import {recentTemplateFiles,rememberRecentTemplateFile,sameTemplateFile,type RecentTemplateFile} from './templateRecentFiles';
 import {applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateFilterCount,templateGroupVisible,lineupPlayer,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeText,templateRangeValues,templateSearchTerms,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
 import type {Note,Options} from './types';
@@ -150,7 +150,7 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
    {(workflow||proposal)&&<div className="template-review-statuses" role="group" aria-label={'审核状态 · '+group.name} aria-busy={!!reviewPending}>
     {(Object.entries(templateReviewLabels) as [TemplateReviewStatus,string][]).map(([value,label])=>{
      const selected=value===status;
-     return <button type="button" key={value} aria-pressed={selected} title={selected?reviewDetails:undefined} data-review-pending={reviewPending?.button===value||undefined}
+     return <button type="button" key={value} data-review={value} aria-pressed={selected} title={selected?reviewDetails:undefined} data-review-pending={reviewPending?.button===value||undefined}
       data-proposal-change={selected?changed('review_status'):undefined}
       disabled={!onReviewStatus||value==='final_reviewed'&&!canFinalReview&&!selected}
       onClick={()=>onReviewStatus?.(selected?null:value)}>{label}</button>;
@@ -175,7 +175,7 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
     {onTrace&&<button type="button" onClick={onTrace}>溯源</button>}
     {onRevisions&&<div className="template-history-control"><button type="button" aria-describedby={historyId} disabled={interactionLocked} onClick={onRevisions}>版本记录</button>
      <span className="template-history-tooltip" id={historyId} role="tooltip">{lastActivity?`最近操作 · ${activityLabel(lastActivity)}`:'查看修订历史'}</span></div>}
-    {onFeedback&&<button disabled={interactionLocked} onClick={()=>onFeedback()}>{fileMode?'组批注':'组批注与记录'} <span className="template-comment-count">{commentCounts?.['']??0}</span></button>}
+    {onFeedback&&<button data-has-comments={!!commentCounts?.['']||undefined} disabled={interactionLocked} onClick={()=>onFeedback()}>{fileMode?'组批注':'组批注与记录'} <span className="template-comment-count">{commentCounts?.['']??0}</span></button>}
     {allowExport&&<button aria-label={'导出json：'+group.name} disabled={interactionLocked||group.ignored||group.utterances.every(row=>row.ignored)} onClick={onExport}>导出json</button>}
     {editable&&<>
      {onCopy&&<TemplateRelatedCopy label="复制" buttonLabel={'复制模板组'+group.name} choicesLabel="复制模板组方式"
@@ -800,15 +800,16 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   }
   finally{pickerLock.current=false;onBusyChange?.(false);setBusy(false);}
  }
- function saveFileComment(group:TemplateGroup,utteranceId:string|undefined,body:string){
+ function saveFileComment(group:TemplateGroup,utteranceId:string|undefined,body:string|null,previous?:LocalTemplateComment){
   const save=fileInlineQueue.current.then(async()=>{
    const destination=openedFile.current;
    if(!destination||destination.handle!==opened?.handle)throw new Error('模板文件已切换，请重新打开批注。');
    if(saveFileLock.current||pickerLock.current)throw new Error('文件正在处理，请稍后再试。');
    const target=utteranceId?group.utterances.find(row=>row.id===utteranceId):undefined;
    if(utteranceId&&!target)throw new Error('话术已不存在，请重新打开批注。');
-   const next=writeLocalComment(documentFor(destination),group.id,target,{
-    id:templateId('comment'),by:session.username??'local',at:new Date().toISOString(),body,
+   const file=documentFor(destination);
+   const next=previous?updateLocalComment(file,group.id,previous,body):writeLocalComment(file,group.id,target,{
+    id:templateId('comment'),by:session.username??'local',at:new Date().toISOString(),body:body??'',
    });
    saveFileLock.current=true;onBusyChange?.(true);setBusy(true);
    try{
@@ -1932,7 +1933,9 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    onClose={()=>setBatchMetadata(null)} onSave={values=>saveBatchMetadata(batchMetadata,values)}/>}
   {feedback&&(fileMode?feedback.group&&<LocalTemplateFeedback group={feedback.group} utteranceId={feedback.utteranceId}
    comments={(file?.comments.get(feedback.group.id)??[]).filter(comment=>comment.utterance_id===feedback.utteranceId)}
-   onSave={body=>saveFileComment(feedback.group!,feedback.utteranceId,body)} onReload={()=>openFile(true,true)} onClose={()=>setFeedback(null)}/>
+   onSave={body=>saveFileComment(feedback.group!,feedback.utteranceId,body)}
+   onUpdate={(comment,body)=>saveFileComment(feedback.group!,feedback.utteranceId,body,comment)}
+   onReload={()=>openFile(true,true)} onClose={()=>setFeedback(null)}/>
    :<TemplateFeedback groups={allGroups} revision={snapshot?.revision} onLocate={(group,utterance)=>{setFeedback(null);setLocatedDetail(null);setDetailId(group);setFocusTarget({group,utterance});}} target={feedback} admin={admin} onClose={()=>setFeedback(null)} onChanged={()=>setFeedbackRevision(n=>n+1)}/>)}
   {help&&<TemplateHelp onClose={()=>setHelp(false)}/>}
   {jsonGroup&&<TemplateJsonExport key={jsonGroup.id} groupId={jsonGroup.id} groupName={jsonGroup.name} file={fileMode?file:undefined} onClose={()=>setJsonGroup(null)}/>}

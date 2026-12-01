@@ -156,7 +156,7 @@ export default function TemplateUtterances({commentCounts,onFeedback,utterances,
      <div className="template-utterance-text">{removed?<s>{content}</s>:content}</div>{removed&&<span className="template-proposal-mark">拟删除</span>}
      <UtteranceLength text={text}/>{ignored&&<span className="template-ignored">已忽略</span>}{fixed&&<span className="template-fixed">已固定</span>}
      {editable&&onSave&&!removed&&<div className="template-row-actions">
-      {onFeedback&&<button aria-label={'批注话术'+(index+1)} disabled={disabled} onClick={()=>onFeedback(id)}>批注 <span className="template-comment-count">{commentCounts?.[id]??0}</span></button>}
+      {onFeedback&&<button aria-label={'批注话术'+(index+1)} data-has-comments={!!commentCounts?.[id]||undefined} disabled={disabled} onClick={()=>onFeedback(id)}>批注 <span className="template-comment-count">{commentCounts?.[id]??0}</span></button>}
       <button aria-label={'编辑话术'+(index+1)} disabled={disabled||busy} onClick={()=>start(row)}>编辑</button>
       {onToggleFixed&&<button type="button" aria-label={(fixed?'取消固定话术':'固定话术')+(index+1)} aria-pressed={!!fixed} disabled={disabled||busy||(!fixed&&!!ignored)||!!ignore?.pending} title={!fixed&&ignored?'请先取消忽略':undefined} aria-busy={pin?.pending||undefined} onClick={()=>onToggleFixed(id)}>{fixed?'取消固定':'固定'}{pin?.pending&&'…'}</button>}
       <button type="button" aria-label={'复制话术'+(index+1)} onClick={()=>void copy(id,text)}>复制</button>

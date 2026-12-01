@@ -9,7 +9,7 @@ ID = re.compile(r'[A-Za-z0-9_-]{1,128}\Z')
 KEY = re.compile(r'[a-z][a-z0-9_]{0,63}\Z')
 CATEGORIES = {'players','heroes','equipment','talents','derivatives','effect-cards','player-skills'}
 WORKFLOW_METADATA = {'review_status','last_modified_by','reviewed_by','reviewed_at','entity_snapshot'}
-REVIEW_STATUSES = {'ai_generated','initial_reviewed','final_reviewed'}
+REVIEW_STATUSES = {'needs_revision','ai_generated','initial_reviewed','final_reviewed'}
 GROUP_METADATA = {'version', 'mode', 'tags', 'batch', 'explanation', 'explanation_before',
                   'explanation_source', 'explanation_after', 'wording_brief', 'instruction'} | WORKFLOW_METADATA
 

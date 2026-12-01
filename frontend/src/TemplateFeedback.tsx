@@ -7,24 +7,27 @@ import type {LocalTemplateComment} from './templateFile';
 
 export type FeedbackTarget={group?:TemplateGroup;utteranceId?:string};
 
-export function LocalTemplateFeedback({group,utteranceId,comments,onSave,onReload,onClose}:{group:TemplateGroup;utteranceId?:string;comments:LocalTemplateComment[];onSave:(body:string)=>Promise<void>;onReload:()=>Promise<void>;onClose:()=>void}){
+type UpdateLocalComment=(comment:LocalTemplateComment,body:string|null)=>Promise<void>;
+
+export function LocalTemplateFeedback({group,utteranceId,comments,onSave,onUpdate,onReload,onClose}:{group:TemplateGroup;utteranceId?:string;comments:LocalTemplateComment[];onSave:(body:string)=>Promise<void>;onUpdate:UpdateLocalComment;onReload:()=>Promise<void>;onClose:()=>void}){
  const original=group.utterances.find(row=>row.id===utteranceId)?.text;
  return <LocalFileFeedback title={group.name+' · 文件批注'} label={utteranceId?'话术批注':'模板组批注'} original={utteranceId?original??'':undefined}
-  comments={comments} onSave={onSave} onReload={onReload} onClose={onClose}/>;
+  comments={comments} onSave={onSave} onUpdate={onUpdate} onReload={onReload} onClose={onClose}/>;
 }
 
-export function LocalFileFeedback({title,label,original,comments,onSave,onReload,onClose,onDirty}:{title:string;label:string;original?:string;comments:LocalTemplateComment[];onSave:(body:string)=>Promise<void>;onReload?:()=>Promise<void>;onClose:()=>void;onDirty?:(dirty:boolean)=>void}){
+export function LocalFileFeedback({title,label,original,comments,onSave,onUpdate,onReload,onClose,onDirty}:{title:string;label:string;original?:string;comments:LocalTemplateComment[];onSave:(body:string)=>Promise<void>;onUpdate?:UpdateLocalComment;onReload?:()=>Promise<void>;onClose:()=>void;onDirty?:(dirty:boolean)=>void}){
  const [body,setBody]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [edit,setEdit]=useState<{original:LocalTemplateComment;body:string}|null>(null);
  async function run(action:()=>Promise<void>){
   setBusy(true);setError('');
   try{await action();}catch(e){setError((e as Error).message);}finally{setBusy(false);}
  }
  function close(){
-  if(!busy&&(!body.trim()||confirm('放弃未发送的批注？'))){onDirty?.(false);onClose();}
+  if(!busy&&(!(edit||body.trim())||confirm('放弃未保存的批注？'))){onDirty?.(false);onClose();}
  }
  return <TemplateDialog title={title} wide onClose={close}><div className="template-form">
   {error&&<div><p role="alert" className="error">{error}</p>{onReload&&error.includes('重新读取')&&
-   <button type="button" disabled={busy} onClick={()=>void run(onReload)}>重新读取文件</button>}</div>}
+   <button type="button" disabled={busy} onClick={()=>void run(async()=>{await onReload();setEdit(null);})}>重新读取文件</button>}</div>}
   <form onSubmit={e=>{
    e.preventDefault();
    if(busy||!body.trim())return;
@@ -37,6 +40,14 @@ export function LocalFileFeedback({title,label,original,comments,onSave,onReload
   {comments.length?comments.map(comment=><section key={comment.id} className="template-feedback-thread">
    {comment.original_text!==undefined&&<blockquote>{comment.original_text}</blockquote>}
    <p><strong>{comment.by}</strong> <small>{new Date(comment.at).toLocaleString()}</small> {comment.body}</p>
+   {onUpdate&&(edit?.original.id===comment.id?<div>
+    <label>修改批注内容<textarea maxLength={4000} value={edit.body} disabled={busy} onChange={e=>setEdit({...edit,body:e.target.value})}/></label>
+    <button type="button" disabled={busy||!edit.body.trim()} onClick={()=>void run(async()=>{await onUpdate(edit.original,edit.body);setEdit(null);})}>保存批注修改</button>
+    <button type="button" disabled={busy} onClick={()=>setEdit(null)}>取消修改</button>
+   </div>:<div>
+    <button type="button" disabled={busy||!!edit} onClick={()=>setEdit({original:comment,body:comment.body})}>编辑批注</button>
+    <button type="button" disabled={busy||!!edit} onClick={()=>{if(confirm('删除这条批注？'))void run(()=>onUpdate(comment,null));}}>删除批注</button>
+   </div>)}
   </section>):<p>暂无批注。</p>}
  </div></TemplateDialog>;
 }
@@ -59,7 +70,7 @@ export default function TemplateFeedback({target,groups,revision,onLocate,admin,
  const {session}=useAuth();
  const [edit,setEdit]=useState<{thread:string;index:number;revision:number;body:string}|null>(null);
  const group=target.group,uid=target.utteranceId;
- const [tab,setTab]=useState<'comments'|'history'>('comments'),[status,setStatus]=useState('open');
+ const [tab,setTab]=useState<'comments'|'history'>('comments'),[status,setStatus]=useState(group?'all':'open');
  const [threads,setThreads]=useState<Thread[]>([]),[history,setHistory]=useState<Activity[]>([]),[serial,refresh]=useState(0);
  const [body,setBody]=useState(''),[replies,setReplies]=useState<Record<string,string>>({}),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState('');
  useEffect(()=>{
@@ -78,15 +89,18 @@ export default function TemplateFeedback({target,groups,revision,onLocate,admin,
  {tab==='comments'?<><label>批注状态<select value={status} onChange={e=>setStatus(e.target.value)}><option value="open">待处理</option><option value="closed">已关闭</option><option value="all">全部批注</option></select></label>
  {group&&<form onSubmit={e=>{e.preventDefault();void post('',{group_id:group.id,utterance_id:uid,original_text:original,revision,body},()=>setBody(''));}}><label>{uid?'话术批注':'模板组批注'}<textarea maxLength={4000} value={body} onChange={e=>setBody(e.target.value)}/></label>{uid&&<blockquote>{original}</blockquote>}<button disabled={busy||!body.trim()}>发布批注</button></form>}
  {loading?<p role="status">正在读取…</p>:!visible.length?<p>没有符合条件的批注。</p>:visible.map(t=><section key={t.id} className="template-feedback-thread"><h3>{t.group_name} · {t.utterance_id?'话术':'模板组'} · {t.status==='open'?'待处理':'已关闭'}</h3>{groups.some(g=>g.id===t.group_id&&(!t.utterance_id||g.utterances.some(u=>u.id===t.utterance_id)))?<button onClick={()=>onLocate(t.group_id,t.utterance_id)}>定位到{t.utterance_id?'话术':'模板组'}</button>:<p>批注对象已删除，以下为当时原文。</p>}<blockquote>{t.original_text}</blockquote>{t.original_group&&<details><summary>批注时的模板组</summary><pre>{JSON.stringify(t.original_group,null,2)}</pre></details>}{t.messages.map((m,i)=>{
-  if(m.action==='edit')return null;
+  if(m.action==='edit'||m.action==='deleted')return null;
   const editing=edit?.thread===t.id&&edit.index===i;
   const revision=m.revisions?.length??0;
   return <div key={i}><p><strong>{m.by}</strong> <small>{new Date(m.at).toLocaleString()}</small> {m.body??labels['comment_'+m.action]} {m.edited_at&&<small>已编辑</small>}</p>
    {!!m.revisions?.length&&<details><summary>修改历史（{revision}）</summary>{m.revisions.map((r,n)=><p key={n}><small>{new Date(r.at).toLocaleString()}</small> {r.body}</p>)}</details>}
-   {m.body&&m.by===(session.username??'local')&&t.status==='open'&&(editing&&edit?<div><label>修改批注内容<textarea maxLength={4000} value={edit.body} onChange={e=>setEdit({...edit,body:e.target.value})}/></label>
+   {m.body&&m.by===(session.username??'local')&&(editing&&edit?<div><label>修改批注内容<textarea maxLength={4000} value={edit.body} disabled={busy} onChange={e=>setEdit({...edit,body:e.target.value})}/></label>
     {revision!==edit.revision&&<button disabled={busy} onClick={()=>setEdit({...edit,revision})}>已核对最新内容，保留我的草稿</button>}
     <button disabled={busy||!edit.body.trim()||revision!==edit.revision} onClick={()=>void post('/'+t.id+'/edit',{message_index:i,message_revision:edit.revision,body:edit.body},()=>setEdit(null))}>保存批注修改</button>
-    <button disabled={busy} onClick={()=>setEdit(null)}>取消修改</button></div>:<button disabled={busy||!!edit} onClick={()=>setEdit({thread:t.id,index:i,revision,body:m.body!})}>编辑我的批注</button>)}
+    <button disabled={busy} onClick={()=>setEdit(null)}>取消修改</button></div>:<div>
+    <button disabled={busy||!!edit} onClick={()=>setEdit({thread:t.id,index:i,revision,body:m.body!})}>编辑我的批注</button>
+    <button disabled={busy||!!edit} onClick={()=>{if(confirm('删除这条批注？'))void post('/'+t.id+'/delete',{message_index:i,message_revision:revision});}}>删除批注</button>
+   </div>)}
   </div>;
  })}
  {t.status==='open'&&<label>回复批注<textarea value={replies[t.id]??''} maxLength={4000} onChange={e=>setReplies({...replies,[t.id]:e.target.value})}/><button disabled={busy||!replies[t.id]?.trim()} onClick={()=>void post('/'+t.id+'/reply',{body:replies[t.id]},()=>setReplies(r=>({...r,[t.id]:''})))}>发送回复</button></label>}

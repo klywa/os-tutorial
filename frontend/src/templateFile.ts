@@ -1,4 +1,4 @@
-import {effectiveExpression,resolveTemplateEntities,templateId,templateRangeKey,templateRangeValues,templateVersionValues,upgradeKeyedGroup,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateGroup,type TemplateParameter,type TemplateSnapshot} from './templates';
+import {effectiveExpression,resolveTemplateEntities,templateId,templateRangeKey,templateRangeValues,templateReviewLabels,templateVersionValues,upgradeKeyedGroup,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateGroup,type TemplateParameter,type TemplateSnapshot} from './templates';
 import {listPaths,parameterType,renderRule,treeEntities,type ConditionCatalog,type ConditionNode} from './templateRules';
 import {buildTemplateEntityIndex} from './templateEntityIndex';
 import {keyedTemplateSyntax,validateKeyedCondition,validateV04Template,v04ConditionKey} from './templateV04';
@@ -165,7 +165,7 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
    .some(key=>Object.hasOwn(row,key)&&typeof row[key]!=='string')||
    (['version','mode'] as const).some(key=>Object.hasOwn(row,key)&&!validScopeList(row[key],key==='version'))||
    (['batch','tags'] as const).some(key=>Object.hasOwn(row,key)&&(!Array.isArray(row[key])||!(row[key] as unknown[]).every(validName)))||
-   (Object.hasOwn(row,'review_status')&&row.review_status!==null&&!['ai_generated','initial_reviewed','final_reviewed'].includes(String(row.review_status)))||
+   (Object.hasOwn(row,'review_status')&&row.review_status!==null&&(typeof row.review_status!=='string'||!Object.hasOwn(templateReviewLabels,row.review_status)))||
    (Object.hasOwn(row,'last_modified_by')&&(!record(row.last_modified_by)||
     !(row.last_modified_by.kind==='ai'||row.last_modified_by.kind==='user'&&validName(row.last_modified_by.username))))||
    (Object.hasOwn(row,'entity_snapshot')&&(!record(row.entity_snapshot)||!validName(row.entity_snapshot.season)||
@@ -572,6 +572,27 @@ export function writeLocalComment(file:TemplateFile,groupId:string,target:Templa
  const index=file.groupIndexes[position],row=file.document.groups[index] as JsonObject;
  const groups=[...file.document.groups];
  groups[index]={...row,file_comments:[...storedComments(row),comment]};
+ return {...file.document,groups};
+}
+
+export function updateLocalComment(file:TemplateFile,groupId:string,expected:LocalTemplateComment,body:string|null):FileDocument{
+ const groupIndex=file.snapshot.groups.findIndex(group=>group.id===groupId);
+ const visible=file.comments.get(groupId)?.find(comment=>comment.id===expected.id);
+ if(!visible||visible.body!==expected.body||visible.utterance_id!==expected.utterance_id){
+  throw new Error('批注已修改或删除，请重新读取文件后核对。');
+ }
+ const index=file.groupIndexes[groupIndex],row=file.document.groups[index] as JsonObject;
+ const comments=[...storedComments(row)];
+ const position=comments.findIndex(comment=>isLocalComment(comment)&&comment.id===expected.id);
+ if(position===-1)throw new Error('批注已不存在，请重新读取文件。');
+ if(body===null)comments.splice(position,1);
+ else{
+  const trimmed=body.trim();
+  if(!trimmed||trimmed.length>4000)throw new Error('批注须为 1 至 4000 字。');
+  comments[position]={...(comments[position] as LocalTemplateComment),body:trimmed};
+ }
+ const groups=[...file.document.groups];
+ groups[index]={...row,file_comments:comments};
  return {...file.document,groups};
 }
 

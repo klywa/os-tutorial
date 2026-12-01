@@ -6,7 +6,7 @@ import MetadataSuggestions,{matchMetadataChoices,templateMetadataScope} from './
 
 const historyKey='wxq.templates.recent-searches';
 const reviewStatuses=[
- ['ai_generated','AI 生成'],['initial_reviewed','初审完成'],['final_reviewed','终审完成'],
+ ['needs_revision','待修改'],['ai_generated','AI 生成'],['initial_reviewed','初审完成'],['final_reviewed','终审完成'],
 ] as const;
 
 export function TemplateEventList({events,groups,selected,onSelect,disabled}:{

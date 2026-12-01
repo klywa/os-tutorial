@@ -411,6 +411,38 @@ class TemplateHttpTests(unittest.TestCase):
         self.assertNotIn('note',exported)
         self.assertEqual(self.call('/os-tutorial/api/templates/import/commit','POST',preview)[0],409)
 
+    def test_edit_and_delete_closed_comments_without_removing_other_authors_replies(self):
+        prefix='/os-tutorial/api/templates'
+        self.user('klywa')
+        state=self.call(prefix)[1]
+        row=group()
+        code,state,_=self.call(prefix+'/changes','POST',{'revision':state['revision'],'changes':[{'kind':'group','action':'put','id':row['id'],'value':row}]})
+        self.assertEqual(code,200,state)
+        code,state,_=self.call(prefix+'/groups/'+row['id']+'/review','POST',{'revision':state['revision'],'status':'needs_revision'})
+        self.assertEqual(code,200,state)
+        self.assertEqual(self.call(prefix)[1]['groups'][0]['review_status'],'needs_revision')
+        code,thread,_=self.call(prefix+'/comments','POST',{'group_id':row['id'],'body':'原批注'})
+        self.assertEqual(code,200,thread)
+        path=prefix+'/comments/'+thread['id']
+        self.user('alice')
+        self.assertEqual(self.call(path+'/reply','POST',{'body':'回复'})[0],200)
+        self.assertEqual(self.call(path+'/delete','POST',{'message_index':0,'message_revision':0})[0],403)
+        self.user('klywa')
+        self.assertEqual(self.call(path+'/close','POST',{})[0],200)
+        self.assertEqual(self.call(path+'/edit','POST',{'message_index':0,'message_revision':0,'body':'新批注'})[0],200)
+        self.assertEqual(self.call(path+'/delete','POST',{'message_index':0,'message_revision':0})[0],409)
+        self.assertEqual(self.call(path+'/delete','POST',{'message_index':0,'message_revision':1})[0],200)
+        remaining=self.call(prefix+'/comments?status=closed')[1]['items'][0]
+        self.assertEqual(remaining['messages'][1]['body'],'回复')
+        for deleted_body in ('原批注','新批注'):
+            self.assertNotIn(deleted_body,str(remaining))
+            self.assertNotIn(deleted_body,str(self.call(prefix+'/history')[1]))
+        self.assertEqual(self.call(prefix+'/comments?counts=1')[1]['items'][0]['count'],1)
+        self.user('alice')
+        self.assertEqual(self.call(path+'/delete','POST',{'message_index':1,'message_revision':0})[0],200)
+        self.assertEqual(self.call(prefix+'/comments?status=all')[1]['items'],[])
+        self.assertEqual(self.call(prefix+'/comments?counts=1')[1]['items'],[])
+
     def test_formal_comments_survive_delete_and_capture_admin_decisions(self):
         prefix='/os-tutorial/api/templates'
         self.user('klywa')

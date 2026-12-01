@@ -326,6 +326,8 @@
 .template-title-controls .template-explanation button,.template-review-statuses button{min-height:34px;padding:5px 10px;font:inherit;font-size:14px;white-space:nowrap}
 .template-review-statuses{display:inline-flex;flex-wrap:wrap;gap:4px;min-width:0}
 .template-review-statuses button[aria-pressed='true']{background:#214638;border-color:#467b6b;color:#93e1d3}
+.template-review-statuses button[data-review='needs_revision'][aria-pressed='true'],
+.template-group button[data-has-comments],.template-board-review[data-review='needs_revision']{background:#682b36;border-color:#bb5665;color:#ffe0e5}
 .template-review-statuses button:disabled{cursor:default}
 .template-review-statuses button[data-review-pending]{opacity:1;animation:template-review-pulse .24s ease-out}
 @keyframes template-review-pulse{0%{transform:scale(.94);box-shadow:0 0 0 2px #93e1d3}100%{transform:scale(1);box-shadow:0 0 0 0 transparent}}

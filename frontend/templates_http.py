@@ -334,7 +334,7 @@ def mutate(server,actor,path,command,data,public=False,*,request_url=None):
             service.recover()
             flush_approval()
     if path==PREFIX+'/comments':return feedback.annotate(service,actor,data)
-    thread=re.fullmatch(re.escape(PREFIX)+r'/comments/([A-Za-z0-9_-]+)/(reply|edit|close|reopen)',path)
+    thread=re.fullmatch(re.escape(PREFIX)+r'/comments/([A-Za-z0-9_-]+)/(reply|edit|delete|close|reopen)',path)
     if thread:return feedback.annotate(service,actor,data,thread[1],thread[2])
     if path==PREFIX+'/import/preview':
         return library.preview_import(server.root,data.get('document'),entities=effective_entities(server),content_only=True)

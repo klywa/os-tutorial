@@ -75,27 +75,39 @@ def annotate(service, actor, data, thread_id=None, action='create'):
         if action in ('create','reply'):
             if thread['status'] == 'closed': raise Conflict('请先重新打开批注')
             message['body'] = text(data.get('body'), '批注内容')
-        elif action == 'edit':
+        elif action in ('edit', 'delete'):
             index = data.get('message_index')
             if type(index) is not int or not 0 <= index < len(thread['messages']):
                 raise ValueError('批注消息不存在')
             original = thread['messages'][index]
+            if original['action'] == 'deleted':
+                raise Conflict('这条批注已删除，请刷新')
             if original['action'] not in ('create', 'reply') or original['by'] != actor['username']:
-                raise PermissionError('只能编辑本人发布的批注内容')
-            if thread['status'] == 'closed': raise Conflict('请先重新打开批注')
+                raise PermissionError('只能修改或删除本人发布的批注')
             revisions = original.setdefault('revisions', [])
             if type(data.get('message_revision')) is not int or data['message_revision'] != len(revisions):
                 raise Conflict('这条内容已有修改，请核对最新版本')
-            body = text(data.get('body'), '批注内容')
-            if original['body'] == body: return _merged_thread(thread, library._read_metadata(service.root)['tombstones'])
-            revisions.append({'body': original['body'], 'at': original.get('edited_at', original['at'])})
-            original.update(body=body, edited_at=message['at'])
-            message.update(body=body, message_index=index)
+            if action == 'delete':
+                # Keep message indexes stable for other readers editing replies.
+                for position, item in enumerate(thread['messages']):
+                    if position == index or item['action'] == 'edit' and item.get('message_index') == index:
+                        thread['messages'][position] = {'action':'deleted'}
+                if not any(item['action'] in ('create', 'reply') for item in thread['messages']):
+                    conn.execute('DELETE FROM template_comments WHERE id=?', (thread_id,))
+                    return {'id': thread_id, 'deleted': True}
+                message = None
+            else:
+                body = text(data.get('body'), '批注内容')
+                if original['body'] == body: return _merged_thread(thread, library._read_metadata(service.root)['tombstones'])
+                revisions.append({'body': original['body'], 'at': original.get('edited_at', original['at'])})
+                original.update(body=body, edited_at=message['at'])
+                message.update(body=body, message_index=index)
         else:
             status = 'closed' if action == 'close' else 'open'
             if thread['status'] == status: return _merged_thread(thread, library._read_metadata(service.root)['tombstones'])
             thread['status'] = status
-        thread['messages'].append(message)
+        if message is not None:
+            thread['messages'].append(message)
         conn.execute('INSERT OR REPLACE INTO template_comments VALUES(?,?,?)', (thread['id'], thread['group_id'], json.dumps(thread, ensure_ascii=False)))
         return _merged_thread(thread, library._read_metadata(service.root)['tombstones'])
 
@@ -178,7 +190,7 @@ def history(service, actor, group_id=None, latest=False):
                     before=review.get('before',{}).get(key), submitted=change.get('value'), reviewed=suggested, after=review.get('after',{}).get(key))
     for thread in comments(service,'all',group_id):
         for index,m in enumerate(thread['messages']):
-            if m['role'] == 'admin': add(thread['group_id'],id=f"{thread['id']}:{index}",action='comment_'+m['action'],at=m['at'],by=m['by'],source='comment',
+            if m.get('role') == 'admin': add(thread['group_id'],id=f"{thread['id']}:{index}",action='comment_'+m['action'],at=m['at'],by=m['by'],source='comment',
                 comment_id=thread['id'],utterance_id=thread['utterance_id'],original_text=thread['original_text'],body=(m.get('revisions') or [m])[0].get('body'))
     items.sort(key=lambda row:row['at'], reverse=True)
     if latest:

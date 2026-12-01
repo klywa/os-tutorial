@@ -46,6 +46,7 @@ async function main(){
   await dialog.getByText('修改历史（1）').click();
   assert(await dialog.getByText('补充',{exact:false}).count()>=2);
   await dialog.getByRole('button',{name:'关闭批注',exact:true}).click();
+  await dialog.getByLabel('批注状态').selectOption('open');
   await dialog.getByText('没有符合条件的批注。').waitFor();
   await dialog.getByRole('button',{name:/关闭.*批注与记录/}).click();
   assert.equal(await lineButton.locator('span').textContent(),'1');

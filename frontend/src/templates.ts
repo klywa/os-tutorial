@@ -55,14 +55,14 @@ export function orderTemplateEvents<T extends Pick<TemplateEvent,'name'>>(events
 export type ConditionOperator='eq'|'ne'|'gt'|'gte'|'lt'|'lte'|'between';
 export type TemplateCondition={id:string;parameter_key:string;operator:ConditionOperator;value:unknown};
 export const templateExplanationLimit=300;
-export type TemplateReviewStatus='ai_generated'|'initial_reviewed'|'final_reviewed';
+export type TemplateReviewStatus='needs_revision'|'ai_generated'|'initial_reviewed'|'final_reviewed';
 export const templateGameModes=['万象大赛','万象速决'] as const;
 export type TemplateGameMode=''|typeof templateGameModes[number];
 export type TemplateModifier={kind:'ai'|'user';username?:string};
 export type TemplateEntitySnapshot={season:string;version?:string;entities:Record<string,unknown>};
 export type TemplateRange=string|string[];
 type TemplateGroupMetadata={version?:TemplateRange;mode?:TemplateRange;tags?:string[];batch?:string[];review_status?:TemplateReviewStatus|null;last_modified_by?:TemplateModifier;reviewed_by?:string;reviewed_at?:string;entity_snapshot?:TemplateEntitySnapshot;explanation?:string;explanation_before?:string;explanation_source?:string;explanation_after?:string;wording_brief?:string;instruction?:string};
-export const templateReviewLabels:Record<TemplateReviewStatus,string>={ai_generated:'AI生成',initial_reviewed:'初核完成',final_reviewed:'复核完成'};
+export const templateReviewLabels:Record<TemplateReviewStatus,string>={needs_revision:'待修改',ai_generated:'AI生成',initial_reviewed:'初核完成',final_reviewed:'复核完成'};
 export const effectiveReviewStatus=(status:TemplateGroupMetadata['review_status'])=>status===undefined?'ai_generated':status;
 export const templateReviewLabel=(status:TemplateGroupMetadata['review_status'])=>status===null?'未标记':templateReviewLabels[status??'ai_generated'];
 export function templateRangeValues(value:unknown):string[]{

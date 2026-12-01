@@ -175,7 +175,7 @@ def prepare(root, current, changes, actor, *, source='editor', entities=None, or
             authored = supplied.get('review_status')
             if 'review_status' in supplied and authored is None:
                 status = None
-            if authored in ('ai_generated', 'initial_reviewed'):
+            if authored in ('needs_revision', 'ai_generated', 'initial_reviewed'):
                 status = authored
             if authored == 'final_reviewed':
                 status = None

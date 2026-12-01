@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from 'vitest';
-import {fileDeliveryDocument,fileImportDocument,fileTemplateScopeId,fixEditedLocalUtterances,parseTemplateFile,previewTemplateFileExport,reviewLocalGroup,saveTemplateFile,templateGroupSeason,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument} from './templateFile';
+import {fileDeliveryDocument,fileImportDocument,fileTemplateScopeId,fixEditedLocalUtterances,parseTemplateFile,previewTemplateFileExport,reviewLocalGroup,saveTemplateFile,templateGroupSeason,updateLocalComment,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument} from './templateFile';
 import {emptyTemplateFilters,filterTemplateGroups} from './templates';
 
 const input={
@@ -180,6 +180,21 @@ describe('browser template files',()=>{
   expect(fileDeliveryDocument(file,[group.id]).groups[0]).toMatchObject({...row,file_comments:file.comments.get(group.id)});
   expect(file.document.groups[1]).toEqual(input.groups[1]);
   expect(()=>writeLocalComment(file,group.id,{...group.utterances[0],text:'旧内容'},message)).toThrow(/已有修改/);
+ });
+ it('round-trips the pending revision status and updates or removes a single historical comment',()=>{
+  let file=parseTemplateFile(JSON.stringify(input));
+  const group=file.snapshot.groups[0],target=group.utterances[0];
+  file=parseTemplateFile(JSON.stringify(writeLocalReviewStatus(file,{...group,review_status:'needs_revision'})));
+  expect(file.snapshot.groups[0].review_status).toBe('needs_revision');
+  const message={id:'first',by:'编写员',at:'2026-11-24T00:00:00Z',body:'原批注'};
+  file=parseTemplateFile(JSON.stringify(writeLocalComment(file,group.id,target,message)));
+  file=parseTemplateFile(JSON.stringify(writeLocalComment(file,group.id,undefined,{...message,id:'second'})));
+  const [first,second]=file.comments.get(group.id)!;
+  file=parseTemplateFile(JSON.stringify(updateLocalComment(file,group.id,first,' 修改后 ')));
+  expect(file.comments.get(group.id)).toEqual([{...first,body:'修改后'},second]);
+  expect(()=>updateLocalComment(file,group.id,first,null)).toThrow();
+  file=parseTemplateFile(JSON.stringify(updateLocalComment(file,group.id,file.comments.get(group.id)![0],null)));
+  expect(file.comments.get(group.id)).toEqual([second]);
  });
  it('moves legacy row comments with the sentence and never attaches removed comments to its replacement',()=>{
   const original={...input.groups[0],utterances:['甲','乙','丙']};
