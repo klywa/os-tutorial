@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -17,7 +19,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'frontend')]
-from website_sync import SyncManager, git, wait_sync_lock
+from website_sync import SyncManager, git, sync_lock, wait_sync_lock
 from update_sites import retain_os_snapshot, snapshot_os, snapshot_os_images, stamp
 
 
@@ -131,7 +133,45 @@ class ReleaseManager:
                 subprocess.run(['sudo', '-n', '/usr/bin/systemctl', 'stop', self.service + '.service'], check=False, timeout=60)
             raise
 
+    def prune_releases(self, active, previous):
+        if not previous or previous.parent != self.releases or self.releases.is_symlink():
+            return
+        for path in self.releases.iterdir():
+            name = path.name.removeprefix('.retired-')
+            if (name >= previous.name or path == active or path.is_symlink()
+                    or not re.fullmatch(r'\d{8}T\d{6}Z-[0-9a-f]{8}', name)
+                    or not path.is_dir() or path.is_mount()):
+                continue
+            try:
+                if name == path.name:
+                    if not self.is_retirable(path, active):
+                        continue
+                    retired = path.with_name(f'.retired-{name}')
+                    if retired.exists() or retired.is_symlink():
+                        continue
+                    path = path.rename(retired)
+                shutil.rmtree(path)
+                print(f'Removed old release: {name}', file=sys.stderr, flush=True)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                print(f'Could not remove old release {path}: {exc}', file=sys.stderr, flush=True)
+
+    def is_retirable(self, path, active):
+        metadata = path / '.git'
+        pending = ('raw/knowledge/pending-json-save.json', 'raw/templates/pending.json')
+        if (metadata.is_symlink() or not metadata.is_dir()
+                or any((path / journal).exists() for journal in pending)
+                or git(path, 'status', '--porcelain').stdout.strip()):
+            return False
+        heads = git(path, 'for-each-ref', '--format=%(objectname)', 'refs/heads').stdout.split()
+        heads.append(git(path, 'rev-parse', 'HEAD').stdout.strip())
+        return all(git(active, 'merge-base', '--is-ancestor', head, 'HEAD', check=False).returncode == 0
+                   for head in set(heads))
+
     def update(self):
+        with sync_lock(self.state_dir / 'release'):
+            return self._update()
+
+    def _update(self):
         self.releases.mkdir(parents=True, exist_ok=True)
         # Canonical sync owns its short save locks and releases them during
         # network I/O. Never wrap this call in the deployment/save lock.
@@ -192,6 +232,7 @@ class ReleaseManager:
                 raise StaleRelease('Remote advanced during build; activation skipped')
             self.activate(candidate, snapshot)
             self.sync_class(candidate, self.state_dir, self.branch)._state('synced', published_head=head)
+        self.prune_releases(candidate, Path(snapshot['root']) if snapshot else None)
         return {'state': 'deployed', 'head': head, 'release': str(candidate)}
 
 

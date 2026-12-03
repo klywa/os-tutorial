@@ -17,6 +17,10 @@ import time
 import urllib.request
 import uuid
 
+# This root-owned entry point imports from a checkout owned by the service user.
+if __name__ == '__main__':
+    sys.dont_write_bytecode = True
+
 from configure_roles import capability, migrate
 from git_history import history_paths
 

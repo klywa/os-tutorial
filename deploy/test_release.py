@@ -9,6 +9,7 @@ import urllib.error
 import threading
 import time
 import subprocess
+import stat
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'frontend'))
 import test_website_sync as fixtures
@@ -131,17 +132,40 @@ class ReleaseTests(unittest.TestCase):
 
     def test_successful_update_activates_independent_checkout(self):
         manager = self.manager()
+        previous = manager.releases / '20261130T000000Z-11111111'
+        older = manager.releases / '20261129T000000Z-22222222'
+        dirty = manager.releases / '20261128T000000Z-33333333'
+        pending = manager.releases / '20261127T000000Z-44444444'
+        manual = manager.releases / 'manual-archive'
+        for release in (previous, older, dirty, pending, manual):
+            git(self.base, 'clone', '--no-hardlinks', str(self.origin), str(release))
+        if sys.platform == 'win32':
+            for path in (older / '.git/objects').rglob('*'):
+                if path.is_file():
+                    path.chmod(path.stat().st_mode | stat.S_IWRITE)
+        (dirty / 'local.txt').write_text('unsaved work')
+        journal = pending / 'raw/knowledge/pending-json-save.json'
+        journal.parent.mkdir(parents=True)
+        (pending / '.git/info/exclude').write_text('raw/\n')
+        journal.write_text('{}')
+        manager.current = previous
         other = self.other()
         (other / 'remote.txt').write_text('new')
         git(other, 'add', '.'); git(other, 'commit', '-m', 'remote'); git(other, 'push')
         manager.build = lambda _: None
         manager.restart = lambda: None
-        manager.healthy = lambda: True
+        def healthy():
+            self.assertTrue(older.is_dir(), 'cleanup ran before health check')
+            return True
+        manager.healthy = healthy
         self.assertEqual(manager.update()['state'], 'deployed')
-        self.assertNotEqual(manager.current, self.root)
+        self.assertNotEqual(manager.current, previous)
         self.assertEqual((manager.current / 'remote.txt').read_text(), 'new')
-        self.assertFalse((self.root / 'remote.txt').exists())
+        self.assertFalse((previous / 'remote.txt').exists())
         self.assertEqual(FixtureSync(manager.current, self.sync.state_dir).status()['state'], 'synced')
+        self.assertFalse(older.exists())
+        for release in (previous, dirty, pending, manual):
+            self.assertTrue(release.is_dir(), release)
 
     def test_remote_advance_during_build_prevents_activation(self):
         manager = self.manager()

@@ -62,6 +62,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\publish-local.ps1
 
 万象棋发布器只保留一份历史更新快照。只有新快照的正文、提案数据库和图片全部复制成功，才会清理旧快照。手动触发和定时触发共用这套规则。
 
+新版本切换且健康检查通过后，发布器保留当前版本和上一个运行版本。更早的自动发布目录只有在工作区干净、没有待恢复的写入且本地分支都已包含在新版本时才清理。清理失败会记入更新日志，剩余文件会在下次成功发布后重试。账号、提案、卡牌等独立运行数据继续保存在各自目录。
+
 `master` 推送也会触发 GitHub Actions 的 `Deploy Wanxiangqi` 工作流，立即调用同一更新器；五分钟定时检查保留作兜底。工作流使用专用受限 SSH 密钥，只接受部署提交的命令，不能执行任意服务器命令；部署串行执行，完成后核对目标提交已包含在运行版本中。工作流配置为 `.github/workflows/deploy-os-tutorial.yml`，仓库 Secrets 为 `OS_TUTORIAL_DEPLOY_KEY` 和 `OS_TUTORIAL_KNOWN_HOSTS`；私钥不放进 Git。查看仓库 Actions 页面可确认本次部署结果。
 
 让 Codex 帮忙更新本项目时，默认执行本地 `publish-local.ps1`，成功后通过本机 `C:\Users\klywa\.ssh\id_ed25519` 连接 `root@klywa.xyz`，运行 `update-sites --os-tutorial`，最后核对服务器版本、服务状态和公网访问。密钥已配置，保留原有密钥和密码登录；不上传私钥，不默认更新 Pokilot。任一步失败先保留日志并查明状态，不重复强推或强制重启。
