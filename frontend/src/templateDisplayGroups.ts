@@ -9,6 +9,7 @@ const memberships=new Map(relatedTemplateEventFamilies.flatMap((family,index)=>f
 const familyOf=(event:TemplateEvent)=>memberships.get(event.name)??memberships.get('解释为何'+event.name);
 
 export function templateDisplayExpression(group:TemplateGroup,scopeName:ScopeName){
+ if(group.conditions_error)return group.expression??'';
  const {player_id:player,lineup_note_id:lineup}=group.scope;
  return effectiveExpression(player&&scopeName(player),lineup&&scopeName(lineup),group.expression??'',group.syntax_version);
 }

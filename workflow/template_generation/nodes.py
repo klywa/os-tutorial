@@ -10,7 +10,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from frontend.template_v04 import effective_expression, validate_rule
 from src.python.condition.v04 import (
-    catalog, compile_expression, compile_template, key_paths, lineup_name, matching_keys,
+    AuthoringSyntaxError, catalog, compile_expression, compile_template, key_paths, lineup_name, matching_keys,
     validate_key, validate_key_expression,
 )
 from .editorial import _condition_key, check_group, phrase_length
@@ -192,10 +192,12 @@ def prepare(stage, source, point, previous):
         types = catalog()["types"]
         decision_fields = {
             "玩家": {name: types["玩家"][name] for name in (
-                "等级", "血量", "容错数", "剩余能量", "升到下一级所需经验", "当前人口", "人口上限",
+                "等级", "阿科米亚核心等级", "血量", "容错数", "剩余能量", "升到下一级所需经验", "当前人口", "人口上限",
                 "排名", "是否存活", "主C", "最高等级英雄")},
             "对局": types["对局"],
-            "卡牌": {name: types["卡牌"][name] for name in ("名称", "品阶", "等级")},
+            "卡牌": {name: types["卡牌"][name] for name in ("名称", "品阶", "等级", "卡池剩余数量", "站位")},
+            "位置": {name: types["位置"][name] for name in ("排", "列")},
+            "卡池剩余": catalog()["roots"]["卡池剩余"],
         }
         sections.extend(("显式关联知识", _dump(related), "按赛季和身份索引的卡面",
                          _dump(list(_card_rows(point, related))), "已登记的相关阵容", _dump(matching_lineups),
@@ -291,6 +293,25 @@ def trigger_definition(event, row):
     return event, key, condition, priority, applicability("version"), applicability("mode")
 
 
+def _compile_generated_condition(event, expression):
+    compiled = compile_expression(event, expression, authoring=True)
+    if compiled.node is None:
+        return compiled
+    for node in ast.walk(compiled.node):
+        if isinstance(node, ast.Attribute) and node.attr == "英雄定位":
+            raise ValueError('英雄定位条件须检查英雄.标签，例如 "前排" in 动作.目标英雄.标签')
+        if not isinstance(node, ast.Compare):
+            continue
+        left, right = node.left, node.comparators[0]
+        for field, value in ((left, right), (right, left)):
+            if not isinstance(field, ast.Attribute) or field.attr != "关键词":
+                continue
+            values = value.elts if isinstance(value, ast.List) else [value]
+            if any(isinstance(item, ast.Constant) and item.value in {"近战", "远程"} for item in values):
+                raise ValueError('近战和远程须检查英雄.标签，例如 "远程" in 动作.目标英雄.标签')
+    return compiled
+
+
 def diagnose_condition_syntax(row, event):
     row.pop("conditions_error", None)
     try:
@@ -298,7 +319,9 @@ def diagnose_condition_syntax(row, event):
         expression = row.get("expression")
         if not isinstance(expression, str):
             raise ValueError("条件表达式必须为文本")
-        compile_expression(event, expression)
+        _compile_generated_condition(event, expression)
+    except AuthoringSyntaxError:
+        raise
     except ValueError as error:
         row["conditions_error"] = str(error)
 
@@ -318,6 +341,9 @@ def diagnose_conditions(output, previous):
         event = events.get(row.get("event_id"))
         if event is None:
             continue
+        diagnose_condition_syntax(row, event["event"])
+        if "conditions_error" in row:
+            continue
         gid = None
         if existing_triggers:
             try:
@@ -326,8 +352,6 @@ def diagnose_conditions(output, previous):
                 pass
         if gid is not None:
             row["merged_group_id"] = gid
-        else:
-            diagnose_condition_syntax(row, event["event"])
 
 
 def _knowledge_type(point):
@@ -439,7 +463,7 @@ def _validate_condition(row, event, base_fields=None):
             raise ValueError("version 须使用已验证的赛季")
     key = validate_key(event, row["extra_key"])
     validate_key_expression(event, row["extra_key"], row["expression"])
-    expr = compile_expression(event, effective_expression(scope, row["expression"]))
+    expr = _compile_generated_condition(event, effective_expression(scope, row["expression"]))
     if base_fields is not None:
         fields = {ast.unparse(node) for node in ast.walk(expr.node) if isinstance(node, ast.Attribute)} if expr.node else set()
         leaves = {field.removeprefix("_item") for field in fields
@@ -569,7 +593,7 @@ def validate_phrase_drafts(result, previous, *, allow_partial=False):
             if text in texts:
                 raise ValueError(f"{cid}：初稿须不重复")
             texts.add(text)
-            if phrase_length(compile_template(event, text)) > 50:
+            if phrase_length(compile_template(event, text, authoring=True)) > 50:
                 raise ValueError(f"{cid}：初稿每条须不超过 50 字")
     return groups
 

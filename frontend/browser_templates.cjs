@@ -198,7 +198,7 @@ let browser,page;const errors=[];
   });
   await page.getByRole('group',{name:'内容来源'}).getByRole('button',{name:'文件',exact:true}).click();
   await page.getByRole('button',{name:'选择模板文件夹',exact:true}).click();
-  await page.getByRole('dialog',{name:'选择模板文件',exact:true}).getByRole('button',{name:'打开主库',exact:true}).click();
+  await page.getByRole('region',{name:'当前模板文件夹'}).getByRole('button',{name:'空白模板库.json',exact:true}).click();
   await page.getByRole('button',{name:'＋ 新建模板组',exact:true}).click();
   await draftText.fill('补充事件后保留这条话术。');
   const settingsDialog=page.getByRole('dialog',{name:'事件与参数设置',exact:true});

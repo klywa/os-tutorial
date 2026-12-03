@@ -112,6 +112,11 @@ def check_group(group, positive_states):
         if any(isinstance(child, ast.Name) and child.id in {"我方", "对手", "对局"}
                for child in ast.walk(node)):
             return True
+        if any(isinstance(child, ast.Attribute) and child.attr == "卡池剩余数量" for child in ast.walk(node)):
+            return True
+        if any(isinstance(child, ast.Subscript) and isinstance(child.value, ast.Name)
+               and child.value.id == "卡池剩余" for child in ast.walk(node)):
+            return True
         if recipient_fact(node):
             return True
         if negated or not isinstance(node, ast.Compare) or len(node.ops) != 1:
@@ -143,7 +148,7 @@ def check_group(group, positive_states):
         check_auction_wording(event, text)
         if any(term in text for term in vague_references):
             raise ValueError(f"{group['name']}：含糊指代或禁用措辞须改为明确名称或正式槽位：{text}")
-        parts = compile_template(event, text)
+        parts = compile_template(event, text, authoring=True)
         if phrase_length(parts) > 30:
             raise ValueError(f"{group['name']}：每句须不超过 30 字，槽位各计 4 字")
         if len(parts) > 1 and not any(render_compiled(parts, state) is not None for state in positive_states):

@@ -782,7 +782,7 @@ def review_trace(manifest, library, groups, branches, records):
 
 
 def parser():
-    cli = argparse.ArgumentParser(description="生成 v0.5 话术库并保留七个节点的输入、输出和修订。")
+    cli = argparse.ArgumentParser(description="按 v0.6 规范编写话术库，保留七个节点的输入、输出和修订。")
     commands = cli.add_subparsers(dest="command", required=True)
     start = commands.add_parser("start", help="从文字稿新建运行")
     start.add_argument("source", type=Path)

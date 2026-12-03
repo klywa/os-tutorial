@@ -96,7 +96,7 @@ async function main(){
   },await exported.json());
   await page.getByRole('button',{name:'文件',exact:true}).click();
   await page.getByRole('button',{name:'选择模板文件夹'}).click();
-  await page.getByRole('button',{name:'打开主库'}).click();
+  await page.getByRole('region',{name:'当前模板文件夹'}).getByRole('button',{name:'批注验收模板.json',exact:true}).click();
   await page.getByRole('button',{name:'卡片',exact:true}).click();
   const fileStatus=b.getByRole('button',{name:'待修改',exact:true});
   await fileStatus.click();

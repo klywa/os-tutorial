@@ -4,6 +4,7 @@ export type RecentTemplateFile={id:string;handle:LocalFileHandle;directory?:Loca
 const storeName='history';
 let database:Promise<IDBDatabase|null>|undefined;
 let memory:RecentTemplateFile[]=[];
+let currentDirectory:LocalDirectoryHandle|undefined;
 let writes=Promise.resolve();
 
 function openHistory(){
@@ -34,6 +35,37 @@ export async function recentTemplateFiles(){
  });
 }
 
+export async function recentTemplateDirectory(){
+ const db=await openHistory();
+ if(currentDirectory||!db)return currentDirectory;
+ return new Promise<LocalDirectoryHandle|undefined>(resolve=>{
+  try{
+   const request=db.transaction(storeName).objectStore(storeName).get('directory');
+   request.onsuccess=()=>resolve(currentDirectory??request.result);
+   request.onerror=()=>resolve(currentDirectory);
+  }catch{resolve(currentDirectory);}
+ });
+}
+
+async function writeHistory(key:'directory'|'recent',value:LocalDirectoryHandle|RecentTemplateFile[]){
+ const db=await openHistory();
+ if(!db)return;
+ await new Promise<void>(resolve=>{
+  try{
+   const transaction=db.transaction(storeName,'readwrite');
+   transaction.oncomplete=transaction.onabort=transaction.onerror=()=>resolve();
+   transaction.objectStore(storeName).put(value,key);
+  }catch{resolve();}
+ });
+}
+
+export function rememberTemplateDirectory(directory:LocalDirectoryHandle){
+ currentDirectory=directory;
+ const save=writes.then(()=>writeHistory('directory',directory));
+ writes=save.then(()=>undefined,()=>undefined);
+ return save;
+}
+
 export async function addRecentTemplateFile(entries:RecentTemplateFile[],entry:RecentTemplateFile){
  const same=await Promise.all(entries.map(row=>sameTemplateFile(row.handle,entry.handle)));
  return [{...entry,id:entries[same.indexOf(true)]?.id??entry.id},...entries.filter((_,i)=>!same[i])].slice(0,10);
@@ -42,14 +74,7 @@ export async function addRecentTemplateFile(entries:RecentTemplateFile[],entry:R
 export function rememberRecentTemplateFile(entry:RecentTemplateFile){
  const save=writes.then(async()=>{
   memory=await addRecentTemplateFile(await recentTemplateFiles(),entry);
-  const db=await openHistory();
-  if(db)await new Promise<void>(resolve=>{
-   try{
-    const transaction=db.transaction(storeName,'readwrite');
-    transaction.oncomplete=transaction.onabort=transaction.onerror=()=>resolve();
-    transaction.objectStore(storeName).put(memory,'recent');
-   }catch{resolve();}
-  });
+  await writeHistory('recent',memory);
   return memory;
  });
  writes=save.then(()=>undefined,()=>undefined);

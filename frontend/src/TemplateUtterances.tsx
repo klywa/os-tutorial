@@ -53,16 +53,18 @@ export const createUtteranceDraftStore=():UtteranceDraftStore=>({drafts:{},savin
 export type UtteranceFlagFeedback={pending?:boolean;confirmed?:boolean;error?:string;retry?:()=>void};
 
 export function UtteranceLength({text}:{text:string}){
- return <small className="template-utterance-length" title="按当前显示的文本计数，包含标点符号">{Array.from(text).length} 字</small>;
+ const counted=text.replace(/\{\{.*?\}\}/gsu,'0000').replace(/\s/gu,'');
+ return <small className="template-utterance-length" title="每个双花括号占位符计 4 字，标点计入，空白不计">{Array.from(counted).length} 字</small>;
 }
 
 type Props={commentCounts?:Record<string,number>;onFeedback?:(id:string)=>void;utterances:Utterances;editable:boolean;event?:TemplateEvent;catalog?:ConditionCatalog;localFile?:boolean;v04?:boolean;syntaxVersion?:KeyedTemplateSyntax;
  annotator?:boolean;parameters?:TemplateParameter[];bindings?:UtteranceBindings;disabled?:boolean;savingIgnoreIds?:string[];
- onToggleIgnored?:(id:string)=>void;onToggleFixed?:(id:string)=>void;onSave?:(change:UtteranceChange)=>Promise<void>;
+ onToggleIgnored?:(id:string)=>void;onToggleFixed?:(id:string)=>void;onSave?:(change:UtteranceChange,all?:boolean)=>Promise<void>;
+ allowSaveAll?:boolean;
  proposal?:UtteranceProposal;onSaveAndApprove?:(change:UtteranceChange)=>Promise<void>;proposalEditing?:boolean;
  draftStore?:UtteranceDraftStore;onDraftsChanged?:()=>void;flagFeedback?:(id:string,field:'ignored'|'fixed')=>UtteranceFlagFeedback|undefined};
 export default function TemplateUtterances({commentCounts,onFeedback,utterances,editable,annotator,parameters=[],bindings,disabled,event,catalog,localFile,v04=false,syntaxVersion,
- savingIgnoreIds,onSave,onToggleIgnored,onToggleFixed,proposal,onSaveAndApprove,proposalEditing,draftStore,onDraftsChanged,flagFeedback}:Props){
+ savingIgnoreIds,onSave,allowSaveAll,onToggleIgnored,onToggleFixed,proposal,onSaveAndApprove,proposalEditing,draftStore,onDraftsChanged,flagFeedback}:Props){
  const [local]=useState(createUtteranceDraftStore),[,redraw]=useState(0);
  const [copyFeedback,setCopyFeedback]=useState<{id:string;failed:boolean}>();
  const inputs=useRef(new Map<string,HTMLTextAreaElement>());
@@ -83,14 +85,14 @@ export default function TemplateUtterances({commentCounts,onFeedback,utterances,
   update();
  }
  function cancel(id:string){delete state.drafts[id];delete state.errors[id];update();onDraftsChanged?.();}
- async function commit(id:string,change:UtteranceChange,approve=false){
+ async function commit(id:string,change:UtteranceChange,submit?:string){
   if(!onSave||disabled||state.saving.has(id))return;
   state.saving.add(id);delete state.errors[id];update();
   try{
    if(change.kind!=='delete'){
     const text=change.kind==='add'?change.row.text:change.text;
     if(!text.trim())throw new Error('请填写话术内容');
-    if(v04&&event)validateV04Template(event.name,text,syntaxVersion);
+    if(v04&&event)validateV04Template(event.name,text,syntaxVersion,true);
     const unknown=(v04?[]:placeholderKeys(text)).filter(key=>!parameters.some(p=>p.key===key));
     if(unknown.length)throw new Error('话术引用未知参数：'+unknown.join('、'));
     if(localFile&&!v04){
@@ -98,7 +100,8 @@ export default function TemplateUtterances({commentCounts,onFeedback,utterances,
      if(invalid.length)throw new Error('话术引用需要可用的单值路径：'+invalid.join('、'));
     }
    }
-   await (approve&&onSaveAndApprove?onSaveAndApprove:onSave)(change);
+   if(submit==='approve'&&onSaveAndApprove)await onSaveAndApprove(change);
+   else await onSave(change,submit==='all');
    cancel(id);
   }catch(error){state.errors[id]=(error as Error).message;}finally{state.saving.delete(id);update();}
  }
@@ -124,7 +127,7 @@ export default function TemplateUtterances({commentCounts,onFeedback,utterances,
   }
   return <form key={id} className="template-inline-editor" data-template-dirty={text!==(draft.baseText??'')||busy?true:undefined} onSubmit={e=>{
    e.preventDefault();void commit(id,creating?{kind:'add',row:{id,text}}:{kind:'edit',id,text,baseText:draft.baseText},
-    (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='approve');
+    (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')??undefined);
   }}>
    {draft.baseText!==undefined&&<p className="template-utterance-original">
     <span>原话术</span><span>{draft.baseText}</span>
@@ -137,7 +140,9 @@ export default function TemplateUtterances({commentCounts,onFeedback,utterances,
     {!v04&&parameters.map(p=><button key={p.id} type="button" disabled={busy} onClick={()=>insert(p.key)}>{p.name}</button>)}
     <TemplateUtteranceSlots event={event} catalog={catalog} v04={v04} disabled={busy} onInsert={insert}/>
    </div>
-   <div className="template-inline-actions"><button type="button" disabled={busy} onClick={()=>cancel(id)}>取消</button><button className="primary" disabled={busy}>{busy?'保存中…':proposalEditing?'保存提案':annotator?'提交话术提案':'保存话术'}</button>{onSaveAndApprove&&<button type="submit" value="approve" className="primary" disabled={busy}>保存并采纳本组</button>}</div>
+   <div className="template-inline-actions"><button type="button" disabled={busy} onClick={()=>cancel(id)}>取消</button><button className="primary" disabled={busy}>{busy?'保存中…':proposalEditing?'保存提案':annotator?'提交话术提案':'保存话术'}</button>
+    {allowSaveAll&&<button type="submit" value="all" disabled={busy}>在所有模板组中保存</button>}
+    {onSaveAndApprove&&<button type="submit" value="approve" className="primary" disabled={busy}>保存并采纳本组</button>}</div>
    {state.errors[id]&&<small role="alert" className="template-inline-error">{state.errors[id]}</small>}
   </form>;
  }

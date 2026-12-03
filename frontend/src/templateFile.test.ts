@@ -1,6 +1,7 @@
 import {describe,expect,it,vi} from 'vitest';
 import {fileDeliveryDocument,fileImportDocument,fileTemplateScopeId,fixEditedLocalUtterances,parseTemplateFile,previewTemplateFileExport,reviewLocalGroup,saveTemplateFile,templateGroupSeason,updateLocalComment,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument} from './templateFile';
 import {emptyTemplateFilters,filterTemplateGroups} from './templates';
+import {templateGroupsForView} from './templateFile';
 
 const input={
  kind:'speech-template-library',schema_version:3,
@@ -59,6 +60,41 @@ describe('export to a template file',()=>{
 });
 
 describe('browser template files',()=>{
+ it('reopens an invalid keyed condition with its diagnostic and removes the diagnostic after correction',()=>{
+  const event={name:'解释为何购买英雄',parameters:[]};
+  const source={...input,events:[event],groups:[{id:'keyed',name:'购买草稿',event_name:event.name,
+   syntax_version:'0.5',extra_key:'*',expression:'我方.等级 >= 4',utterances:[{id:'u1',text:'购买。'}]}]};
+  const file=parseTemplateFile(JSON.stringify(source));
+  const [group]=file.snapshot.groups;
+  const expression='  我方.等级 >= (\n';
+  const saved=writeTemplateDocument(file,[{kind:'group',action:'put',id:group.id,value:{...group,expression}}]);
+  const reopened=parseTemplateFile(JSON.stringify(saved));
+  expect(reopened.groupErrors).toEqual([]);
+  expect(reopened.snapshot.groups[0]).toMatchObject({expression,conditions_error:expect.stringContaining('缺少')});
+  const repaired=writeTemplateDocument(reopened,[{kind:'group',action:'put',id:group.id,
+   value:{...reopened.snapshot.groups[0],expression:'我方.等级 >= 5'}}]);
+  expect(repaired.groups[0]).not.toHaveProperty('conditions_error');
+ });
+ it('reopens a legacy text condition with its diagnostic',()=>{
+  const file=parseTemplateFile(JSON.stringify(input));
+  const [group]=file.snapshot.groups;
+  const expression='玩家.等级 >=';
+  const serialized=writeTemplateDocument(file,[{kind:'group',action:'put',id:group.id,value:{...group,expression}}]);
+  const reopened=parseTemplateFile(JSON.stringify(serialized));
+  expect(reopened.groupErrors).toEqual([]);
+  expect(reopened.snapshot.groups[0]).toMatchObject({expression,conditions_error:expect.stringContaining('操作数')});
+ });
+ it('shows the union of seasons once per group and still applies the mode filter',()=>{
+  const groups=[
+   {id:'s1',mode:['万象大赛']},
+   {id:'s2',version:['S2'],mode:['万象速决']},
+   {id:'both',version:['S1','S2'],mode:['万象大赛','万象速决']},
+  ];
+  expect(templateGroupsForView(groups,'all').map(group=>group.id)).toEqual(['s1','s2','both']);
+  expect(templateGroupsForView(groups,'S1').map(group=>group.id)).toEqual(['s1','both']);
+  expect(templateGroupsForView(groups,'S2').map(group=>group.id)).toEqual(['s2','both']);
+  expect(templateGroupsForView(groups,'all','万象速决').map(group=>group.id)).toEqual(['s2','both']);
+ });
  it('preserves a group instruction through file edits, delivery and database import',()=>{
   const instruction='结合知识，解释韩信在开备韩信中的作战能力。';
   const source={...input,groups:[{...input.groups[0],id:'instructed-group',instruction},input.groups[1]]};
@@ -288,14 +324,22 @@ describe('browser template files',()=>{
   expect(changed.groups[0]).toMatchObject({event_name:'换个事件名',utterances:['买这张。']});
   expect(parseTemplateFile(JSON.stringify(changed)).snapshot.groups[0].event_id).toBe(parseTemplateFile(JSON.stringify(changed)).snapshot.events[0].id);
  });
- it('preserves review metadata on final approval and reopens edited final groups for review',()=>{
+ it('preserves completed review metadata when saving utterance and condition edits',()=>{
   const group=parseTemplateFile(JSON.stringify(input)).snapshot.groups[0];
   const time='2026-11-23T12:00:00.000Z';
   const approved=reviewLocalGroup(group,'终审人','final',time);
   expect(approved).toMatchObject({review_status:'final_reviewed',reviewed_by:'终审人',reviewed_at:time});
-  const edited=reviewLocalGroup(approved,'编辑人','edit',time);
-  expect(edited).toMatchObject({review_status:null,last_modified_by:{kind:'user',username:'编辑人'}});
-  expect(edited).not.toHaveProperty('reviewed_by');
+  for(const previous of [{...group,review_status:'initial_reviewed' as const},approved]){
+   for(const change of [{expression:'我方.等级 >= 3'},{utterances:[{id:'new',text:'已改话术。'}]}]){
+    const edited=reviewLocalGroup({...previous,...change},'编辑人','edit',time,previous);
+    expect(edited).toMatchObject({...change,review_status:previous.review_status,last_modified_by:{kind:'user',username:'编辑人'}});
+    expect(edited.reviewed_by).toBe(previous.reviewed_by);
+    expect(edited.reviewed_at).toBe(previous.reviewed_at);
+   }
+  }
+  const renamed=reviewLocalGroup({...approved,name:'改组名'},'编辑人','edit',time,approved);
+  expect(renamed.review_status).toBeNull();
+  expect(renamed).not.toHaveProperty('reviewed_by');
  });
  it('records missing current cards and replaces old snapshots when the official catalog is unavailable',()=>{
   const file=parseTemplateFile(JSON.stringify(input));

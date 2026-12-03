@@ -1,5 +1,5 @@
 import {listPaths,type ConditionCatalog} from './templateRules';
-import {catalogV04,slotToken,v04Paths} from './templateV04';
+import {catalogV04,slotToken,v04Paths,v04PoolCountPath} from './templateV04';
 import rawCatalog from '../../src/condition/catalog.json?raw';
 import type {TemplateEvent} from './templates';
 
@@ -100,6 +100,13 @@ function legacyFields(parent:string,config:ConditionEditingConfig):Field[]{
 }
 
 const normalize=(value:string)=>value.normalize('NFKC').toLowerCase();
+const poolRoot=v04PoolCountPath.slice(0,v04PoolCountPath.indexOf('['));
+function poolCountField(slots=false):Field{
+ const insert=slots?slotToken(v04PoolCountPath,true):v04PoolCountPath;
+ const start=insert.indexOf('"')+1,end=insert.lastIndexOf('"');
+ return {label:v04PoolCountPath,type:'int',insert,selection:{start,end}};
+}
+
 function fieldRank(label:string,query:string){
  const value=normalize(label);
  if(value===query)return 0;
@@ -111,7 +118,7 @@ function fieldRank(label:string,query:string){
 }
 
 const fieldPath=/(?:(?:\.?[\p{L}_][\p{L}\p{N}_]*)(?:[ \t]*\.[ \t]*[\p{L}_][\p{L}\p{N}_]*)*[ \t]*)?\.[ \t]*([\p{L}\p{N}_]*)$/u;
-// The first marked value is selected after insertion. Each insertion is valid v0.4.
+// The first marked value is selected after insertion.
 const conditionSnippets=[
  ['场上有英雄','any(我方.场上英雄列表, .名称 == "«孙尚香»")','英雄在场','上阵'],
  ['手牌有英雄','any(我方.手牌列表, .卡牌类型 == "英雄" and .名称 == "«蔡文姬»")','手牌中有英雄','手中有英雄','持有'],
@@ -129,7 +136,10 @@ const conditionSnippets=[
  ['手牌有装备','any(我方.手牌列表, .卡牌类型 == "装备" and .名称 == "«驱雷»")','手中有装备'],
  ['我方阵容名称','我方.阵容名称 == "«三分登场»"','我方阵容','当前阵容'],
  ['棋手等级','我方.等级 >= «4»','玩家等级'],
- ['当前阶段','对局.当前阶段 == "«前期»"','前中后期'],
+ ['我方阿科米亚核心等级','我方.阿科米亚核心等级 >= «10»','我方核心等级'],
+ ['对手阿科米亚核心等级','(对手 != nil and 对手.阿科米亚核心等级 >= «10»)','对手核心等级'],
+ ['比赛阶段','对局.比赛阶段 == "«前期»"','前中后期'],
+ ['当前阶段','对局.当前阶段 == "«准备阶段»"','准备阶段','准备战斗'],
  ['当前回合数','对局.当前回合数 <= «3»','回合上限','前三回合'],
  ['容错数','我方.容错数 <= «1»','剩余容错'],
  ['剩余能量','我方.剩余能量 >= «3»','能量足够'],
@@ -162,7 +172,17 @@ export function conditionCompletion(value:string,caret:number,config:ConditionEd
  const variable=utteranceSlotCompletion(value,caret,config,false);
  if(variable)return variable;
  const before=value.slice(0,caret),match=fieldPath.exec(before);
- if(!match||inQuotedText(value,caret))return null;
+ if(inQuotedText(value,caret))return null;
+ if(config.v04&&/卡池剩余\s*\[[^\]]*$/u.test(before))return null;
+ if(!match){
+  const query=/[\p{L}\p{N}_]+$/u.exec(before);
+  if(!config.v04||!query||!poolRoot.startsWith(query[0])||!Object.hasOwn(catalogV04.roots,poolRoot))return null;
+  if(value.slice(0,query.index).trimEnd().endsWith('.'))return null;
+  const suffix=/^[\p{L}\p{N}_]*/u.exec(value.slice(caret))?.[0]??'';
+  const end=caret+suffix.length;
+  if(value.slice(end).trimStart().startsWith('['))return null;
+  return {start:query.index,end,dot:query.index,choices:[poolCountField()]};
+ }
  const start=caret-match[1].length,dot=before.lastIndexOf('.');
  const prior=value.slice(match.index,dot);
  const prefix=/^(?:and|or|not|in|is|has)\s+$/u.test(prior)?'':prior.replace(/\s+/gu,'');
@@ -193,7 +213,7 @@ export function utteranceSlotCompletion(value:string,caret:number,config:Conditi
  const insert=(path:string)=>slots?slotToken(path,!!config.v04):path;
  const fields:Field[]=config.v04
   ? v04Paths(config.event?.name??'').filter(path=>!predicateSource(value,start)||!path.endsWith('.阵容英雄名列表'))
-    .map(label=>({label,type:'',insert:insert(label)}))
+    .map(label=>label===v04PoolCountPath?poolCountField(slots):{label,type:'',insert:insert(label)})
   : listPaths(config.event,config.catalog??defaultCatalog).filter(({path,type})=>
    /^[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*$/u.test(path)&&
    !type.startsWith('Array<')&&!['对局','商店'].includes(type)).map(({path:label,type})=>({label,type,insert:insert(label)}));

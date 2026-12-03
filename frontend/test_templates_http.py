@@ -40,6 +40,146 @@ class TemplateHttpTests(unittest.TestCase):
         self.user('klywa')
         self.assertEqual(self.call('/os-tutorial/api/templates/changes','POST',{},origin='https://evil.example')[0],403)
 
+    def test_saves_and_evaluates_acomia_core_level_condition(self):
+        from src.python.condition.v04 import compile_expression
+
+        api = '/os-tutorial/api/templates'
+        self.user('klywa')
+        state = self.call(api)[1]
+        event = next(row for row in state['events'] if row['name'] == '解释为何准备战斗')
+        expression = '对手 != nil and 对手.阿科米亚核心等级 > 我方.阿科米亚核心等级'
+        value = dict(group(), event_id=event['id'], syntax_version='0.5',
+                     expression=expression, extra_key='')
+        code, saved, _ = self.call(api+'/changes', 'POST', {
+            'revision': state['revision'],
+            'changes': [{'kind': 'group', 'action': 'put', 'id': value['id'], 'value': value}],
+        })
+        self.assertEqual(code, 200, saved)
+        stored = next(row for row in self.call(api)[1]['groups'] if row['id'] == value['id'])
+        self.assertEqual(stored['expression'], expression)
+        rule = compile_expression(event['name'], stored['expression'])
+        self.assertIs(rule.evaluate({'我方': {}, '对手': {'阿科米亚核心等级': 1}}), True)
+        self.assertIs(rule.evaluate({'我方': {}, '对手': None}), False)
+
+    def test_saves_and_publishes_card_pool_map_lookup(self):
+        from src.python.condition.v04 import choose, load_library
+
+        api = '/os-tutorial/api/templates'
+        self.user('klywa')
+        state = self.call(api)[1]
+        event = next(row for row in state['events'] if row['name'] == '解释为何准备战斗')
+        lookup = '卡池剩余["初遇神明·梦奇"]'
+        expression = lookup + ' < 2'
+        value = dict(group(text='卡池还剩{{'+lookup+'}}张。'), event_id=event['id'],
+                     syntax_version='0.5', expression=expression, extra_key='')
+        code, saved, _ = self.call(api+'/changes', 'POST', {
+            'revision': state['revision'],
+            'changes': [{'kind': 'group', 'action': 'put', 'id': value['id'], 'value': value}],
+        })
+        self.assertEqual(code, 200, saved)
+        stored = next(row for row in saved['groups'] if row['id'] == value['id'])
+        self.assertEqual(stored['expression'], expression)
+        self.assertNotIn('conditions_error', stored)
+        code, published, _ = self.call(api+'/published')
+        self.assertEqual(code, 200, published)
+        library = load_library(published, strict=True)
+        self.assertEqual(choose(library, event['name'], {'卡池剩余': {'初遇神明·梦奇': 0}})['text'],'卡池还剩0张。')
+        self.assertEqual(choose(library, event['name'], {'卡池剩余': {}})['text'],'卡池还剩0张。')
+
+    def test_editor_saves_invalid_conditions_and_repair_restores_publication(self):
+        api = '/os-tutorial/api/templates'
+        self.user('klywa')
+        initial = self.call(api)[1]
+        for syntax in (None, '0.5', '0.4'):
+            with self.subTest(syntax=syntax):
+                state = self.call(api)[1]
+                event_id = next(row['id'] for row in initial['events']
+                    if row['name'] == '解释为何准备战斗') if syntax else group()['event_id']
+                broken = '  (in @'
+                value = dict(group('broken-'+str(syntax).replace('.', '-')), event_id=event_id,
+                             editor_mode='text', expression=broken, conditions_error='客户端提供的诊断')
+                value['name'] = value['id']
+                if syntax:
+                    value.update(syntax_version=syntax, extra_key='')
+                code, data, _ = self.call(api+'/changes', 'POST', {
+                    'revision': state['revision'],
+                    'changes': [{'kind':'group','action':'put','id':value['id'],'value':value}],
+                })
+                self.assertEqual(code, 200, data)
+                state = self.call(api)[1]
+                stored = next(row for row in state['groups'] if row['id'] == value['id'])
+                self.assertEqual(stored['expression'], broken)
+                self.assertTrue(stored['conditions_error'])
+                self.assertNotEqual(stored['conditions_error'], value['conditions_error'])
+                self.assertNotIn(value['id'], json.dumps(self.call(api+'/published')[1]))
+
+                code, data, _ = self.call(api+'/changes', 'POST', {
+                    'revision': state['revision'],
+                    'group_patches': [{'id':value['id'],'fields':{'set':{'expression':''},'remove':[]}}],
+                })
+                self.assertEqual(code, 200, data)
+                repaired = next(row for row in self.call(api)[1]['groups'] if row['id'] == value['id'])
+                self.assertEqual(repaired['expression'], '')
+                self.assertNotIn('conditions_error', repaired)
+                self.assertIn(value['name'], json.dumps(self.call(api+'/published')[1]))
+
+    def test_proposal_editor_keeps_diagnostic_through_edit_and_approval(self):
+        api = '/os-tutorial/api/templates'
+        self.user('alice')
+        state = self.call(api)[1]
+        event = next(row for row in state['events'] if row['name'] == '解释为何准备战斗')
+        value = dict(group(), event_id=event['id'], syntax_version='0.5', expression='(', extra_key='')
+        code, data, _ = self.call(api+'/changes', 'POST', {
+            'revision': state['revision'],
+            'changes': [{'kind':'group','action':'put','id':value['id'],'value':value}],
+        })
+        self.assertEqual(code, 200, data)
+        proposal = data['proposal']
+        self.assertTrue(proposal['changes'][0]['value']['conditions_error'])
+        url = f"{api}/proposals/{proposal['id']}"
+
+        def edit(action, revision, expression):
+            return self.call(url+'/'+action, 'POST', {
+                'proposal_revision': revision, 'change_ids': [0],
+                'group_editor': {'fields': {'set': {'expression': expression}, 'remove': []}},
+            })
+
+        code, data, _ = edit('edit', proposal['proposal_revision'], '')
+        self.assertEqual(code, 200, data)
+        reopened = self.call(api+'/proposals?proposal_id='+proposal['id'])[1][0]
+        self.assertEqual(reopened['changes'][0]['value']['expression'], '')
+        self.assertNotIn('conditions_error', reopened['changes'][0]['value'])
+        self.user('klywa')
+        code, data, _ = edit('approve', reopened['proposal_revision'], '我方.等级 >')
+        self.assertEqual(code, 200, data)
+        stored = next(row for row in self.call(api)[1]['groups'] if row['id'] == value['id'])
+        self.assertEqual(stored['expression'], '我方.等级 >')
+        self.assertTrue(stored['conditions_error'])
+        self.assertNotIn(value['id'], json.dumps(self.call(api+'/published')[1]))
+
+    def test_unrelated_edit_preserves_existing_generation_diagnostic(self):
+        api = '/os-tutorial/api/templates'
+        self.user('klywa')
+        state = self.call(api)[1]
+        event = next(row for row in state['events'] if row['name'] == '解释为何准备战斗')
+        diagnostic = '生成条件需要核对英雄标签'
+        value = dict(group(), event_id=event['id'], syntax_version='0.5', expression='',
+                     extra_key='', conditions_error=diagnostic)
+        code, data, _ = self.call(api+'/import/commit', 'POST', {
+            'revision': state['revision'], 'bypass_review': True, 'reason': '测试生成诊断',
+            'changes': [{'kind':'group','action':'put','id':value['id'],'value':value}],
+        })
+        self.assertEqual(code, 200, data)
+        state = self.call(api)[1]
+        code, data, _ = self.call(api+'/changes', 'POST', {
+            'revision': state['revision'],
+            'group_patches': [{'id':value['id'],'fields':{'set':{'name':'修改名称'},'remove':[]}}],
+        })
+        self.assertEqual(code, 200, data)
+        stored = next(row for row in self.call(api)[1]['groups'] if row['id'] == value['id'])
+        self.assertEqual(stored['conditions_error'], diagnostic)
+        self.assertNotIn(value['id'], json.dumps(self.call(api+'/published')[1]))
+
     def test_only_admin_can_toggle_fixed_and_direct_import_cannot_unfix(self):
         api='/os-tutorial/api/templates'
         self.user('klywa')
@@ -298,6 +438,49 @@ class TemplateHttpTests(unittest.TestCase):
         self.assertEqual(code,200,result)
         self.assertEqual(self.call(api)[1]['groups'][0]['utterances'][0],
                          {'id':'line','text':'经审批的修改','fixed':True})
+
+    def test_edits_keep_completed_review_status(self):
+        api='/os-tutorial/api/templates'
+        self.user('klywa')
+        state=self.call(api)[1]
+        event=next(row['id'] for row in state['events'] if row['name']=='解释为何购买英雄')
+        row=dict(group('reviewed'),event_id=event,syntax_version='0.4',
+                 expression='我方.等级 >= 3',extra_key='吕布')
+        code,state,_=self.call(api+'/changes','POST',{'revision':state['revision'],
+            'changes':[{'kind':'group','action':'put','id':row['id'],'value':row}]})
+        self.assertEqual(code,200,state)
+
+        for index,status in enumerate(('initial_reviewed','final_reviewed'),4):
+            state=self.call(api)[1]
+            code,state,_=self.call(api+'/groups/reviewed/review','POST',
+                                   {'revision':state['revision'],'status':status})
+            self.assertEqual(code,200,state)
+            original=state['groups'][0]
+            review={key:original.get(key) for key in ('review_status','reviewed_by','reviewed_at')}
+
+            for field,value,proposed in (
+                ('expression',f'我方.等级 >= {index}',False),
+                ('utterances',[{**original['utterances'][0],'text':f'第 {index} 版话术。'}],True),
+            ):
+                with self.subTest(status=status,field=field):
+                    self.user('alice' if proposed else 'reviewer')
+                    code,result,_=self.call(api+'/changes','POST',{'revision':state['revision'],
+                        'group_patches':[{'id':row['id'],'fields':{'set':{field:value},'remove':[]}}]})
+                    self.assertEqual(code,200,result)
+                    self.user('klywa')
+                    if proposed:
+                        proposal=result['proposal']
+                        code,result,_=self.call(api+'/proposals/'+proposal['id']+'/approve','POST',
+                                                {'proposal_revision':proposal['proposal_revision']})
+                        self.assertEqual(code,200,result)
+                    state=self.call(api)[1]
+                    saved,=state['groups']
+                    self.assertEqual({key:saved.get(key) for key in review},review)
+                    self.assertEqual(saved['last_modified_by']['username'],'alice' if proposed else 'reviewer')
+                    if proposed:
+                        self.assertEqual(saved[field][-1]['text'],value[-1]['text'])
+                    else:
+                        self.assertEqual(saved[field],value)
 
     def test_new_utterances_are_fixed_when_formally_saved(self):
         api='/os-tutorial/api/templates'

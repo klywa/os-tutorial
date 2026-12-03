@@ -6,10 +6,10 @@ import './conditionEditor.css';
 
 export const TemplateLineupName=createContext<string|undefined>(undefined);
 
-export default function ConditionTextEditor({value,onChange,config,label,rows=4,autoFocus,readOnly,disabled,slots=false,textareaRef,onFocus,dataId,onEditorKeyDown}:{
+export default function ConditionTextEditor({value,onChange,config,label,rows=4,autoFocus,readOnly,disabled,slots=false,textareaRef,onFocus,dataId,onEditorKeyDown,conditionError}:{
  value:string;onChange:(value:string)=>void;config:ConditionEditingConfig;label:string;rows?:number;autoFocus?:boolean;readOnly?:boolean;disabled?:boolean;
  slots?:boolean;textareaRef?:(node:HTMLTextAreaElement|null)=>void;onFocus?:(node:HTMLTextAreaElement)=>void;dataId?:string;
- onEditorKeyDown?:(event:KeyboardEvent<HTMLTextAreaElement>)=>void;
+ onEditorKeyDown?:(event:KeyboardEvent<HTMLTextAreaElement>)=>void;conditionError?:string;
 }){
  const input=useRef<HTMLTextAreaElement>(null),mirror=useRef<HTMLDivElement>(null),options=useRef<HTMLDivElement>(null);
  const composing=useRef(false),pendingSelection=useRef<{start:number;end:number}|null>(null),id=useId(),cards=useCards();
@@ -123,10 +123,12 @@ export default function ConditionTextEditor({value,onChange,config,label,rows=4,
    return inside(index)?<span key={index} className="condition-active-range">{text}</span>:text;
   });
  });
- return <div className="condition-code-editor">
+ const diagnosticId=id+'-condition-diagnostic';
+ return <><div className={conditionError?'condition-code-editor condition-code-invalid':'condition-code-editor'}>
   <div className="condition-code-mirror" ref={mirror} aria-hidden="true">{marked}{'\n'}</div>
   <textarea ref={node=>{input.current=node;textareaRef?.(node);}} aria-label={label} rows={rows} autoFocus={autoFocus} readOnly={readOnly} disabled={disabled} data-id={dataId} spellCheck={false}
    aria-autocomplete="list" aria-controls={completion?id:undefined} aria-activedescendant={completion?.choices.length?id+'-'+selected:undefined}
+   aria-invalid={conditionError?true:undefined} aria-describedby={conditionError?diagnosticId:undefined}
    value={value} onChange={event=>update(event.currentTarget)} onKeyDown={keyDown}
    onFocus={event=>{setCaret(event.currentTarget.selectionStart);onFocus?.(event.currentTarget);}}
    onCompositionStart={()=>{composing.current=true;setDot(null);}}
@@ -150,5 +152,5 @@ export default function ConditionTextEditor({value,onChange,config,label,rows=4,
     {(field.type||field.guard)&&<small>{field.type}{field.guard?' · 可能需要守卫':''}</small>}</button>)}
    {!completion.choices.length&&<p role="status">{snippet?'没有匹配的条件片段':variable?'没有匹配的变量':'没有匹配的字段'}</p>}
   </div>}
- </div>;
+ </div>{conditionError&&<p id={diagnosticId} role="status" className="template-condition-warning">{conditionError}</p>}</>;
 }

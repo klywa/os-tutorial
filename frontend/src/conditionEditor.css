@@ -5,6 +5,9 @@
 }
 .condition-code-editor.condition-code-editor textarea{position:relative;display:block;resize:vertical;color:#d4e6e4;background:transparent;border-color:var(--line,#49627a)}
 .condition-code-mirror{position:absolute;inset:0;overflow:hidden;background:#102438;color:transparent;pointer-events:none}
+.condition-code-editor.condition-code-invalid textarea{color:#fff1f2;border-color:#bd626f}
+.condition-code-invalid .condition-code-mirror{background:#612731}
+.template-condition-warning{margin:.35rem 0;color:#f2a9b4;white-space:pre-wrap;overflow-wrap:anywhere}
 .condition-mirror-entity{text-decoration:underline dashed #83bcae;text-underline-offset:.23em}
 .condition-matching-bracket{background:#39624c;outline:1px solid #83bcae}
 .condition-unmatched-bracket{background:#743444;outline:1px solid #e8919f}

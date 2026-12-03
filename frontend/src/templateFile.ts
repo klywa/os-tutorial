@@ -2,6 +2,7 @@ import {effectiveExpression,resolveTemplateEntities,templateId,templateRangeKey,
 import {listPaths,parameterType,renderRule,treeEntities,type ConditionCatalog,type ConditionNode} from './templateRules';
 import {buildTemplateEntityIndex} from './templateEntityIndex';
 import {keyedTemplateSyntax,validateKeyedCondition,validateV04Template,v04ConditionKey} from './templateV04';
+import {prepareConditionDraftGroup} from './conditionDiagnostics';
 
 type JsonObject=Record<string,unknown>;
 type FileDocument={kind:'speech-template-library';schema_version:3;events:JsonObject[];groups:unknown[]}&JsonObject;
@@ -9,12 +10,13 @@ export type LocalFileHandle={
  name:string;
  isSameEntry?:(other:LocalFileHandle)=>Promise<boolean>;
  requestPermission?:(options:{mode:'read'})=>Promise<PermissionState>;
- getFile:()=>Promise<{text:()=>Promise<string>}>;
+ getFile:()=>Promise<{text:()=>Promise<string>;lastModified?:number}>;
  createWritable:(options?:{mode:'exclusive'})=>Promise<{write:(text:string)=>Promise<void>;close:()=>Promise<void>;abort:()=>Promise<void>}>;
 };
 export type LocalDirectoryHandle={
  kind:'directory';
  name:string;
+ queryPermission?:(options:{mode:'read'})=>Promise<PermissionState>;
  requestPermission?:(options:{mode:'read'})=>Promise<PermissionState>;
  getFileHandle:(name:string)=>Promise<LocalFileHandle>;
  values:()=>AsyncIterable<(LocalFileHandle&{kind:'file'})|LocalDirectoryHandle>;
@@ -65,6 +67,10 @@ export function templateGroupSeasons(group:{version?:unknown}):('S1'|'S2')[]{
 export function templateGroupSeason(group:{version?:unknown},selected?:string):'S1'|'S2'{
  const seasons=templateGroupSeasons(group);
  return seasons.find(season=>season===selected)??seasons[0];
+}
+export function templateGroupsForView<T extends {version?:unknown;mode?:unknown}>(groups:T[],season:'S1'|'S2'|'all',mode?:string){
+ return groups.filter(group=>(season==='all'||templateGroupSeasons(group).includes(season))
+  &&(!mode||templateRangeValues(group.mode).includes(mode)));
 }
 function validScopeList(value:unknown,version:boolean){
  if(typeof value==='string')return true;
@@ -123,7 +129,7 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
   const v04=keyedTemplateSyntax(syntaxVersion);
   if(syntaxVersion!==undefined&&!v04)throw new Error('不支持模板语法版本。');
   const conditionError=row.conditions_error;
-  if(conditionError!==undefined&&(!v04||!validName(conditionError)))throw new Error('条件诊断须为非空文本。');
+  if(conditionError!==undefined&&!validName(conditionError))throw new Error('条件诊断须为非空文本。');
   const validUtterance=(value:unknown)=>v04?record(value)&&validName(value.id)&&validName(value.text)
    &&['ignored','fixed'].every(key=>value[key]===undefined||typeof value[key]==='boolean'):validName(value);
   if(!validName(row.name)||typeof row.expression!=='string'||!Array.isArray(row.utterances)||(!row.utterances.length&&!(v04&&(conditionError||validName(row.instruction))))||
@@ -277,7 +283,7 @@ export function previewTemplateFileExport(source:unknown,raw:string,mode:'new'|'
  const replaced=new Set<number>();
  const validIncoming=incoming.snapshot.groups.map((group,index)=>{
   const row=incoming.document.groups[incoming.groupIndexes[index]] as JsonObject;
-  if(group.syntax_version!=='0.4')return row;
+  if(group.syntax_version!=='0.4'||group.conditions_error)return row;
   const upgraded=upgradeKeyedGroup(group,String(row.event_name));
   const scope=record(row.scope)?row.scope:{};
   const player=typeof scope.player==='string'?scope.player:null,lineup=typeof scope.lineup==='string'?scope.lineup:null;
@@ -353,7 +359,7 @@ export function previewTemplateFileExport(source:unknown,raw:string,mode:'new'|'
 type FileGroupRow={value:TemplateGroup;row:JsonObject};
 const groupMergeFamily=(group:TemplateGroup)=>JSON.stringify([group.event_id,group.name.trim()]);
 function fileGroupKey({value,row}:FileGroupRow,event:TemplateEvent|undefined){
- const group=event?upgradeKeyedGroup(value,event.name):value;
+ const group=event&&!value.conditions_error?upgradeKeyedGroup(value,event.name):value;
  const scope=record(row.scope)?row.scope:{};
  const player=typeof scope.player==='string'?scope.player:null,lineup=typeof scope.lineup==='string'?scope.lineup:null;
  const expression=group.editor_mode==='tree'&&group.condition_tree?renderRule(group.condition_tree):group.expression??'';
@@ -467,14 +473,15 @@ export function writeTemplateDocument(file:TemplateFile,changes:TemplateChange[]
    throw new Error('同一条话术只能固定或忽略。');
   const event=events.get(value.event_id)?.value;
   if(!event)throw new Error('模板组引用了文件中不存在的事件。');
-  value=upgradeKeyedGroup(value,event.name);
+  value=prepareConditionDraftGroup(value,event,previous?.value);
   const scope={
    player:value.scope.player_id===null?null:lookups.entities?.find(entity=>entity.id===value.scope.player_id)?.name??file.snapshot.scope_names?.[value.scope.player_id]??((fileTemplateScopeName('player',value.scope.player_id)??value.scope.player_id).trim()||null),
    lineup:value.scope.lineup_note_id===null?null:lookups.lineups?.find(note=>note.id===value.scope.lineup_note_id)?.title??file.snapshot.scope_names?.[value.scope.lineup_note_id]??((fileTemplateScopeName('lineup',value.scope.lineup_note_id)??value.scope.lineup_note_id).trim()||null),
   };
   const scopeChanged=previous&&(['version','mode'] as const).some(field=>JSON.stringify(previous.value[field])!==JSON.stringify(value[field]));
   const row:JsonObject={...(previous?.row??{id:value.id}),...(mergedIds||scopeChanged?{id:value.id}:{}),
-   name:value.name,event_name:event.name,scope,expression:value.expression??'',effective_expression:effectiveExpression(scope.player,scope.lineup,value.expression??'',value.syntax_version),
+   name:value.name,event_name:event.name,scope,expression:value.expression??'',
+   effective_expression:value.conditions_error?value.expression??'':effectiveExpression(scope.player,scope.lineup,value.expression??'',value.syntax_version),
    priority:value.priority??0,editor_mode:value.editor_mode??'text',condition_tree:value.condition_tree,
    utterances:keyedTemplateSyntax(value.syntax_version)?value.utterances:value.utterances.map(utterance=>utterance.text),
   };
@@ -596,10 +603,19 @@ export function updateLocalComment(file:TemplateFile,groupId:string,expected:Loc
  return {...file.document,groups};
 }
 
-export function reviewLocalGroup(group:TemplateGroup,username:string,action:'edit'|'final',at=new Date().toISOString()):TemplateGroup{
+const reviewedEditFields=['utterances','scope','conditions','condition_tree','expression','extra_key'] as const;
+
+export function reviewLocalGroup(group:TemplateGroup,username:string,action:'edit'|'final',at=new Date().toISOString(),previous?:TemplateGroup):TemplateGroup{
  if(action==='final')return {...group,review_status:'final_reviewed',reviewed_by:username,reviewed_at:at};
  const {reviewed_at:_,reviewed_by:__,...next}=group;
- return {...next,review_status:null,last_modified_by:{kind:'user',username}};
+ const edited:TemplateGroup={...next,review_status:null,last_modified_by:{kind:'user',username}};
+ if((previous?.review_status==='initial_reviewed'||previous?.review_status==='final_reviewed')&&
+  reviewedEditFields.some(field=>JSON.stringify(previous[field])!==JSON.stringify(group[field]))){
+  edited.review_status=previous.review_status;
+  edited.reviewed_by=previous.reviewed_by;
+  edited.reviewed_at=previous.reviewed_at;
+ }
+ return edited;
 }
 
 export function writeLocalReviewStatus(file:TemplateFile,group:TemplateGroup):FileDocument{
@@ -650,12 +666,18 @@ export async function pickTemplateDirectory(startIn?:LocalDirectoryHandle|LocalF
  return choose.call(window,{id:'template-library',mode:'read',...(startIn?{startIn}:{})});
 }
 
-export async function templateFilesInDirectory(directory:LocalDirectoryHandle){
+export async function templateFilesInDirectory(directory:LocalDirectoryHandle,order:'name'|'modified'='name'){
  const files:LocalFileHandle[]=[];
  for await(const entry of directory.values()){
   if(entry.kind==='file'&&/\.json$/i.test(entry.name)&&!/-detail\.json$/i.test(entry.name))files.push(entry);
  }
- return files.sort((first,second)=>first.name.localeCompare(second.name,'zh-CN',{numeric:true}));
+ const compareNames=(first:LocalFileHandle,second:LocalFileHandle)=>first.name.localeCompare(second.name,'zh-CN',{numeric:true});
+ if(order==='name')return files.sort(compareNames);
+ const dated=await Promise.all(files.map(async handle=>{
+  try{return {handle,modified:(await handle.getFile()).lastModified??0};}
+  catch{return {handle,modified:0};}
+ }));
+ return dated.sort((a,b)=>b.modified-a.modified||compareNames(a.handle,b.handle)).map(row=>row.handle);
 }
 
 export async function pickNewTemplateFile(name:string){

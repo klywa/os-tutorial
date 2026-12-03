@@ -17,6 +17,9 @@ describe('template action and parameters',()=>{
   const before={...group,expression:'arg1 is "韩信" and 玩家.等级 >= 5'};
   expect(fileTriggerChanged(before,{...before,expression:'arg1 is "李白" and 玩家.等级 >= 5'},event,event)).toBe(true);
   expect(fileTriggerChanged(before,{...before,expression:'arg1 is "韩信" and 玩家.等级 >= 6'},event,event)).toBe(false);
+  const invalid={...before,expression:'arg1 is',conditions_error:'缺少条件值'};
+  expect(fileTriggerChanged(before,invalid,event,event)).toBe(false);
+  expect(fileTriggerChanged(invalid,before,event,event)).toBe(false);
  });
  it('uses only guaranteed participants and preserves their parameter roles',()=>{
   const expression='(arg2 is "驱雷" and not (arg1 is "司空震")) and 玩家.战场 has "司空震"';

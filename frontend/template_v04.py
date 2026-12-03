@@ -60,6 +60,15 @@ def effective_expression(scope, expression):
     return " and ".join(clauses)
 
 
+def validate_keyed_expression(event, key, expression, version):
+    if version == CURRENT_VERSION:
+        from src.python.condition.v04 import validate_key_expression
+        validate_key_expression(event, key, expression)
+    else:
+        validate_key(event, key)
+        compile_expression(event, expression)
+
+
 def validate_rule(group, event):
     version = group.get("syntax_version")
     if version not in KEYED_SYNTAX_VERSIONS:
@@ -68,12 +77,8 @@ def validate_rule(group, event):
     if group.get("conditions_error"):
         if not isinstance(key, str) or not isinstance(expression, str):
             raise ConditionError("额外信息键和条件须为文本")
-    elif version == CURRENT_VERSION:
-        from src.python.condition.v04 import validate_key_expression
-        validate_key_expression(event, key, expression)
     else:
-        validate_key(event, key)
-        compile_expression(event, expression)
+        validate_keyed_expression(event, key, expression, version)
     if group.get("editor_mode", "text") != "text" or group.get("condition_tree") or group.get("conditions"):
         raise ConditionError("使用额外信息键的模板须填写文本条件")
     for row in group["utterances"]:
@@ -103,7 +108,7 @@ def translate(group, event, legacy_catalog=None):
 
 def upgrade_rule(group, event):
     """Upgrade a keyed rule without changing its authoring identity or metadata."""
-    if group.get("syntax_version") != VERSION:
+    if group.get("syntax_version") != VERSION or group.get("conditions_error"):
         return group.copy()
     from src.python.condition.v04 import strip_key_redundancy
     expression = strip_key_redundancy(event, group["extra_key"], group["expression"])

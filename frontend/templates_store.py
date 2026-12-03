@@ -915,6 +915,7 @@ def _published_document(root,public,meta,entities,season='S1',mode=None):
     projected=_exportable(_for_scope(public,season,mode))
     if meta.get('syntax_version') in KEYED_SYNTAX_VERSIONS or any(group.get('syntax_version') in KEYED_SYNTAX_VERSIONS for group in public['groups']):
         return runtime_tree(projected,_catalog(root,entities)[0],_notes(root),meta)
+    projected['groups']=[group for group in projected['groups'] if not group.get('conditions_error')]
     key=Path(root).resolve(),season,mode
     if len(_published_cache)>=8 and key not in _published_cache:_published_cache.clear()
     return encode(projected,_catalog(root,entities)[0],_notes(root),meta,

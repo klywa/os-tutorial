@@ -106,6 +106,22 @@ class LocalBuildTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "缺少局面依据"):
             _check_v04(group, [])
 
+    def test_pool_count_grounds_a_selling_template_in_skill_and_workflow(self):
+        from check_batch import _check_v04
+        from workflow.template_generation.editorial import check_group
+
+        group = {
+            "event_name": "解释为何从战场出售英雄", "name": "卖回牌库",
+            "syntax_version": "0.5", "extra_key": "露娜", "scope": {},
+            "expression": "动作.英雄.卡池剩余数量 <= 2",
+            "utterances": [{"id": "line", "text": "牌库里的露娜不多了，卖回去才有机会再买来触发登场。"}],
+        }
+        for check in (_check_v04, check_group):
+            for expression in (group["expression"], '卡池剩余["露娜"] < 2'):
+                check({**group, "expression": expression}, [])
+                with self.assertRaisesRegex(ValueError, "缺少局面依据"):
+                    check({**group, "expression": expression + " or 动作.英雄.已觉醒"}, [])
+
     def test_v04_merge_result_can_ground_an_intrinsic_level_threshold(self):
         from check_batch import _check_v04
         group = {

@@ -28,6 +28,10 @@ ARITHMETIC = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.m
 LOG = logging.getLogger(__name__)
 
 
+class AuthoringSyntaxError(ConditionError):
+    """A legacy expression that may be read but cannot be authored."""
+
+
 @lru_cache(maxsize=1)
 def catalog():
     return json.loads(SOURCE.read_text(encoding="utf-8"))
@@ -68,7 +72,7 @@ def _parse(source):
                 raise ConditionError("无效文本字面量", match.start() + 1) from exc
         elif token.startswith("_"):
             raise ConditionError("未声明标识符", match.start() + 1)
-        if token == "." and (not tokens or tokens[-1] in {"(", ",", "and", "or", "not", "in",
+        if token == "." and (not tokens or tokens[-1] in {"(", "[", ",", "and", "or", "not", "in",
                                                            "==", "!=", "<", ">", "<=", ">="}):
             tokens.append("_item")
         tokens.append(token)
@@ -109,12 +113,13 @@ def _facts(node, truth):
 
 
 class _Validator:
-    def __init__(self, event, slot):
+    def __init__(self, event, slot, authoring):
         self.actions = event_fields(event)
         self.slot = slot
+        self.authoring = authoring
         self.auto_guards = set()
 
-    def path_type(self, path, guards, item, *, nil_check=False):
+    def path_type(self, path, guards, item, *, nil_check=False, map_lookup=False):
         root, *fields = path
         if root == "_item":
             kind = "卡牌" if item == "英雄元素" else item
@@ -131,6 +136,9 @@ class _Validator:
                     raise ConditionError("可空对象缺少前置守卫：" + ".".join(prefix))
                 self.auto_guards.add(prefix)
             owner = kind.removesuffix("?")
+            if owner == "map[string]int":
+                kind = "int"
+                continue
             table = self.actions if owner == "动作" else catalog()["types"].get(owner, {})
             if field not in table:
                 raise ConditionError("未声明属性：" + ".".join(path[:index + 1]))
@@ -139,13 +147,20 @@ class _Validator:
                     and (*prefix, "#hero") not in guards):
                 raise ConditionError("英雄专属属性需要卡牌类型守卫：" + ".".join(path[:index + 1]))
             kind = table[field]
-        if item and root != "_item" and kind.removesuffix("?") not in SCALARS and not nil_check:
+        if item and root != "_item" and kind.removesuffix("?") not in SCALARS and not (nil_check or map_lookup):
             raise ConditionError("谓词只能读取外部标量")
         return kind.removesuffix("?") if not nil_check and path in guards else kind
 
     def kind(self, node, guards=frozenset(), item=None):
         if isinstance(node, (ast.Name, ast.Attribute)):
             return self.path_type(_path(node), guards, item)
+        if isinstance(node, ast.Subscript):
+            if self.path_type(_path(node.value), guards, item, map_lookup=True) != "map[string]int":
+                raise ConditionError("下标只能读取 map[string]int")
+            if self.authoring and not (isinstance(node.slice, ast.Constant) and type(node.slice.value) is str):
+                raise AuthoringSyntaxError("卡池剩余的方括号内须使用字符串字面量")
+            self.require(node.slice, "string", guards, item)
+            return "int"
         if isinstance(node, ast.Constant) and type(node.value) in {int, str}:
             return "int" if type(node.value) is int else "string"
         if isinstance(node, ast.List) and all(isinstance(n, ast.Constant) and type(n.value) is str for n in node.elts):
@@ -199,9 +214,14 @@ class _Validator:
     def call(self, node, guards, item):
         name = node.func.id
         count = 1 if name == "len" else 2
-        if name not in FUNCTIONS or len(node.args) != count or item:
+        if name not in FUNCTIONS or len(node.args) != count:
             raise ConditionError("无效函数、参数个数或嵌套聚合：" + name)
-        sequence = self.kind(node.args[0], guards)
+        if self.authoring and item:
+            raise AuthoringSyntaxError("谓词内不支持嵌套聚合")
+        if item and (name not in {"any", "count"} or not isinstance(node.args[0], ast.Attribute)
+                     or _path(node.args[0])[0] != "_item"):
+            raise ConditionError("嵌套聚合只支持 any 和 count 检查当前元素的列表")
+        sequence = self.kind(node.args[0], guards, item)
         if not sequence.startswith("Array<"):
             raise ConditionError(name + " 需要列表")
         if name == "len":
@@ -215,7 +235,8 @@ class _Validator:
                 raise ConditionError("sum 需要元素数值字段")
             self.require(node.args[1], "int", guards, member)
             return "int"
-        self.require(node.args[1], "bool", guards, member)
+        predicate_guards = {path for path in guards if path[0] != "_item"}
+        self.require(node.args[1], "bool", predicate_guards, member)
         return sequence if name == "filter" else "int" if name == "count" else "bool"
 
 
@@ -229,15 +250,41 @@ def _contains(values, value):
     return _UNKNOWN if _UNKNOWN in values else False
 
 
+def _pool_count(mapping, key, *, default):
+    if not isinstance(key, str):
+        return _UNKNOWN
+    if isinstance(mapping, dict):
+        value = mapping.get(key, default)
+    elif mapping is None or mapping is _UNKNOWN:
+        value = default
+    else:
+        return _UNKNOWN
+    return value if type(value) is int else _UNKNOWN
+
+
 def _read(path, state, item):
     if path == ("对局", "比赛阶段"):
         game = state.get("对局")
         return match_stage(game) if isinstance(game, dict) else _UNKNOWN
     root, *keys = path
     value = item if root == "_item" else state.get(root, _UNKNOWN)
+    if root == "卡池剩余" and keys:
+        return _pool_count(value, keys[0], default=0)
     for key in keys:
         if value is None:
             raise ConditionError("读取了 nil 对象：" + ".".join(path))
+        if key == "阿科米亚核心等级" and isinstance(value, dict):
+            level = value.get(key)
+            if level is None:
+                return 0
+            return level if type(level) is int else _UNKNOWN
+        if key == "卡池剩余数量" and isinstance(value, dict):
+            count = value.get(key)
+            return 0 if count is None else count if type(count) is int else _UNKNOWN
+        if key == "站位" and isinstance(value, dict):
+            position = value.get(key)
+            value = {"排": 0, "列": 0, **(position if isinstance(position, dict) else {})}
+            continue
         value = value.get(key, _UNKNOWN) if isinstance(value, dict) else _UNKNOWN
     if keys and keys[-1] == '阵容英雄名列表' and not (isinstance(value, list) and all(isinstance(name, str) for name in value)):
         return _UNKNOWN
@@ -259,6 +306,11 @@ def match_stage(game):
 def _eval(node, state, item=_UNKNOWN):
     if isinstance(node, (ast.Name, ast.Attribute)):
         return None if _is_nil(node) else _read(_path(node), state, item)
+    if isinstance(node, ast.Subscript):
+        mapping = _eval(node.value, state, item)
+        key = _eval(node.slice, state, item)
+        default = 0 if isinstance(node.slice, ast.Constant) else _UNKNOWN
+        return _pool_count(mapping, key, default=default)
     if isinstance(node, ast.Constant):
         return node.value
     if isinstance(node, ast.List):
@@ -284,8 +336,12 @@ def _eval(node, state, item=_UNKNOWN):
             return _UNKNOWN
         if isinstance(node, ast.BinOp) and (type(left) is not int or type(right) is not int):
             return _UNKNOWN
-        if isinstance(node, ast.Compare) and right is not None and not isinstance(node.ops[0], (ast.In, ast.NotIn)) and type(left) is not type(right):
-            return _UNKNOWN
+        if isinstance(node, ast.Compare):
+            if isinstance(node.ops[0], (ast.In, ast.NotIn)):
+                if not isinstance(right, list):
+                    return _UNKNOWN
+            elif right is not None and type(left) is not type(right):
+                return _UNKNOWN
         operation = COMPARISON[type(node.ops[0])] if isinstance(node, ast.Compare) else ARITHMETIC[type(node.op)]
         return operation(left, right)
     name = node.func.id
@@ -294,8 +350,8 @@ def _eval(node, state, item=_UNKNOWN):
         if "_legacy_counts" in state and len(path) == 2 and path[-1] in ("场上英雄列表", "手牌列表"):
             return state["_legacy_counts"].get(path, _UNKNOWN)
     values = _eval(node.args[0], state, item)
-    if values is _UNKNOWN:
-        return values
+    if not isinstance(values, list):
+        return _UNKNOWN
     if name == "len":
         return len(values)
     if name in {"any", "all", "none"}:
@@ -330,8 +386,8 @@ class Expression:
 
 
 @lru_cache(maxsize=4096)
-def compile_expression(event, source, *, slot=False):
-    validator = _Validator(event, slot)
+def compile_expression(event, source, *, slot=False, authoring=False):
+    validator = _Validator(event, slot, authoring)
     if isinstance(source, str) and not source.strip() and not slot:
         return Expression(None, "bool")
     try:
@@ -350,7 +406,7 @@ def compile_expression(event, source, *, slot=False):
 
 
 @lru_cache(maxsize=4096)
-def compile_template(event, text):
+def compile_template(event, text, *, authoring=False):
     parts = []
     pos = 0
     for match in re.finditer(r"\{\{(.*?)\}\}", text, re.S):
@@ -358,7 +414,7 @@ def compile_template(event, text):
         fragment = match[1]
         if any(marker in raw or marker in fragment for marker in ("{{", "}}")):
             raise ConditionError("占位符标记不配对或嵌套")
-        parts.extend((raw, compile_expression(event, fragment, slot=True)))
+        parts.extend((raw, compile_expression(event, fragment, slot=True, authoring=authoring)))
         pos = match.end()
     if "{{" in text[pos:] or "}}" in text[pos:]:
         raise ConditionError("占位符标记不配对")

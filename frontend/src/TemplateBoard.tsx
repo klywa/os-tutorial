@@ -2,7 +2,7 @@ import {keyedTemplateSyntax} from './templateV04';
 import {useEffect,useId,useRef,useState,type PointerEvent} from 'react';
 import {cardCategories} from './cardCatalog';
 import type {TemplateEntityEntry} from './templateEntityIndex';
-import {effectiveReviewStatus,fixedArguments,templateReviewLabel,visibleTemplateUtterances,type TemplateEvent,type TemplateGroup,type UtteranceVisibility} from './templates';
+import {effectiveReviewStatus,fixedArguments,renderUtterance,templateReviewLabel,visibleTemplateUtterances,type TemplateEvent,type TemplateGroup,type UtteranceBindings,type UtteranceVisibility} from './templates';
 import {templateDisplaySections} from './templateDisplayGroups';
 
 export {buildTemplateEntityIndex,type TemplateEntityEntry} from './templateEntityIndex';
@@ -55,7 +55,7 @@ function scrollingParent(board:HTMLElement){
  }
 }
 
-export default function TemplateBoard({groups,events,selected,onSelectionChange,onDetail,byEvent=false,selectionDisabled=false,entity,visibility={hideIgnored:false},scopeName}:{
+export default function TemplateBoard({groups,events,selected,onSelectionChange,onDetail,byEvent=false,selectionDisabled=false,entity,visibility={hideIgnored:false},scopeName,utteranceBindings}:{
  groups:TemplateGroup[];
  events:TemplateEvent[];
  selected:ReadonlySet<string>;
@@ -66,6 +66,7 @@ export default function TemplateBoard({groups,events,selected,onSelectionChange,
  entity?:TemplateEntityEntry;
  visibility?:UtteranceVisibility;
  scopeName?:(id:string)=>string;
+ utteranceBindings?:Record<string,UtteranceBindings>;
 }){
  const board=useRef<HTMLDivElement>(null),drag=useRef<Drag|null>(null),skipClick=useRef(false),scrollFrame=useRef(0);
  const eventsById=new Map(events.map(event=>[event.id,event]));
@@ -144,9 +145,13 @@ export default function TemplateBoard({groups,events,selected,onSelectionChange,
     const parameters=(keyedTemplateSyntax(group.syntax_version)
      ?(group.extra_key??'').split('-').filter(value=>value!=='*')
      :definition?.parameters.map(parameter=>fixed.get(parameter.key))??[...fixed.values()]).filter(Boolean).join(' · ');
+    const utterances=visibleTemplateUtterances(group.utterances,visibility);
+    const preview=utterances.find(row=>row.fixed)??utterances[0];
+    const previewText=preview&&renderUtterance(preview.text,utteranceBindings?.[group.id]);
     return <li key={group.id} data-template-board-row={group.id} className={checked?'selected':undefined}>
      <button type="button" className="template-board-pick" data-template-board-pick={group.id} aria-label={'选择'+group.name}
-      aria-pressed={checked} aria-description={roles?.join('、')} disabled={selectionDisabled} onPointerDown={e=>startDrag(e,group.id)}
+      aria-pressed={checked} aria-description={[roles?.join('、'),previewText].filter(Boolean).join('。')||undefined}
+      disabled={selectionDisabled} onPointerDown={e=>startDrag(e,group.id)}
       onClick={e=>{
        if(e.detail&&skipClick.current){skipClick.current=false;return;}
        onSelectionChange([group.id],!checked);
@@ -170,9 +175,10 @@ export default function TemplateBoard({groups,events,selected,onSelectionChange,
        </small>
       </span>
       <span className="template-board-name" title={group.name}>{group.name}</span>
+      {preview&&<span className={'template-board-utterance'+(preview.fixed?' template-utterance-fixed':'')} title={previewText}>{previewText}</span>}
       {roles?.map(role=><small className="template-board-role" key={role} title={role}>{role}</small>)}
       {group.ignored&&<small className="template-ignored">已忽略</small>}
-      <small className="template-board-count">{visibleTemplateUtterances(group.utterances,visibility).length} 条话术</small>
+      <small className="template-board-count">{utterances.length} 条话术</small>
      </button>
      <button type="button" className="template-board-detail" aria-label={'查看'+group.name+'详情'} onClick={()=>onDetail(group.id)}>详情</button>
     </li>;

@@ -209,6 +209,48 @@ def editor_rule(group, event, entities=None):
     return {'condition_tree':tree,'expression':tree_text(tree),'priority':0,'editor_mode':'tree'}
 
 
+def diagnose_editor_expression(group, event, previous=None):
+    """Recompute the stored diagnostic from the editor's exact expression."""
+    from src.python.condition import ConditionError, validate_expression
+    from template_v04 import KEYED_SYNTAX_VERSIONS, validate_keyed_expression
+    from src.python.condition.v04 import compile_expression, compile_template, validate_key
+
+    value = {key: field for key, field in group.items() if key != 'conditions_error'}
+    same_event = previous is not None and previous.get('event_id') == value.get('event_id')
+    unchanged = same_event and all(previous.get(key) == value.get(key)
+                                   for key in ('expression', 'syntax_version', 'extra_key'))
+    expression = value.get('expression')
+    version = value.get('syntax_version')
+    if not isinstance(expression, str) or len(expression) > 100000:
+        return value
+    keyed = version in KEYED_SYNTAX_VERSIONS
+    if not keyed and version is not None:
+        return value
+    if not keyed:
+        catalog = library_catalog([event])
+    elif isinstance(value.get('utterances'), list):
+        prior = {row['id']: row['text'] for row in previous.get('utterances', [])} if same_event else {}
+        for row in value['utterances']:
+            if isinstance(row, dict) and isinstance(row.get('id'), str) and isinstance(row.get('text'), str):
+                if prior.get(row['id']) != row['text']:
+                    compile_template(event['name'], row['text'], authoring=True)
+    if unchanged and previous.get('conditions_error'):
+        value['conditions_error'] = previous['conditions_error']
+        return value
+    try:
+        if keyed:
+            validate_keyed_expression(event['name'], value.get('extra_key'), expression, version)
+            if not unchanged:
+                compile_expression(event['name'], expression, authoring=True)
+        else:
+            validate_expression(event['name'], expression, catalog)
+    except ConditionError as error:
+        if keyed:
+            validate_key(event['name'], value.get('extra_key'))
+        value['conditions_error'] = str(error)
+    return value
+
+
 def validate_rule(group, event):
     if not RULE_FIELDS.intersection(group):
         return
@@ -231,5 +273,6 @@ def validate_rule(group, event):
         if mode=='tree' and generated!=expr: raise ValueError('条件树与正式文本不一致')
     elif mode=='tree':
         raise ValueError('条件树缺失')
-    validate_expression(event['name'],expr,library_catalog([event]))
+    if not group.get('conditions_error'):
+        validate_expression(event['name'],expr,library_catalog([event]))
 

@@ -1,11 +1,12 @@
 import {invalidDirectPaths,TemplateUtteranceSlots} from './TemplateUtteranceSlots';
 import {UtteranceLength} from './TemplateUtterances';
-import {effectiveExpression,orderTemplateEvents,templateExplanationFields,templateGameModes,templateRangeValues,upgradeKeyedGroup} from './templates';
+import {effectiveExpression,groupDiffKeys,orderTemplateEvents,templateExplanationFields,templateGameModes,templateRangeValues} from './templates';
 import {seasons} from './seasons';
 import {keyedTemplateSyntax,registeredEvent,slotToken,wildcardKey} from './templateV04';
 import {TemplateConditionPreview} from './TemplateConditionPreview';
 import ConditionTextEditor from './ConditionTextEditor';
-import {resolveConditionEdit} from './templateConditionText';
+import {conditionExpressionError,resolveConditionDraft} from './templateConditionText';
+import {prepareConditionDraftGroup} from './conditionDiagnostics';
 import TemplateScopeFields from './TemplateScopeFields';
 import {fileTemplateScopeName} from './templateFile';
 import TemplateRuleEditor from './TemplateRuleEditor';
@@ -16,6 +17,7 @@ import {categoryNames,EntityChip,ReadingCards,useCards} from './EntityCards';
 import TemplateGroupCardFrame,{TemplateCardUtterances} from './TemplateGroupCardFrame';
 import TemplateCardTrigger from './TemplateCardTrigger';
 import TemplateInlineMetadata from './TemplateInlineMetadata';
+import {TemplateRangeChoices} from './TemplateRangeFields';
 import {canonicalTemplateName,changeTemplateArgument} from './templateInlineTrigger';
 import {detectTemplateCardReferences} from './templateEntityIndex';
 import NewTemplateParameter from './NewTemplateParameter';
@@ -72,19 +74,6 @@ function TemplateTagInput({tags,onChange,label='标签'}:{tags:string[];onChange
  </div>;
 }
 
-function TemplateRangeChoices({label,options,selected,onChange}:{
- label:string;options:readonly string[];selected:string[];onChange:(values:string[])=>void;
-}){
- return <div className="template-range-choices" role="group" aria-label={label}>
-  <span>{label}</span>
-  {options.map(option=><label key={option}>
-   <input type="checkbox" checked={selected.includes(option)}
-    onChange={event=>onChange(options.filter(value=>value===option?event.target.checked:selected.includes(value)))}/>
-   {option}
-  </label>)}
- </div>;
-}
-
 function trimRange(value:TemplateRange|undefined):TemplateRange|undefined{
  if(!Array.isArray(value))return value?.trim();
  const values=value.map(item=>item.trim()).filter(Boolean);
@@ -92,7 +81,7 @@ function trimRange(value:TemplateRange|undefined):TemplateRange|undefined{
 }
 
 export type TemplateEditorScratch={draft?:TemplateGroup;conditionText?:string;addedParameters?:TemplateParameter[];parameterAdding?:boolean;resolve?:boolean;error?:string;busy?:boolean;onComplete?:()=>void};
-export default function TemplateEditor({group,review=false,creating=false,embedded=false,localFile=false,allowEventParameters=true,scopeName,entities:archivedEntities=[],conditionLinks={},catalog,events,players,lineups,annotator,onSave,onSaveAndApprove,onClose,onDirty,onOpenEventSettings,formalConflict,scratch}:{group:TemplateGroup;scratch?:TemplateEditorScratch;review?:boolean;creating?:boolean;embedded?:boolean;localFile?:boolean;allowEventParameters?:boolean;scopeName?:(id:string|null)=>string;catalog?:ConditionCatalog;entities?:{id:string;name:string}[];conditionLinks?:Record<string,{id:string;name:string}[]>;events:TemplateEvent[];players:Entity[];lineups:Note[];annotator:boolean;onSave:(group:TemplateGroup,event?:TemplateEvent,resolve?:boolean)=>Promise<void>;onSaveAndApprove?:(group:TemplateGroup,event?:TemplateEvent,resolve?:boolean)=>Promise<void>;formalConflict?:string;onClose:()=>void;onDirty?:(dirty:boolean)=>void;onOpenEventSettings?:()=>void}){
+export default function TemplateEditor({group,review=false,creating=false,embedded=false,localFile=false,allowEventParameters=true,scopeName,entities:archivedEntities=[],conditionLinks={},catalog,events,players,lineups,annotator,onSave,onSaveAllConditions,onSaveAndApprove,onClose,onDirty,onOpenEventSettings,formalConflict,scratch}:{group:TemplateGroup;scratch?:TemplateEditorScratch;review?:boolean;creating?:boolean;embedded?:boolean;localFile?:boolean;allowEventParameters?:boolean;scopeName?:(id:string|null)=>string;catalog?:ConditionCatalog;entities?:{id:string;name:string}[];conditionLinks?:Record<string,{id:string;name:string}[]>;events:TemplateEvent[];players:Entity[];lineups:Note[];annotator:boolean;onSave:(group:TemplateGroup,event?:TemplateEvent,resolve?:boolean)=>Promise<void>;onSaveAllConditions?:(group:TemplateGroup)=>Promise<void>;onSaveAndApprove?:(group:TemplateGroup,event?:TemplateEvent,resolve?:boolean)=>Promise<void>;formalConflict?:string;onClose:()=>void;onDirty?:(dirty:boolean)=>void;onOpenEventSettings?:()=>void}){
  const [draft,setDraft]=useState(()=>scratch?.draft??structuredClone(group)),[busy,setBusy]=useState(!!scratch?.busy),[error,setError]=useState(scratch?.error??'');const cards=useCards(),lastText=useRef<HTMLTextAreaElement|null>(null);
  const utteranceSection=useRef<HTMLElement>(null);
  const [conditionText,setConditionText]=useState(scratch?.conditionText);
@@ -136,13 +125,18 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
  const v04=keyedTemplateSyntax(draft.syntax_version);
  const boundName=(id:string|null)=>id?(fileTemplateScopeName('player',id)??fileTemplateScopeName('lineup',id)??players.find(row=>row.id===id)?.name??lineups.find(row=>row.id===id)?.title??archivedEntities.find(row=>row.id===id)?.name??scopeName?.(id)??id):null;
  const conditionDraft=v04&&conditionText!==undefined
-  ?{...draft,...resolveConditionEdit(conditionText,draft,id=>boundName(id)??id,{fileMode:localFile,players,lineups})}:draft;
+  ?{...draft,...resolveConditionDraft(conditionText,draft,event,id=>boundName(id)??id,{fileMode:localFile,players,lineups})}:draft;
  const detectedCards=useMemo(()=>creating&&event?detectTemplateCardReferences(conditionDraft,event,cards,catalog):[],
  [creating,event,cards,catalog,draft.id,draft.syntax_version,draft.extra_key,draft.expression,draft.conditions,conditionText]);
- const preview=effectiveExpression(boundName(draft.scope.player_id),boundName(draft.scope.lineup_note_id),draft.expression??renderRule(draft.condition_tree??emptyTree()),draft.syntax_version);
+ const body=draft.expression??renderRule(draft.condition_tree??emptyTree());
+ const preview=draft.conditions_error?body:effectiveExpression(boundName(draft.scope.player_id),boundName(draft.scope.lineup_note_id),body,draft.syntax_version);
+ const conditionError=!v04?undefined:conditionText!==undefined?conditionDraft.conditions_error:
+  (draft.extra_key===group.extra_key?draft.conditions_error:undefined)??conditionExpressionError(preview,event,draft);
  const wordingBriefLength=Array.from(draft.wording_brief??'').length;
  const explanationLength=Array.from(draft.explanation??'').length;
- async function save(approve:boolean){if(busy)return;setError('');try{
+ const onlyConditionEdits=!addedParameters.length&&!parameterAdding&&draft.extra_key===group.extra_key&&
+  groupDiffKeys(group,draft).every(key=>key==='rule'||key==='scope');
+ async function save(action?:string){if(busy||action==='all'&&!onlyConditionEdits)return;setError('');try{
   if(explanationLength>templateExplanationLimit)throw new Error('说明与依据最多可填写 300 字');
   if(parameterAdding)throw new Error('请先添加事件参数，或取消新增参数');
   if(!creating&&!draft.name.trim())throw new Error('请填写模板组名称');if(!event)throw new Error('请选择事件');if(!draft.utterances.length||draft.utterances.some(u=>!u.text.trim()))throw new Error('至少填写一条完整话术');
@@ -155,12 +149,13 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
    if(invalid.length)throw new Error('话术引用需要可用的单值路径：'+[...new Set(invalid)].join('、'));
   }
   setSaving(true);
-  const value=upgradeKeyedGroup({...conditionDraft,
+  const value=prepareConditionDraftGroup({...conditionDraft,
    name:creating?(canonicalTemplateName(conditionDraft,event)??event.name):draft.name.trim(),
    related_entities:creating?[...new Map([...draft.related_entities,...detectedCards].map(card=>[card.id,card])).values()]:draft.related_entities,
-   version:trimRange(draft.version),mode:trimRange(draft.mode),conditions},event.name);
+   version:trimRange(draft.version),mode:trimRange(draft.mode),conditions},event,group);
   const addedEvent=addedParameters.length?event:undefined;
-  if(approve&&onSaveAndApprove)await onSaveAndApprove(value,addedEvent,!!formalConflict&&resolve);
+  if(action==='all'&&onSaveAllConditions)await onSaveAllConditions(value);
+  else if(action==='approve'&&onSaveAndApprove)await onSaveAndApprove(value,addedEvent,!!formalConflict&&resolve);
   else await onSave(value,addedEvent,!!formalConflict&&resolve);onDirty?.(false);onClose();
  }catch(e){const message=(e as Error).message;if(scratch)scratch.error=message;setError(message);}finally{setSaving(false);}}
  const entities=deriveTemplateEntities(creating?{...conditionDraft,related_entities:[...draft.related_entities,...detectedCards]}:draft,
@@ -178,7 +173,7 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
   setConditionText(undefined);
   setAddedParameters([]);
   setParameterAdding(false);
-  patch({event_id:eventId,conditions:[],condition_tree:v04?null:emptyTree(),expression:'',editor_mode:v04?'text':'tree',extra_key:extraKey});
+  patch({event_id:eventId,conditions:[],conditions_error:undefined,condition_tree:v04?null:emptyTree(),expression:'',editor_mode:v04?'text':'tree',extra_key:extraKey});
  }
  const eventField=<label>触发事件<select data-dialog-initial-focus={creating?'':undefined} value={draft.event_id} onChange={e=>changeEvent(e.target.value)}>
    <option value="">选择事件</option>{availableEvents.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
@@ -213,7 +208,7 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
  {v04?<section>
   {!embedded&&!creating&&<>{keyField}<small>具体键段已锁定的参数不再写入条件。用 * 表示通配。</small></>}
   <div>{creating?<h3>完整触发条件</h3>:<span>条件表达式</span>}<ConditionTextEditor key={draft.event_id} label="条件表达式" rows={5} value={conditionText??preview}
-   config={{event,catalog,v04:true}} onChange={value=>setConditionText(value===preview?undefined:value)}/></div>
+   config={{event,catalog,v04:true}} conditionError={conditionError} onChange={value=>setConditionText(value===preview?undefined:value)}/></div>
   {!creating&&<TemplateConditionPreview expression={conditionText??preview}/>}
  </section>:<TemplateRuleEditor key={draft.event_id} preview={preview} draft={draft} event={event} catalog={catalog} patch={patch}/>}
  {allowEventParameters&&!v04&&<button type="button" disabled={!event||parameterAdding} onClick={()=>setParameterAdding(true)}>＋ 新增事件参数</button>}
@@ -264,7 +259,7 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
   utterances={<TemplateCardUtterances sectionRef={utteranceSection} heading="全部话术"
    caption={'每条等概率 · 共 '+draft.utterances.length+' 条'} action={addUtterance}>{utterances}</TemplateCardUtterances>}
  />;
- const form=<form aria-label={embedded?title:undefined} className={creating?'template-form template-create-form':'template-form'} onSubmit={e=>{e.preventDefault();void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='approve');}}>
+ const form=<form aria-label={embedded?title:undefined} className={creating?'template-form template-create-form':'template-form'} onSubmit={e=>{e.preventDefault();void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')??undefined);}}>
  <fieldset disabled={busy}>
  {creating?card:<>
   <div className="template-form-grid">{identity}{scopeFields}</div>
@@ -275,7 +270,8 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
  </div>}
   {conditions}<section ref={utteranceSection}>{utterances}</section>{relatedCards}
  </>}
- {error&&<p role="alert" className="error">{error}</p>}<footer><button type="button" onClick={close}>取消</button><button className="primary" disabled={busy}>{busy?'保存中…':review?(onSaveAndApprove?'保存提案':annotator?'保存提案修改':'保存审核稿'):annotator?'提交修改提案':'保存模板'}</button>{onSaveAndApprove&&<button type="submit" value="approve" className="primary" disabled={busy}>保存并采纳本组</button>}</footer></fieldset></form>;
+ {error&&<p role="alert" className="error">{error}</p>}<footer><button type="button" onClick={close}>取消</button><button className="primary" disabled={busy}>{busy?'保存中…':review?(onSaveAndApprove?'保存提案':annotator?'保存提案修改':'保存审核稿'):annotator?'提交修改提案':'保存模板'}</button>{onSaveAllConditions&&<button type="submit" value="all" disabled={busy||!onlyConditionEdits}
+  title={!onlyConditionEdits?'请先保存模板的其他改动，再批量修改条件。':undefined}>在所有模板组中保存</button>}{onSaveAndApprove&&<button type="submit" value="approve" className="primary" disabled={busy}>保存并采纳本组</button>}</footer></fieldset></form>;
  if(embedded)return form;
  return <TemplateDialog title={title} onClose={close} wide
   className={creating?'template-detail-panel template-browse-popup template-create-dialog':undefined}>

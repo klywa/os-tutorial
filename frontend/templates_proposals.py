@@ -186,6 +186,7 @@ class TemplateProposals:
                 changes=prepare(base)
             inherited=set()
             if workflow_source=='editor':
+                changes=group_edit.diagnose_editor_changes(base,changes)
                 if not inline_trigger:
                     changes=group_edit.fork_direct_changes(base,changes)
                 changes,inherited=library.related_copy_changes(base,changes)
@@ -334,6 +335,8 @@ class TemplateProposals:
                 or len({(c['kind'],c['id']) for c in changes})!=len(changes)):
                 raise ValueError('审批内容必须对应所选提案')
             current=library.snapshot(self.root)
+            if item.get('workflow_source')=='editor' and 'changes' in data:
+                changes=group_edit.diagnose_editor_changes(current,changes,selected)
             before=_records(item['base'],selected)
             actual=_records(current,selected)
             conflicts={key:json_store.digest(record) for key,record in actual.items() if record!=before[key]}
@@ -562,6 +565,9 @@ class TemplateProposals:
             if base!=actual:raise Conflict('原模板组已变化，请先核对再删除。')
             change={'kind':'group','action':'delete','id':gid} if actual else None
         else:
+            from template_rules import diagnose_editor_expression
+            if 'group' in operation and (proposed or event):
+                draft=diagnose_editor_expression(draft,proposed or event,working)
             draft=group_edit.merge_group(base,actual,draft,proposed or event,resolve is not None)
             if actual and group_edit.identity_changed(actual,draft,events.get(actual['event_id']),proposed or event):
                 if actor['role'] not in ('admin','annotator'):

@@ -1,15 +1,18 @@
 import TemplateRelatedCopy,{type RelatedCopyChoice} from './TemplateRelatedCopyMenu';
 import {relatedCopy,relatedDisplayRows,relatedEventDefinition,relatedTargets} from './templateRelatedCopy';
+import {planRelatedUtteranceSave,relatedUtteranceWrites} from './templateRelatedUtterances';
+import {relatedConditionGroups,relatedConditionWrites} from './templateRelatedConditions';
 import {templateConditionLength,templateDisplayExpression,templateDisplaySections,templateRelatedSection} from './templateDisplayGroups';
-import {catalogV04,currentTemplateSyntax,keyedTemplateSyntax,registeredEvent,validateKeyedCondition,validateV04Template,wildcardKey} from './templateV04';
+import {catalogV04,currentTemplateSyntax,keyedTemplateSyntax,registeredEvent,validateExtraKey,validateV04Template,wildcardKey} from './templateV04';
 import TemplateInlineChoice from './TemplateInlineChoice';
 import {canEditTemplateArgument,canonicalTemplateName,changeTemplateArgument,copyConditionExpression,moveTemplateEvent,sameCopyCondition,startTemplateEventCopy,templateCardGroups,templateTriggerParameters} from './templateInlineTrigger';
 import {createPortal} from 'react-dom';
 import {TemplateConditionPreview} from './TemplateConditionPreview';
 import TemplateGroupName from './TemplateGroupName';
 import type {TemplateScopeOptions} from './TemplateScopeFields';
-import {resolveConditionEdit} from './templateConditionText';
+import {conditionExpressionError,resolveConditionDraft} from './templateConditionText';
 import TemplateInlineMetadata from './TemplateInlineMetadata';
+import {TemplateInlineRange} from './TemplateRangeFields';
 import {TemplateMetadataChoices} from './MetadataSuggestions';
 import TemplateBatchMetadata from './TemplateBatchMetadata';
 import {loadTemplateWarnings} from './TemplateWarnings';
@@ -40,9 +43,9 @@ import TemplateTraceDialog from './TemplateTraceDialog';
 import {detailFileName,loadTemplateTrace,type LoadedTrace} from './templateTrace';
 import TemplateBrowsePopup from './TemplateBrowsePopup';
 import TemplateRevisions,{TemplateOfficialDescriptions} from './TemplateRevisions';
-import {assertNoNewGroupErrors,fileDeliveryDocument,fileImportDocument,fixEditedLocalUtterances,parseTemplateFile,pickTemplateDirectory,readTemplateFile,reviewLocalGroup,saveTemplateFile,templateFilesInDirectory,templateGroupSeasons,updateLocalComment,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument,type LocalDirectoryHandle,type LocalFileHandle,type LocalTemplateComment,type OfficialTemplateCatalog,type TemplateFile} from './templateFile';
-import {recentTemplateFiles,rememberRecentTemplateFile,sameTemplateFile,type RecentTemplateFile} from './templateRecentFiles';
-import {applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateFilterCount,templateGroupVisible,lineupPlayer,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeText,templateRangeValues,templateSearchTerms,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
+import {assertNoNewGroupErrors,fileDeliveryDocument,fileImportDocument,fixEditedLocalUtterances,parseTemplateFile,pickTemplateDirectory,readTemplateFile,reviewLocalGroup,saveTemplateFile,templateFilesInDirectory,templateGroupSeasons,templateGroupsForView,updateLocalComment,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument,type LocalDirectoryHandle,type LocalFileHandle,type LocalTemplateComment,type OfficialTemplateCatalog,type TemplateFile} from './templateFile';
+import {recentTemplateDirectory,recentTemplateFiles,rememberRecentTemplateFile,rememberTemplateDirectory,sameTemplateFile,type RecentTemplateFile} from './templateRecentFiles';
+import {applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateFilterCount,templateGroupVisible,lineupPlayer,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeValues,templateGameModes,templateSearchTerms,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
 import type {Note,Options} from './types';
 import './templates.css';
 
@@ -81,7 +84,11 @@ type GroupEditorOperation={group?:TemplateGroup;event?:TemplateEvent;status?:Tem
  delete?:boolean;ignore?:{id:string;value:boolean};fixed?:{id:string;value:boolean};resolve_conditions?:string};
 type EditFlag='ignored'|'fixed';
 type FlagIntent={value:boolean;confirmed:boolean;error?:string;retry:()=>void};
-type CardEditor={base:TemplateGroup;proposal?:TemplateProposalPreview;scratch:TemplateEditorScratch};
+type CardEditor={base:TemplateGroup;proposal?:TemplateProposalPreview;conditionPeers?:TemplateGroup[];scratch:TemplateEditorScratch};
+type CardMetadataField=TemplateMetadataField|'version'|'mode';
+function setCardMetadata(group:TemplateGroup,field:CardMetadataField,values:string[]):TemplateGroup{
+ return {...group,[field]:field==='mode'&&!values.length?undefined:values};
+}
 function groupFields(before:TemplateGroup,after:TemplateGroup){
  const set:Partial<TemplateGroup>={},remove:string[]=[];
  for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
@@ -112,20 +119,19 @@ type InlineTriggerEditing={events:string[];saveEvent:(name:string)=>Promise<void
 type CopyKind='event'|'condition';
 type CopyDraft={kind:CopyKind;source:TemplateGroup;group:TemplateGroup;view:string;popupKey?:string;target?:TemplateEvent;error?:string;busy?:boolean};
 
-export function TemplateGroupCard({group,event,catalog,utteranceBindings,entities:archivedEntities=[],scopeName,editable,onEdit,onSaveName,onSaveMetadata,metadataLocked=false,onCopy,relatedCopyOptions,onRelatedCopy,onDelete,onExport,onTrace,onFeedback,commentCounts,lastActivity,onRevisions,onReviewStatus,reviewPending,canFinalReview=false,onToggleIgnored,onToggleFixed,savingIgnore,warning,onConfirm,onSaveUtterances,utteranceDrafts,onUtteranceDraftsChanged,flagFeedback,conditionEditor,onSaveExpression,scopeOptions,annotator=false,interactionLocked=false,fileMode=false,allowExport=true,workflow,proposal,proposalControl,originalGroup,inlineTrigger,conditionVariant=false}:{group:TemplateGroup;event?:TemplateEvent;catalog?:ConditionCatalog;utteranceBindings?:UtteranceBindings;entities?:TemplateEntity[];scopeName:(id:string|null)=>string;editable:boolean;onEdit:()=>void;onSaveName?:(name:string)=>Promise<void>;onSaveMetadata?:(field:'tags'|'batch',values:string[])=>Promise<void>;metadataLocked?:boolean;onCopy?:(kind:CopyKind)=>void;relatedCopyOptions?:()=>RelatedCopyChoice[];onRelatedCopy?:(event:string)=>void;onDelete?:()=>void;onExport?:()=>void;onTrace?:()=>void;onFeedback?:(id?:string)=>void;commentCounts?:Record<string,number>;lastActivity?:Activity;onRevisions?:()=>void;onReviewStatus?:(status:TemplateReviewStatus|null)=>void;reviewPending?:PendingReview;canFinalReview?:boolean;onToggleIgnored?:(utteranceId?:string)=>void;onToggleFixed?:(utteranceId:string)=>void;savingIgnore?:{group:boolean;rows:string[]};warning?:TemplateWarning;onConfirm?:()=>void;onSaveUtterances?:(change:UtteranceChange)=>Promise<void>;utteranceDrafts?:UtteranceDraftStore;onUtteranceDraftsChanged?:()=>void;flagFeedback?:(id:string,field:EditFlag)=>UtteranceFlagFeedback|undefined;conditionEditor?:ReactNode;onSaveExpression?:(value:string,scope:TemplateGroup['scope'])=>Promise<void>;scopeOptions?:TemplateScopeOptions;annotator?:boolean;interactionLocked?:boolean;fileMode?:boolean;allowExport?:boolean;workflow?:ReactNode;proposal?:CardProposal;proposalControl?:ProposalControl;originalGroup?:TemplateGroup;inlineTrigger?:InlineTriggerEditing;conditionVariant?:boolean}){
+export function TemplateGroupCard({group,event,catalog,utteranceBindings,entities:archivedEntities=[],scopeName,editable,onEdit,onSaveName,onSaveMetadata,metadataLocked=false,onCopy,relatedCopyOptions,onRelatedCopy,onDelete,onExport,onTrace,onFeedback,commentCounts,lastActivity,onRevisions,onReviewStatus,reviewPending,canFinalReview=false,onToggleIgnored,onToggleFixed,savingIgnore,warning,onConfirm,onSaveUtterances,hasSameConditionPeers,utteranceDrafts,onUtteranceDraftsChanged,flagFeedback,conditionEditor,onSaveExpression,scopeOptions,annotator=false,interactionLocked=false,fileMode=false,allowExport=true,workflow,proposal,proposalControl,originalGroup,inlineTrigger,conditionVariant=false}:{group:TemplateGroup;event?:TemplateEvent;catalog?:ConditionCatalog;utteranceBindings?:UtteranceBindings;entities?:TemplateEntity[];scopeName:(id:string|null)=>string;editable:boolean;onEdit:()=>void;onSaveName?:(name:string)=>Promise<void>;onSaveMetadata?:(field:CardMetadataField,values:string[])=>Promise<void>;metadataLocked?:boolean;onCopy?:(kind:CopyKind)=>void;relatedCopyOptions?:()=>RelatedCopyChoice[];onRelatedCopy?:(event:string)=>void;onDelete?:()=>void;onExport?:()=>void;onTrace?:()=>void;onFeedback?:(id?:string)=>void;commentCounts?:Record<string,number>;lastActivity?:Activity;onRevisions?:()=>void;onReviewStatus?:(status:TemplateReviewStatus|null)=>void;reviewPending?:PendingReview;canFinalReview?:boolean;onToggleIgnored?:(utteranceId?:string)=>void;onToggleFixed?:(utteranceId:string)=>void;savingIgnore?:{group:boolean;rows:string[]};warning?:TemplateWarning;onConfirm?:()=>void;onSaveUtterances?:(change:UtteranceChange,all?:boolean)=>Promise<void>;hasSameConditionPeers?:boolean;utteranceDrafts?:UtteranceDraftStore;onUtteranceDraftsChanged?:()=>void;flagFeedback?:(id:string,field:EditFlag)=>UtteranceFlagFeedback|undefined;conditionEditor?:ReactNode;onSaveExpression?:(value:string,scope:TemplateGroup['scope'],conditionError?:string,all?:boolean)=>Promise<void>;scopeOptions?:TemplateScopeOptions;annotator?:boolean;interactionLocked?:boolean;fileMode?:boolean;allowExport?:boolean;workflow?:ReactNode;proposal?:CardProposal;proposalControl?:ProposalControl;originalGroup?:TemplateGroup;inlineTrigger?:InlineTriggerEditing;conditionVariant?:boolean}){
  const cards=useCards(),entities=deriveTemplateEntities(group,event,cards,archivedEntities);
  const explanations=templateExplanationFields.flatMap(([field,label])=>group[field]?.trim()?[{label,text:group[field]!}]:[]);
  const entries=explanations.length?explanations:group.explanation?.trim()?[{text:group.explanation}]:[];
  const expression=templateDisplayExpression(group,scopeName);
- const expressionEdit=editable&&onSaveExpression&&(group.expression!==undefined||!group.conditions.length)?{
-  value:expression,
-  save:(value:string)=>{
-   if(keyedTemplateSyntax(group.syntax_version)&&event)
-    validateKeyedCondition(event.name,group.extra_key??'',value,group.syntax_version);
-   const next=resolveConditionEdit(value,group,scopeName,{...scopeOptions,fileMode});
-   return onSaveExpression(next.expression,next.scope);
-  },
- }:undefined;
+ const expressionEdit=editable&&onSaveExpression&&(group.expression!==undefined||!group.conditions.length)?(()=>{
+  const save=(value:string,all=false)=>{
+   const next=resolveConditionDraft(value,group,event,scopeName,{...scopeOptions,fileMode});
+   return onSaveExpression(next.expression,next.scope,next.conditions_error,all);
+  };
+  return {value:expression,diagnose:(value:string)=>conditionExpressionError(value,event,group,value!==expression),
+   save,saveAll:hasSameConditionPeers?(value:string)=>save(value,true):undefined};
+ })():undefined;
  const originalExpression=originalGroup&&templateDisplayExpression(originalGroup,scopeName);
  const removedExpression=!!(proposal?.fields.has('rule')&&originalExpression&&!expression);
  const changed=(...fields:string[])=>proposal&&(proposal.newGroup||fields.some(field=>proposal.fields.has(field)))?true:undefined;
@@ -159,10 +165,15 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
   </>}
   metadata={<>
    {!conditionVariant&&<span data-proposal-change={changed('event_id','event')}>{eventField('编辑事件名称',event?.name??group.event_id)}</span>}
-    {(['version','mode'] as const).map(field=>{
-     const value=templateRangeText(group[field]),original=templateRangeText(originalGroup?.[field]);
-     return (value||changed(field)&&original)&&<span key={field} data-proposal-change={changed(field)}>{value||deletedLabel(original)}</span>;
-    })}
+    <span data-proposal-change={changed('version')}>
+     <TemplateInlineRange label="适用赛季" values={templateGroupSeasons(group)} options={seasons} emptyLabel="S1" required
+      disabled={metadataLocked} onSave={editable&&onSaveMetadata?values=>onSaveMetadata('version',values):undefined}/>
+    </span>
+    <span data-proposal-change={changed('mode')}>
+     <TemplateInlineRange label="适用模式" values={templateRangeValues(group.mode)}
+      options={[...new Set([...templateGameModes,...templateRangeValues(group.mode)])]} emptyLabel="未指定模式"
+      disabled={metadataLocked} onSave={editable&&onSaveMetadata?values=>onSaveMetadata('mode',values):undefined}/>
+    </span>
     <TemplateInlineMetadata label="标签" values={group.tags??[]} proposalPrevious={changed('tags')?originalGroup?.tags??[]:undefined} disabled={metadataLocked} onSave={editable&&onSaveMetadata?values=>onSaveMetadata('tags',values):undefined}/>
     <TemplateInlineMetadata label="批次" values={group.batch??[]} proposalPrevious={changed('batch')?originalGroup?.batch??[]:undefined} disabled={metadataLocked} onSave={editable&&onSaveMetadata?values=>onSaveMetadata('batch',values):undefined}/>
     {keyedTemplateSyntax(group.syntax_version)&&<span>额外信息键 {group.extra_key||'（空）'}</span>}
@@ -221,12 +232,13 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
    editable={editable||!!proposalControl?.onSaveUtterance} annotator={annotator} disabled={false} savingIgnoreIds={savingIgnore?.rows}
    onToggleIgnored={onToggleIgnored} onToggleFixed={onToggleFixed}
    onSave={proposalControl?.onSaveUtterance?change=>proposalControl.onSaveUtterance!(change,false):onSaveUtterances}
+   allowSaveAll={hasSameConditionPeers&&!group.conditions_error&&!proposalControl?.onSaveUtterance}
    onSaveAndApprove={proposalControl?.onSaveUtterance&&proposalControl.onApprove?change=>proposalControl.onSaveUtterance!(change,true):undefined}
    proposalEditing={!!proposal} draftStore={utteranceDrafts} onDraftsChanged={onUtteranceDraftsChanged} flagFeedback={flagFeedback} proposal={proposal&&{fields:proposal.fields,removed:proposal.removedUtterances,all:proposal.newGroup}}/>}
   details={workflow&&<TemplateOfficialDescriptions group={group}/>} />;
 }
 
-import type {Season} from './seasons';
+import {seasons,type Season} from './seasons';
 type IgnoreChange={groupId:string;utteranceId?:string;ignored:boolean};
 function canDeliver(group:TemplateGroup){
  return !group.ignored&&group.utterances.some(row=>!row.ignored);
@@ -252,15 +264,18 @@ const emptyView:View={filters:emptyTemplateFilters,entityKey:'',byEntity:false,c
 const emptyLineupView:LineupView={active:false,lineup:'',player:'',query:''};
 const templatePath=(season:Season,suffix='')=>'templates'+suffix+(suffix.includes('?')?'&':'?')+'season='+season;
 
-export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDirty,onBusyChange,season='S1',source='database',gameMode,workspace}:{season?:Season;source?:'database'|'file';gameMode?:TemplateGameMode;notes:Note[];options:Options;onDirty?:(dirty:boolean)=>void;onDocumentNoteDirty?:(dirty:boolean)=>void;onBusyChange?:(busy:boolean)=>void;workspace?:TemplateWorkspaceState}){
+export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDirty,onBusyChange,season='S1',allSeasons=false,source='database',gameMode,workspace}:{season?:Season;allSeasons?:boolean;source?:'database'|'file';gameMode?:TemplateGameMode;notes:Note[];options:Options;onDirty?:(dirty:boolean)=>void;onDocumentNoteDirty?:(dirty:boolean)=>void;onBusyChange?:(busy:boolean)=>void;workspace?:TemplateWorkspaceState}){
  const [legacy,setLegacy]=useState<TemplateSnapshot|null>(null),[showLegacy,setShowLegacy]=useState(false);
- const {session}=useAuth(),fileMode=source==='file',legacyMode=!fileMode&&season==='S2'&&showLegacy&&!!legacy?.groups.length;
+ const {session}=useAuth(),fileMode=source==='file',legacyMode=!fileMode&&!allSeasons&&season==='S2'&&showLegacy&&!!legacy?.groups.length;
  const admin=session.role==='admin',annotator=session.role==='annotator',reviewer=!legacyMode&&(admin||session.role==='quality'),editable=reviewer||!legacyMode&&annotator;
  const canManage=editable&&(fileMode||admin||annotator);
  const cards=useCards();
  const [database,setDatabase]=useState<TemplateSnapshot|null>(null),[opened,setOpened]=useState<OpenFile|null>(()=>workspace?.opened??null);
  const [traceGroup,setTraceGroup]=useState<TemplateGroup|null>(null);
  const [fileChoice,setFileChoice]=useState<FileChoice>();
+ const currentFolder=useRef<LocalDirectoryHandle|undefined>(undefined);
+ const folderRevision=useRef(0);
+ const [folder,setFolder]=useState<{directory:LocalDirectoryHandle;files?:LocalFileHandle[]}>();
  const [traceCache]=useState<NonNullable<TemplateWorkspaceState['traces']>>(()=>workspace?.traces??new WeakMap());
  useEffect(()=>{if(workspace)workspace.traces=traceCache;},[workspace,traceCache]);
  const openedFile=useRef(opened);
@@ -314,7 +329,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   if(workspace)workspace.opened=file;
   setOpened(file);
  }
- const viewKey=(legacyMode?'legacy':source)+':'+season,view=views[viewKey]??emptyView,{filters,entityKey,byEntity,compact,selected}=view;
+ const viewKey=(legacyMode?'legacy':source)+':'+(allSeasons?'all':season),view=views[viewKey]??emptyView,{filters,entityKey,byEntity,compact,selected}=view;
  const changeView=(update:(current:View)=>View)=>setViews(current=>({...current,[viewKey]:update(current[viewKey]??emptyView)}));
  const setFilters=(update:TemplateFilters|((current:TemplateFilters)=>TemplateFilters))=>changeView(current=>({...current,filters:typeof update==='function'?update(current.filters):update}));
  const selectGroups=(ids:string[],checked:boolean)=>changeView(current=>{
@@ -345,6 +360,30 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   void recentTemplateFiles().then(items=>{if(active)setRecentFiles(items);});
   return ()=>{active=false;};
  },[fileMode]);
+ useEffect(()=>{
+  if(!fileMode||opened)return;
+  const revision=folderRevision.current;
+  let active=true;
+  const isCurrent=()=>active&&revision===folderRevision.current;
+  async function restoreFolder(){
+   const directory=currentFolder.current??await recentTemplateDirectory()??
+    (await recentTemplateFiles()).find(entry=>entry.directory)?.directory;
+   if(!directory||!isCurrent())return;
+   currentFolder.current=directory;
+   try{
+    if(directory.queryPermission&&await directory.queryPermission({mode:'read'})!=='granted'){
+     if(isCurrent())setFolder({directory});
+     return;
+    }
+    const files=await templateFilesInDirectory(directory,'modified');
+    if(isCurrent())setFolder({directory,files});
+   }catch{
+    if(isCurrent())setFolder({directory});
+   }
+  }
+  void restoreFolder();
+  return ()=>{active=false;};
+ },[fileMode,opened]);
  const [locatedDetail,setLocatedDetail]=useState<{id:string;identity:string}|null>(null);
  const [proposalRefresh,setProposalRefresh]=useState(0);
  const [proposalPreviews,setProposalPreviews]=useState<{identity:string;items:TemplateProposalPreview[];error?:string}>();
@@ -524,12 +563,17 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
  const scopeNames=useMemo(()=>new Map([...notes.map(note=>[note.id,note.title] as const),...players.map(player=>[player.id,player.name] as const)]),[notes,players]);
  const scopeName=useCallback((id:string|null)=>id?(scopeNames.get(id)??snapshot?.scope_names?.[id]??id):'通用',
   [scopeNames,snapshot?.scope_names]);
- const allGroups=useMemo(()=>snapshot?.groups.filter(group=>(legacyMode||templateGroupSeasons(group).includes(season))&&(!gameMode||templateRangeValues(group.mode).includes(gameMode)))??[],[snapshot,season,legacyMode,gameMode]);
+ const allGroups=useMemo(()=>templateGroupsForView(snapshot?.groups??[],legacyMode||allSeasons?'all':season,gameMode),
+ [snapshot,season,legacyMode,allSeasons,gameMode]);
  const eventOptions=useMemo(()=>{
   const used=new Set([...(filters.eventIds??[]),...allGroups.map(group=>group.event_id)]);
   return orderTemplateEvents((snapshot?.events??[]).filter(event=>used.has(event.id)));
  },[allGroups,filters.eventIds,snapshot?.events]);
  const cardEvents=useMemo(()=>new Map(snapshot?.events.map(event=>[event.id,event])),[snapshot?.events]);
+ const sameConditionGroups=useMemo(()=>relatedConditionGroups(snapshot?.groups??[],snapshot?.events??[]),[snapshot?.groups,snapshot?.events]);
+ const sameWarnedConditions=useMemo(()=>relatedConditionGroups(snapshot?.groups.filter(group=>group.conditions_error)??[],
+  snapshot?.events??[],true),[snapshot?.groups,snapshot?.events]);
+ const peersForCondition=(group:TemplateGroup)=>(group.conditions_error?sameWarnedConditions:sameConditionGroups).get(group.id);
  const displayNames=useMemo(()=>new Map(allGroups.map(group=>[group.id,canonicalTemplateName(group,cardEvents.get(group.event_id))??group.name])),[allGroups,cardEvents]);
  const metadataChoices=useMemo(()=>({tags:[...new Set(allGroups.flatMap(group=>group.tags??[]))],batch:[...new Set(allGroups.flatMap(group=>group.batch??[]))]}),[allGroups]);
  const entityEntries=useMemo(()=>buildTemplateEntityIndex(allGroups,snapshot?.events??[],lookups.entities,snapshot?.condition_catalog)
@@ -537,9 +581,9 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
  const {lineupTabs,rosters}=useMemo(()=>{
   const noteLineups=new Map(lineups.map(note=>[note.id,lineupRosterName(note,scopeName)]));
   const tabs=buildLineupTabs(allGroups,id=>noteLineups.get(id)??scopeName(id),true);
-  const rosters=addLineupRosters(tabs,lineups.filter(note=>(note.seasons??['S1']).includes(season)),scopeName,!fileMode);
+  const rosters=addLineupRosters(tabs,lineups.filter(note=>allSeasons||(note.seasons??['S1']).includes(season)),scopeName,!fileMode);
   return {lineupTabs:tabs,rosters};
- },[allGroups,lineups,season,scopeName,fileMode]);
+ },[allGroups,lineups,season,allSeasons,scopeName,fileMode]);
  const lineupNames=[...lineupTabs.keys()].filter(name=>name!==unscopedLineup).sort((a,b)=>a.localeCompare(b,'zh-CN'));
  const lineupRoster=useMemo(()=>{
   const names=new Map<string,string>();
@@ -765,8 +809,13 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    if(options.directory&&directory.requestPermission&&await directory.requestPermission({mode:'read'})!=='granted'){
     throw new Error('未获得模板目录的读取权限，请重新授权。');
    }
-   const files=await templateFilesInDirectory(directory);
-   setFileChoice({directory,files,selected:files.find(handle=>handle.name===opened?.handle.name)?.name??files[0]?.name??''});
+   const managingOpenFile=!!openedFile.current;
+   const files=await templateFilesInDirectory(directory,managingOpenFile?'name':'modified');
+   folderRevision.current++;
+   currentFolder.current=directory;
+   void rememberTemplateDirectory(directory);
+   if(managingOpenFile)setFileChoice({directory,files,selected:files.find(handle=>handle.name===openedFile.current?.handle.name)?.name??files[0]?.name??''});
+   else setFolder({directory,files});
   }catch(error){
    if((error as Error).name!=='AbortError')setError((error as Error).message);
   }
@@ -848,7 +897,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     if(JSON.stringify(previous)===JSON.stringify(group))return [];
     const event=events.get(group.event_id);
     const references=deriveTemplateEntities(group,event,lookups.entities);
-    const edited=reviewLocalGroup(group,user,'edit',at);
+    const edited=reviewLocalGroup(group,user,'edit',at,previous);
     const value=withLocalEntitySnapshot(edited,event,official,references,document.snapshot.condition_catalog,lookups.entities,season);
     return [{...change,value}];
    });
@@ -926,8 +975,8 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   fileInlineQueue.current=save.catch(()=>{});
   return save;
  }
- function saveMetadata(groupId:string,field:TemplateMetadataField,values:string[]){
-  const update=(group:TemplateGroup)=>({...group,[field]:values});
+ function saveMetadata(groupId:string,field:CardMetadataField,values:string[]){
+  const update=(group:TemplateGroup)=>setCardMetadata(group,field,values);
   if(!fileMode)return enqueueGroupChange(groupId,update,'');
   return enqueueFileMetadataChanges(groups=>{
    const current=groups.find(group=>group.id===groupId);
@@ -949,8 +998,21 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    return api(templatePath(season,'/changes'),'POST',{revision:current.revision,changes});
   },'已批量添加'+templateMetadataLabels[field]+'。',[...ids]);
  }
- function saveUtterance(groupId:string,change:UtteranceChange){
-  return enqueueGroupChange(groupId,group=>applyUtteranceChange(group,change),'模板库已保存。',true);
+ function saveUtterance(group:TemplateGroup,change:UtteranceChange,all=false){
+  const batch=planRelatedUtteranceSave(group,sameConditionGroups.get(group.id)??[],change,all);
+  if(!batch){
+   if(all)return Promise.reject(new Error('同条件模板组已变化，草稿已保留，请核对后重试。'));
+   return enqueueGroupChange(group.id,row=>applyUtteranceChange(row,change),'模板库已保存。',true);
+  }
+  if(fileMode)return enqueueFileMetadataChanges((groups,events)=>
+   relatedUtteranceWrites(batch,groups,events,{catalog:snapshot?.condition_catalog}).map(value=>
+    ({kind:'group',action:'put',id:value.id,value})),true);
+  return enqueueWrite(current=>{
+   const rows=relatedUtteranceWrites(batch,current.groups,current.events);
+   if(!rows.length)return Promise.resolve(current);
+   const group_patches=rows.map(value=>({id:value.id,fields:{set:{utterances:value.utterances},remove:[]}}));
+   return api(templatePath(season,'/changes'),'POST',{revision:current.revision,group_patches});
+  },'模板库已保存。',batch.targets.map(row=>row.id));
  }
  async function changeSelectedGroups(action:'ignore'|'delete'){
   if(!selectedGroups.length||busy||batchConflict)return;
@@ -1210,7 +1272,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    patchDraft(current=>({...current,busy:true,error:undefined}));
    try{
     if(keyedTemplateSyntax(group.syntax_version)){
-     validateKeyedCondition(target.name,group.extra_key??'',expression,group.syntax_version);
+     validateExtraKey(target.name,group.extra_key??'');
      group.utterances.forEach(row=>validateV04Template(target.name,row.text,group.syntax_version));
     }
     await createCopy(source,undefined,source.id,popupKey,{id:group.id,prepare:current=>{
@@ -1222,10 +1284,8 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    }catch(error){patchDraft(current=>({...current,busy:false,error:(error as Error).message}));}
   }
   async function saveCondition(value:string){
-   if(sameCopyCondition(value,expression,v04))return;
-   if(keyedTemplateSyntax(group.syntax_version))
-    validateKeyedCondition(event.name,group.extra_key??'',value,group.syntax_version);
-   const condition=resolveConditionEdit(value,baseline,scopeName,{fileMode,players,lineups});
+   const condition=resolveConditionDraft(value,baseline,event,scopeName,{fileMode,players,lineups});
+   if(condition.conditions_error?value===expression:sameCopyCondition(value,expression,v04))return;
    const updated:TemplateGroup={...group,...condition,conditions:[],editor_mode:'text',condition_tree:null};
    if(target){patchDraft(current=>({...current,group:updated,error:undefined}));return;}
    await createCopy(source,undefined,source.id,popupKey,{id:group.id,prepare:()=>{
@@ -1253,9 +1313,9 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
         patchDraft(current=>({...current,group:v04?{...update,expression:group.expression}:update,error:undefined}));
        }}/></dd></div>;
     })}</dl>}
-    <TemplateConditionPreview expression={expression} allowCopy={false} autoStart={!eventDraft}
+    <TemplateConditionPreview expression={expression} conditionError={group.conditions_error} allowCopy={false} autoStart={!eventDraft}
      onExit={eventDraft?undefined:()=>closeCopy(draft)} config={{event,catalog:snapshot?.condition_catalog,v04}}
-     expressionEdit={eventDraft&&!target||draft.busy?undefined:{value:expression,save:saveCondition}}/>
+     expressionEdit={eventDraft&&!target||draft.busy?undefined:{value:expression,save:saveCondition,diagnose:value=>conditionExpressionError(value,event,group,value!==expression)}}/>
    </section>{target?<TemplateUtterances utterances={group.utterances} event={event} parameters={event.parameters} v04={v04}
     catalog={snapshot?.condition_catalog} localFile={fileMode} editable disabled={!!draft.busy}
     onSave={async change=>patchDraft(current=>({...current,group:applyUtteranceChange(current.group,change),error:undefined}))}/>:
@@ -1280,7 +1340,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     if(!edit||!current.groups.some(group=>group.id===source.id))throw new Error('来源模板组已不存在。');
     const {group,event}=edit.prepare(current);
     const definition=event??current.events.find(row=>row.id===group.event_id);
-    const equivalent=definition&&current.groups.find(peer=>peer.event_id===group.event_id&&
+    const equivalent=definition&&!group.conditions_error&&current.groups.find(peer=>!peer.conditions_error&&peer.event_id===group.event_id&&
      (canonicalTemplateName(peer,definition)??peer.name)===group.name&&peer.syntax_version===group.syntax_version&&
      peer.extra_key===group.extra_key&&templateRangeKey(templateVersionValues(peer.version))===templateRangeKey(templateVersionValues(group.version))&&
      templateRangeKey(templateRangeValues(peer.mode))===templateRangeKey(templateRangeValues(group.mode))&&
@@ -1496,7 +1556,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
  }
  function openGroupEditor(group:TemplateGroup,target?:TemplateProposalPreview){
   const key=editKey(group.id,target);
-  if(!cardEditors.has(key))cardEditors.set(key,{base:group,proposal:target,scratch:{}});
+  if(!cardEditors.has(key))cardEditors.set(key,{base:group,proposal:target,conditionPeers:target?undefined:peersForCondition(group),scratch:{}});
   redrawEditors(value=>value+1);
  }
  function toggleFlag(key:string,confirmed:boolean,save:(value:boolean)=>Promise<void>,next?:boolean){
@@ -1531,6 +1591,17 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    const old=current.groups.find(row=>row.id===base.id)!;
    return api(templatePath(season,'/changes'),'POST',{revision:current.revision,changes:edits,group_patches:[{id:base.id,fields:groupFields(old,group)}]});
   },null,[base.id]);
+ }
+ function saveConditionsForAll(draft:TemplateGroup,peers:TemplateGroup[]){
+  if(peers.length<2)return Promise.reject(new Error('同条件模板组已变化，草稿已保留。'));
+  const writes=(groups:TemplateGroup[],events:TemplateEvent[])=>relatedConditionWrites(draft,peers,groups,events);
+  if(fileMode)return enqueueFileMetadataChanges((groups,events)=>writes(groups,events).map(value=>
+   ({kind:'group',action:'put',id:value.id,value})),true);
+  return enqueueWrite(current=>{
+   const old=new Map(current.groups.map(group=>[group.id,group]));
+   const group_patches=writes(current.groups,current.events).map(value=>({id:value.id,fields:groupFields(old.get(value.id)!,value)}));
+   return api(templatePath(season,'/changes'),'POST',{revision:current.revision,inline_trigger:true,group_patches});
+  },'已保存所有同条件模板组。',peers.map(group=>group.id));
  }
  function saveInlineTrigger(bases:TemplateGroup[],update:(group:TemplateGroup,events:TemplateEvent[])=>TemplateGroup,newEvent?:TemplateEvent){
   function patches(groups:TemplateGroup[],events:TemplateEvent[]){
@@ -1567,6 +1638,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   const content=projected?.group??original;
   const warning=(!projected&&!fileMode&&!legacyMode&&warnings.find(item=>item.group_id===group.id))||undefined;
   const canEditGroup=!projected&&editable&&(fileMode||!conflicted.includes(group.id)&&!conflicted.includes(group.event_id));
+  const sameConditionPeers=peersForCondition(group);
   const ruleChanged=projected&&(projected.newGroup||[...projected.fields].some(field=>['rule','scope','event','event_id'].includes(field)||field.startsWith('condition:')));
   const previewTarget=projected&&active?.proposal_revision?active:undefined;
   const canEditProposal=previewTarget&&!previewTarget.inline_trigger&&
@@ -1650,6 +1722,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     }));
     return saveGroupEditor(openedEditor.base,draft,event);
    }}
+   onSaveAllConditions={canEditGroup&&openedEditor.conditionPeers?draft=>saveConditionsForAll(draft,openedEditor.conditionPeers!):undefined}
    onSaveAndApprove={admin&&openedEditor.proposal&&!oldConditionKey?(draft,event,resolve)=>saveCardProposal(openedEditor.proposal!,true,latest=>({
     group:mergeEditorFields(openedEditor.base,latest,draft),event,resolve_conditions:resolve?snapshot?.revision:undefined,
    })):undefined}/>;
@@ -1695,9 +1768,10 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     if(proposalEditable&&previewTarget){await saveCardProposal(previewTarget,false,latest=>({group:{...latest,name}}));return;}
     await saveGroupEditor(base,{...base,name});
    }}
-   onSaveMetadata={proposalEditable?async(field,values)=>{await saveCardProposal(previewTarget!,false,latest=>({group:{...latest,[field]:values}}));}
+   onSaveMetadata={proposalEditable?async(field,values)=>{await saveCardProposal(previewTarget!,false,latest=>({group:setCardMetadata(latest,field,values)}));}
     :(field,values)=>saveMetadata(group.id,field,values)}
-   onSaveUtterances={async change=>{if(oldUtteranceKey&&change.kind!=='delete')confirmDraftDestination();await saveUtterance(group.id,change);}}
+   hasSameConditionPeers={canEditGroup&&!!sameConditionPeers}
+   onSaveUtterances={async(change,all)=>{if(oldUtteranceKey&&change.kind!=='delete')confirmDraftDestination();await saveUtterance(group,change,all);}}
    utteranceDrafts={drafts} onUtteranceDraftsChanged={oldUtteranceKey?()=>redrawEditors(value=>value+1):undefined} flagFeedback={feedback} conditionEditor={<>
     {recoveredDraftKey&&<p className="muted" role="status">原待审稿已处理，未保存的草稿仍可继续编辑。</p>}{groupEditor}
    </>}
@@ -1708,9 +1782,11 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    onRevisions={!projected&&!fileMode&&!legacyMode?()=>setRevisionGroup(group):undefined}
    onExport={()=>setJsonGroup({id:group.id,name:group.name})}
    scopeOptions={{players,lineups,scopeName,localFile:fileMode}}
-   onSaveExpression={(value,scope)=>{
+   onSaveExpression={(value,scope,conditions_error,all)=>{
     const base=proposalEditable?draftGroup!:group;
-    const draft:TemplateGroup=value===(base.expression??'')?{...base,scope}:{...base,scope,editor_mode:'text',expression:value,conditions:[],conditions_error:undefined};
+    const draft:TemplateGroup=value===(base.expression??'')&&conditions_error===base.conditions_error?{...base,scope}:
+     {...base,scope,editor_mode:'text',expression:value,conditions:[],condition_tree:null,conditions_error};
+    if(all)return saveConditionsForAll(draft,sameConditionPeers??[]);
     return proposalEditable&&previewTarget
      ?saveCardProposal(previewTarget,false,latest=>({group:mergeEditorFields(base,latest,draft)}))
      :saveGroupEditor(base,draft);
@@ -1787,7 +1863,8 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   {!fileMode&&loading&&!snapshot?<p className="empty" role="status">正在载入模板库…</p>:!groups.length?<div className="empty"><p>{allGroups.length?'没有符合筛选的模板组。':'暂无 '+season+' 模板数据'}</p>{canManage&&snapshot&&!allGroups.length&&<button onClick={create}>新建模板组</button>}</div>:<>
    {compact?<TemplateBoard groups={relatedPage.rows} events={snapshot?.events??[]} selected={selected} onSelectionChange={selectGroups}
     onDetail={id=>{const group=relatedAvailable.get(id);if(group)openBrowsePopup(group.name+' · 模板详情',[id],filters);}}
-    byEvent entity={entity} selectionDisabled={selectionLocked} visibility={filters} scopeName={scopeName}/>
+    byEvent entity={entity} selectionDisabled={selectionLocked} visibility={filters} scopeName={scopeName}
+    utteranceBindings={snapshot?.utterance_bindings}/>
     :renderCards(relatedPage.rows)}
    {visibleCount<normalRows.length&&<button type="button" onClick={showMore}>显示更多模板（{visibleCount} / {normalRows.length}）</button>}
   </>}
@@ -1810,10 +1887,10 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    <fieldset className="template-toolbar" disabled={selectionLocked}>
     <button onClick={()=>setHelp(true)}>帮助</button>
     {!legacyMode&&snapshot&&<button type="button" onClick={()=>setFileExport({})}>导出到文件</button>}
-    {fileMode?<>{opened&&<><button onClick={()=>void exportAll()}>导出全库</button><button type="button" disabled={busy} onClick={closeFile}>关闭文件</button><button type="button" disabled={busy} onClick={()=>void chooseDirectory({startIn:opened.directory})}>更换模板文件夹</button></>}<button type="button" disabled={busy} onClick={()=>void chooseDirectory({directory:opened?.directory})}>{opened?'选择其他主库':'选择模板文件夹'}</button>
+    {fileMode?<>{opened&&<><button onClick={()=>void exportAll()}>导出全库</button><button type="button" disabled={busy} onClick={closeFile}>关闭文件</button><button type="button" disabled={busy} onClick={()=>void chooseDirectory({startIn:opened.directory})}>更换模板文件夹</button></>}<button type="button" disabled={busy} onClick={()=>void chooseDirectory(opened?{directory:opened.directory}:{startIn:currentFolder.current})}>{opened?'选择其他主库':'选择模板文件夹'}</button>
      {editable&&opened&&<button disabled={!importableSelection.length} onClick={()=>beginImport(importableSelection)}>导入所选到数据库{importableSelection.length>0?'（'+importableSelection.length+'）':''}</button>}
     </>:<>
-     {season==='S2'&&!!legacy?.groups.length&&<button type="button" aria-pressed={legacyMode} onClick={()=>setShowLegacy(value=>!value)}>{legacyMode?'返回数据库模板':'查看 S2 旧模板（只读）'}</button>}
+     {!allSeasons&&season==='S2'&&!!legacy?.groups.length&&<button type="button" aria-pressed={legacyMode} onClick={()=>setShowLegacy(value=>!value)}>{legacyMode?'返回数据库模板':'查看 S2 旧模板（只读）'}</button>}
      {!legacyMode&&admin&&<TemplateConflicts events={snapshot?.events??[]} scopeName={scopeName} onResolved={()=>void load()} onConflicts={setConflicted}/>}
      {!legacyMode&&<button onClick={()=>void exportAll()}>导出全库</button>}
      {editable&&<><button onClick={()=>beginImport()}>导入 JSON</button><button onClick={()=>setFeedback({})}>全库批注与记录</button>
@@ -1838,13 +1915,21 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    提案预览暂不可用：{proposalPreviews.error} <button type="button" onClick={refreshProposals}>重试</button>
   </div>}
   {fileMode&&officialError&&opened&&<p className="muted" role="status">官网卡牌资料读取失败：{officialError}</p>}
-  {fileMode&&!opened?<div className="empty"><p>系统窗口只显示文件夹。进入模板文件夹后，点击「选择文件夹」，再从网页列表选主库 JSON。</p>{recentFiles.length>0&&
+  {fileMode&&!opened?<div className="template-file-columns">
+   <section aria-label="当前模板文件夹">
+    <h2>当前模板文件夹</h2>
+    {folder&&<p className="muted">{folder.directory.name}</p>}
+    {folder?.files?.length?<ul>{folder.files.map(handle=><li key={handle.name}>
+     <button type="button" disabled={busy} onClick={()=>void openFile(false,false,{selection:{handle,directory:folder.directory}})}>{handle.name}</button>
+    </li>)}</ul>:<p className="muted">{folder?.files?'此文件夹没有可打开的主库 JSON。':
+     folder?'无法读取此文件夹，请重新选择并授权。':'请先选择模板文件夹。'}</p>}
+   </section>
    <section aria-label="最近载入的模板文件" className="template-recent-files">
-    <h2>最近载入</h2><ul>{recentFiles.map(entry=><li key={entry.id}>
+    <h2>历史文件</h2>{recentFiles.length?<ul>{recentFiles.map(entry=><li key={entry.id}>
      <button type="button" disabled={busy} title={entry.directory?.name} onClick={()=>void openFile(false,false,{recent:entry})}>{entry.handle.name}</button>
-     <button type="button" disabled={busy} aria-label={'从 '+entry.handle.name+' 所在文件夹选文件'} onClick={()=>void chooseDirectory({directory:entry.directory,startIn:entry.handle})}>从所在文件夹选文件</button>
-    </li>)}</ul>
-   </section>}</div>:byLineup?<div className="template-workspace">
+     <button type="button" disabled={busy} aria-label={'从 '+entry.handle.name+' 所在文件夹选文件'} onClick={()=>void chooseDirectory({directory:entry.directory,startIn:entry.handle})}>查看目录</button>
+    </li>)}</ul>:<p className="muted">暂无打开记录。</p>}
+   </section></div>:byLineup?<div className="template-workspace">
    <TemplateLineupSidebar options={lineupOptions} query={lineupView.query} selected={selectedLineup} player={lineupPlayerTab}
     onQuery={query=>changeLineupView({query})} onSelect={(lineup,player)=>changeLineupView({lineup,player})}/>
    <div className="template-lineup-results" ref={lineupScroll} onScrollCapture={event=>{

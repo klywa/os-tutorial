@@ -228,7 +228,7 @@ def _check_v04(group, cases):
         from src.python.condition.v04 import validate_key_expression
 
         validate_key_expression(event, group["extra_key"], group["expression"])
-    expression = compile_expression(event, group["expression"]).node
+    expression = compile_expression(event, group["expression"], authoring=not group.get("ignored")).node
     scope = group.get("scope", {})
     if group.get("ignored"):
         for row in group["utterances"]:
@@ -281,6 +281,11 @@ def _check_v04(group, cases):
         if any(isinstance(child, ast.Name) and child.id in {"我方", "对手", "对局"}
                for child in ast.walk(node)):
             return True
+        if any(isinstance(child, ast.Attribute) and child.attr == "卡池剩余数量" for child in ast.walk(node)):
+            return True
+        if any(isinstance(child, ast.Subscript) and isinstance(child.value, ast.Name)
+               and child.value.id == "卡池剩余" for child in ast.walk(node)):
+            return True
         if recipient_fact(node):
             return True
         if negated or not isinstance(node, ast.Compare) or len(node.ops) != 1:
@@ -307,7 +312,7 @@ def _check_v04(group, cases):
     if not texts or len(texts) != len(set(texts)) or any(not text.strip() for text in texts):
         raise ValueError(f"{group['name']}：话术为空或有重复")
     for text in texts:
-        parts = compile_template(event, text)
+        parts = compile_template(event, text, authoring=True)
         length = sum(len("".join(part.split())) if isinstance(part, str) else 4 for part in parts)
         if length > 30:
             raise ValueError(f"{group['name']}：每句须不超过 30 字，槽位各计 4 字")

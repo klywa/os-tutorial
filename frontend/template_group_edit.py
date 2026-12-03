@@ -7,7 +7,7 @@ import re
 import uuid
 
 import template_rules as rules
-from src.python.condition import _tokens
+from src.python.condition import ConditionError, _tokens
 from workspace import Conflict
 from template_v04 import KEYED_SYNTAX_VERSIONS, upgrade_rule
 
@@ -24,6 +24,32 @@ def apply_fields(group, patch):
     for key in removed:value.pop(key,None)
     value.update(deepcopy(added))
     return value
+
+
+def diagnose_editor_changes(current, changes, drafts=()):
+    if not isinstance(changes, list) or any(not isinstance(change, dict) for change in changes):
+        raise ValueError('模板修改必须为列表')
+    events = {event['id']: event for event in current['events']}
+    previous = {group['id']: group for group in current['groups']}
+    previous.update({row['id']: row['value'] for row in drafts
+                     if row['kind'] == 'group' and row['action'] == 'put'})
+    for change in changes:
+        value = change.get('value')
+        if (change.get('kind') == 'event' and change.get('action') == 'put'
+                and isinstance(value, dict) and isinstance(value.get('id'), str)
+                and isinstance(value.get('name'), str) and isinstance(value.get('parameters'), list)):
+            events[value['id']] = value
+    result = []
+    for change in changes:
+        value = change.get('value')
+        if (change.get('kind') == 'group' and change.get('action') == 'put'
+                and isinstance(change.get('id'), str) and isinstance(value, dict)):
+            event_id = value.get('event_id')
+            event = events.get(event_id) if isinstance(event_id, str) else None
+            if event:
+                change = {**change, 'value': rules.diagnose_editor_expression(value, event, previous.get(change['id']))}
+        result.append(change)
+    return result
 
 
 def _parts(expression, operator):
@@ -156,7 +182,12 @@ def merge_formal_group(target, source):
 def used_parameters(group, event):
     if not event or group.get('syntax_version') in KEYED_SYNTAX_VERSIONS:
         return set()
-    tokens = list(_tokens(_expression(group, event)))
+    try:
+        tokens = list(_tokens(_expression(group, event)))
+    except ConditionError:
+        if not group.get('conditions_error'):
+            raise
+        tokens = []
     paths = {value for index, (kind, value, _) in enumerate(tokens)
              if kind == 'id' and (not index or tokens[index-1][0] != '.')}
     for row in group['utterances']:
@@ -201,6 +232,8 @@ def identity_changed(before, after, old_event, new_event):
     used = used_parameters(before, old_event) | used_parameters(after, new_event)
     if any(old_parameters.get(key) != new_parameters.get(key) for key in used):
         return True
+    if before.get('conditions_error') or after.get('conditions_error'):
+        return False
 
     def arguments(group, event, parameters):
         values = {}
@@ -315,7 +348,8 @@ def _merge_rule(base,current,draft,event,resolve):
     ancestor,saved,edited=({k:group[k] for k in _RULE if k in group} for group in (base,current,draft))
     if resolve or saved==ancestor or edited==ancestor or saved==edited:
         return edited if resolve else _merge_value(ancestor,saved,edited,_CONFLICT)
-    if any(group.get('syntax_version') in KEYED_SYNTAX_VERSIONS for group in (base,current,draft)):
+    if any(group.get('syntax_version') in KEYED_SYNTAX_VERSIONS or group.get('conditions_error')
+           for group in (base,current,draft)):
         raise Conflict(_CONFLICT)
     if all('expression' not in group for group in (base,current,draft)):
         return {'conditions':_merge_sequence(base['conditions'],current['conditions'],draft['conditions'])}

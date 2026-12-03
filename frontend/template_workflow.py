@@ -9,6 +9,8 @@ from template_v04 import KEYED_SYNTAX_VERSIONS
 
 
 REVIEWERS = ('admin', 'quality')
+REVIEWED_STATUSES = ('initial_reviewed', 'final_reviewed')
+REVIEWED_EDIT_FIELDS = ('utterances', 'scope', 'conditions', 'condition_tree', 'expression', 'extra_key')
 
 
 def content(group):
@@ -108,13 +110,13 @@ def _snapshot(group, events, catalog, rules_catalog):
     if event and group.get('syntax_version') in KEYED_SYNTAX_VERSIONS:
         import ast
         from src.python.condition.v04 import compile_expression
-        expression=compile_expression(event['name'],group.get('expression','')).node
+        expression=None if group.get('conditions_error') else compile_expression(event['name'],group.get('expression','')).node
         names={node.value for node in ast.walk(expression)
                if isinstance(node,ast.Constant) and isinstance(node.value,str)} if expression else set()
         if group.get('extra_key'):
             names.update(group['extra_key'].split('-'))
         refs.update({row['id']:row['name'] for row in rows.values() if row.get('name') in names})
-    elif event and group.get('expression'):
+    elif event and group.get('expression') and not group.get('conditions_error'):
         parser=_ReferencedCards(group['expression'],event['name'],rules_catalog)
         parser.parse()
         for name,categories,awakened in parser.cards:
@@ -155,8 +157,9 @@ def prepare(root, current, changes, actor, *, source='editor', entities=None, or
         if not isinstance(supplied, dict) or not isinstance(change.get('id'), str) or supplied.get('id') != change['id']:
             raise ValueError('模板组身份不一致')
         value = content(supplied)
+        prior = previous.get(change['id'], {})
         try:
-            if equivalent(previous.get(change['id']),value,events,comparison_catalog):continue
+            if equivalent(prior or None,value,events,comparison_catalog):continue
         except (KeyError, AttributeError) as exc:
             raise ValueError('模板组条件格式无效') from exc
         origin, operation = (origins or {}).get(change['id'], (actor, source))
@@ -182,10 +185,14 @@ def prepare(root, current, changes, actor, *, source='editor', entities=None, or
             if authored == 'final_reviewed' and origin['role'] in REVIEWERS:
                 status = 'final_reviewed'
                 value.update(reviewed_by=origin['username'], reviewed_at=store._now())
+        elif operation == 'editor' and prior.get('review_status') in REVIEWED_STATUSES and any(
+                prior.get(key) != value.get(key) for key in REVIEWED_EDIT_FIELDS):
+            status = prior['review_status']
+            value.update({key: prior[key] for key in ('reviewed_by', 'reviewed_at') if key in prior})
         versions = schema.group_versions(value)
         supplied_snapshot = supplied.get('entity_snapshot')
         snapshot_season = supplied_snapshot.get('season') if isinstance(supplied_snapshot, dict) else None
-        prior_snapshot = previous.get(change['id'], {}).get('entity_snapshot', {})
+        prior_snapshot = prior.get('entity_snapshot', {})
         season = next((season for season in (selected_season, snapshot_season, prior_snapshot.get('season'))
                        if season in versions), versions[0])
         if season not in catalogs:

@@ -6,8 +6,10 @@ export function fileTriggerChanged(before:TemplateGroup,after:TemplateGroup,oldE
  if(before.event_id!==after.event_id)return true;
  if(keyedTemplateSyntax(before.syntax_version)||keyedTemplateSyntax(after.syntax_version))
   return keyedTemplateSyntax(before.syntax_version)!==keyedTemplateSyntax(after.syntax_version)||before.extra_key!==after.extra_key;
- const a=fixedArguments(before),b=fixedArguments(after);
- if(a.size!==b.size||[...a].some(([key,value])=>b.get(key)!==value))return true;
+ if(!before.conditions_error&&!after.conditions_error){
+  const a=fixedArguments(before),b=fixedArguments(after);
+  if(a.size!==b.size||[...a].some(([key,value])=>b.get(key)!==value))return true;
+ }
  const used=(group:TemplateGroup)=>{
   const expression=(group.expression??'').replace(/"(?:[^"\\]|\\.)*"/g,'');
   const keys=new Set(expression.match(/[\p{L}_][\p{L}\p{N}_]*/gu)??[]);

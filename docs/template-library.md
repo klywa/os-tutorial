@@ -1,5 +1,7 @@
 # 事件与条件语法参考
 
+现行的路径键、条件和占位符见 [v0.6 编写语法](../workflow/template_generation/references/condition-syntax.md)。本页的语法示例适用于历史模板。
+
 模板组的 `utterances` 保存可供独立抽取的话术。组级 `version` 和 `mode` 用于版本、模式筛选，`tags` 为可同时筛选的标签列表。这些字段随组编辑、审批、导入和导出。旧包更新既有模板组时，省略这些字段会保留现值，显式传入空标签列表可清除标签。事件匹配由适用范围及条件表达式决定。
 
 「说明与依据」分为前置思考（`explanation_before`）、来源（`explanation_source`）和后置校验（`explanation_after`）。旧字段 `explanation` 继续兼容读取，长度上限为 300 个 Unicode 码点。

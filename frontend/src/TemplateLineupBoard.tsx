@@ -35,6 +35,7 @@ function intersect(left?:string[],right?:string[]){
 
 function mentionsScope(node:ConditionNodeV04,path:string):boolean{
  if(node.kind==='path')return node.parts.join('.')===path;
+ if(node.kind==='index')return mentionsScope(node.key,path);
  if(node.kind==='binary')return mentionsScope(node.left,path)||mentionsScope(node.right,path);
  if(node.kind==='negation')return mentionsScope(node.child,path);
  return node.kind==='call'&&node.args.some(child=>mentionsScope(child,path));

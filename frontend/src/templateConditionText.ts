@@ -1,6 +1,9 @@
 import {fileTemplateScopeId} from './templateFile';
 import {keyedTemplateSyntax,lineupName} from './templateV04';
-import {effectiveExpression,lineupPlayer,type TemplateGroup} from './templates';
+import {conditionExpressionError} from './conditionDiagnostics';
+import {effectiveExpression,lineupPlayer,type TemplateEvent,type TemplateGroup} from './templates';
+
+export {conditionExpressionError} from './conditionDiagnostics';
 
 function topLevelTokens(text:string){
  const tokens=[];
@@ -55,9 +58,11 @@ export function parseFileConditionText(text:string,syntaxVersion?:string){
 }
 
 
-export function resolveConditionEdit(value:string,group:TemplateGroup,name:(id:string)=>string,options:{
+type ConditionScopeOptions={
  fileMode?:boolean;players?:{id:string;name:string}[];lineups?:{id:string;title:string;player_id?:string}[];
-}){
+};
+
+export function resolveConditionEdit(value:string,group:TemplateGroup,name:(id:string)=>string,options:ConditionScopeOptions){
  const version=group.syntax_version,{player_id:player,lineup_note_id:lineup}=group.scope;
  const playerName=player&&name(player),currentLineup=lineup&&name(lineup);
  const canonicalLineup=(title:string)=>keyedTemplateSyntax(version)?lineupName(title):title;
@@ -76,4 +81,11 @@ export function resolveConditionEdit(value:string,group:TemplateGroup,name:(id:s
   ?group.expression??'':parsed.expression;
  return {scope:{player_id:playerId,lineup_note_id:lineupId},
   expression:effectiveExpression(playerId?null:parsed.player,lineupId?null:parsed.lineup,body,version)};
+}
+
+export function resolveConditionDraft(value:string,group:TemplateGroup,event:TemplateEvent|undefined,name:(id:string)=>string,options:ConditionScopeOptions){
+ const conditions_error=(group.conditions_error&&value===(group.expression??'')?group.conditions_error:undefined)
+  ??conditionExpressionError(value,event,group);
+ return conditions_error?{scope:group.scope,expression:value,conditions_error}:
+  {...resolveConditionEdit(value,group,name,options),conditions_error:undefined};
 }

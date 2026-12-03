@@ -5,7 +5,7 @@ description: 使用 initialize_template 从王者万象棋知识笔记 JSON、Ma
 
 # 初始化万象棋模板库
 
-从用户指定的阵容资料生成 v0.5 模板库。先确定事件和额外信息键，再写阵容条件。所有组的 `utterances` 为 `[]`。随后用 `template_generate` 读取初始库和用户指定的笔记生成话术。
+从用户指定的阵容资料生成初始模板库。先确定事件和额外信息键，再按 [v0.6 编写语法](../../../workflow/template_generation/references/condition-syntax.md)写阵容条件。编审组仍使用 `syntax_version: "0.5"` 保存，所有组的 `utterances` 为 `[]`。随后用 `template_generate` 读取初始库和用户指定的笔记生成话术。
 
 ## 初始化
 

@@ -67,7 +67,8 @@ async function main(){
   await button(/末世.*装备/,entities).click();
   await row('穿戴末世').waitFor();
   assert.equal(await row('选择末世').count(),0);
-  assert.equal(await row('穿戴末世').getAttribute('aria-description'),'穿上的装备');
+  assert.equal(await row('穿戴末世').getAttribute('aria-description'),'穿上的装备。穿戴末世');
+  assert.equal(await row('穿戴末世').locator('.template-board-utterance').innerText(),'穿戴末世');
   await button('卡片').click();
   await page.getByRole('article',{name:'穿戴末世',exact:true}).waitFor();
   assert.equal(await row('穿戴末世').count(),0);
@@ -76,7 +77,7 @@ async function main(){
   await button(/末世.*天赋/,entities).click();
   await row('选择末世').waitFor();
   assert.equal(await row('穿戴末世').count(),0);
-  assert.equal(await row('选择末世').getAttribute('aria-description'),'选中的天赋');
+  assert.equal(await row('选择末世').getAttribute('aria-description'),'选中的天赋。选择末世');
   await row('选择末世').press('Space');
   assert.equal(await row('选择末世').getAttribute('aria-pressed'),'true');
   await detail('选择末世').click();
@@ -280,7 +281,7 @@ async function main(){
   },portable);
   await chooseSource('文件');
   await button('选择模板文件夹').click();
-  await button('打开主库',dialog('选择模板文件')).click();
+  await button('浏览器验收模板.json',page.getByRole('region',{name:'当前模板文件夹'})).click();
   await button('看板',display).click();
   await row('文件甲').waitFor();
   await mode.selectOption('万象速决');
@@ -467,10 +468,19 @@ async function main(){
   await conditionTrigger.click();
   const conditionInput=conditions.getByRole('textbox',{name:'正式条件表达式'});
   const previousExpression=await conditionInput.inputValue();
-  await conditionInput.fill('玩家.等级 >= ');
+  const malformed='玩家.等级 >= ';
+  await conditionInput.fill(malformed);
+  await conditions.locator('.template-expression-editor .template-condition-warning').filter({hasText:/操作数/}).waitFor();
+  assert.equal(await conditionInput.getAttribute('aria-invalid'),'true');
   await button('保存条件',conditions).click();
-  await conditions.locator('.template-expression-editor [role="alert"]').waitFor();
-  assert.equal(await conditionInput.inputValue(),'玩家.等级 >= ');
+  await conditionTrigger.waitFor();
+  await conditions.locator('.template-condition-invalid .template-condition-warning').waitFor();
+  const savedDraft=(await (await page.request.get(base+'/api/templates')).json()).groups.find(group=>group.id===original.id);
+  assert.equal(savedDraft.expression,malformed);
+  assert(savedDraft.conditions_error);
+  await conditionTrigger.click();
+  assert.equal(await conditionInput.inputValue(),malformed);
+  assert.equal(await conditionInput.getAttribute('aria-invalid'),'true');
   await conditionInput.press('Escape');
   await conditionTrigger.waitFor();
   assert.equal(await dialog('编辑模板组').count(),0);
@@ -478,11 +488,13 @@ async function main(){
   const writeCondition=async value=>{
    await conditionTrigger.click();
    await conditionInput.fill(value);
+   assert.equal(await conditionInput.getAttribute('aria-invalid'),null);
    await button('保存条件',conditions).click();
    await conditionTrigger.waitFor();
    const result=await (await page.request.get(base+'/api/templates')).json();
    const updated=result.groups.find(row=>row.id===original.id);
    assert.equal(updated.expression,value);
+   assert.equal(updated.conditions_error,undefined);
    assert.deepEqual(updated.scope,original.scope);
   };
   await writeCondition(savedExpression);

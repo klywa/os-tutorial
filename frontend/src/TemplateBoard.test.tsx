@@ -65,7 +65,30 @@ describe('template entity board',()=>{
   expect(html).toContain('aria-label="选择模板buy"');
   expect(html).toContain('aria-label="查看模板target详情"');
   expect(html).toMatch(/class="template-board-review" data-review="ai_generated">\s*AI生成[\s\S]*?<strong>购买英雄<\/strong><span class="template-board-parameters">同名<\/span>[\s\S]*?class="template-board-name"/);
-  expect(html).not.toContain('提及整句');
+  expect(html).toContain('提及整句');
+ });
+ it('previews the first fixed utterance or falls back to the first visible utterance',()=>{
+  const groups=[
+   {...makeGroup('fixed','buy'),utterances:[
+    {id:'a',text:'固定组普通话术'},
+    {id:'b',text:'第一条固定话术：{动作.选中.名称}',fixed:true},
+    {id:'c',text:'第二条固定话术',fixed:true},
+   ]},
+   {...makeGroup('fallback','buy'),utterances:[
+    {id:'d',text:'已忽略话术',ignored:true},
+    {id:'e',text:'第一条普通话术'},
+    {id:'f',text:'第二条普通话术'},
+   ]},
+   {...makeGroup('empty','buy'),utterances:[]},
+  ];
+  const html=renderToStaticMarkup(<TemplateBoard groups={groups} events={events} selected={new Set()}
+   onSelectionChange={vi.fn()} onDetail={vi.fn()} visibility={{hideIgnored:true}}
+   utteranceBindings={{fixed:{'动作.选中.名称':['赵云']}}}/>);
+  expect([...html.matchAll(/<span class="template-board-utterance([^"]*)" title="[^"]*">([^<]*)<\/span>/g)]
+   .map(([,classes,text])=>[classes.trim(),text])).toEqual([
+   ['template-utterance-fixed','第一条固定话术：赵云'],
+   ['','第一条普通话术'],
+  ]);
  });
  it('shows v0.4 key values in order and the saved review status',()=>{
   const event={id:'transfer',name:'解释为何转移装备',parameters:[]};

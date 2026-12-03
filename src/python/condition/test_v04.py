@@ -1,11 +1,37 @@
 import unittest
 
 from . import ConditionError, choose_utterance
-from .v04 import compile_expression, load_library, choose, render
+from .v04 import compile_expression, compile_template, load_library, choose, render
 from .v04_legacy import adapt
 
 
 EVENT = "解释为何转移装备"
+
+
+class CurrentAuthoringSyntaxTests(unittest.TestCase):
+    def test_pool_and_position_in_conditions_and_slots(self):
+        event = "解释为何购买效果牌"
+        state = {"动作": {"选中": {"卡牌类型": "效果牌"}}, "卡池剩余": {"花木兰": 3}}
+        expression = '卡池剩余.花木兰 == 3 and 卡池剩余["未收录"] == 0 and 动作.选中.卡池剩余数量 == 0 and 动作.选中.站位.排 == 0'
+        self.assertIs(compile_expression(event, expression).evaluate(state), True)
+        self.assertEqual(render(event, '库存{{卡池剩余["未收录"]}}，第{{动作.选中.站位.列}}列', state), '库存0，第0列')
+
+    def test_dynamic_keys_are_legacy_read_only(self):
+        source = '卡池剩余[动作.目标英雄.名称]'
+        state = {"动作": {"目标英雄": {"名称": "花木兰"}}, "卡池剩余": {"花木兰": 3}}
+        self.assertEqual(render(EVENT, '{{' + source + '}}', state), '3')
+        with self.assertRaisesRegex(ConditionError, '字符串字面量'):
+            compile_expression(EVENT, source + ' > 0', authoring=True)
+        with self.assertRaisesRegex(ConditionError, '字符串字面量'):
+            compile_template(EVENT, '{{' + source + '}}', authoring=True)
+
+    def test_nested_predicates_are_legacy_read_only(self):
+        source = 'any(我方.场上英雄列表, any(.装备列表, .名称 == "驱雷"))'
+        self.assertIs(compile_expression(EVENT, source).evaluate({"我方": {"场上英雄列表": [{"装备列表": [{"名称": "驱雷"}]}]}}), True)
+        with self.assertRaisesRegex(ConditionError, '嵌套聚合'):
+            compile_expression(EVENT, source, authoring=True)
+
+
 STATE = {
     "我方": {"场上英雄列表": [{"名称": "花木兰", "等级": 36}]},
     "对手": None,
@@ -24,6 +50,122 @@ def group(identifier, text, priority=0, expression=""):
 
 
 class Version04Test(unittest.TestCase):
+    def test_nested_conditions_keep_the_opponent_and_target_together(self):
+        current = compile_expression(
+            EVENT, '对手 != nil and any(对手.场上英雄列表, .名称 == "韩信" and .等级 >= 50)'
+        )
+        match = compile_expression(
+            EVENT, 'any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and '
+            'any(.场上英雄列表, .名称 == "韩信" and .等级 >= 100))'
+        )
+        for level, expected in ((49, (False, False)), (50, (True, False)),
+                                (99, (True, False)), (100, (True, True))):
+            opponent = {"是否存活": True, "排名": 2, "场上英雄列表": [{"名称": "韩信", "等级": level}]}
+            state = {"我方": {"排名": 1}, "对手": opponent, "对局": {"玩家列表": [opponent]}}
+            self.assertEqual(tuple(rule.evaluate(state) is True for rule in (current, match)), expected)
+        state["对手"] = None
+        self.assertIs(match.evaluate(state), True)
+        opponent["场上英雄列表"][0]["等级"] = 99
+        opponent["场上英雄列表"].append({"名称": "李信", "等级": 100})
+        self.assertIs(match.evaluate(state), False)
+        opponent["场上英雄列表"] = None
+        self.assertIsNot(match.evaluate(state), True)
+
+    def test_inner_equipment_predicate_uses_the_same_hero_as_the_tag(self):
+        expression = compile_expression(
+            EVENT, '对手 != nil and any(对手.场上英雄列表, "远程" in .标签 and '
+            'any(.装备列表, .名称 == "寒霜侵袭"))'
+        )
+        ranged = {"标签": ["远程"], "装备列表": []}
+        melee = {"标签": ["近战"], "装备列表": [{"名称": "寒霜侵袭"}]}
+        state = {"对手": {"场上英雄列表": [ranged, melee]}}
+        self.assertIs(expression.evaluate(state), False)
+        ranged["装备列表"] = melee["装备列表"]
+        self.assertIs(expression.evaluate(state), True)
+        with self.assertRaises(ConditionError):
+            compile_expression(EVENT, 'any(对局.玩家列表, any(我方.场上英雄列表, .等级 >= 100))')
+
+    def test_acomia_core_level_is_an_integer_with_a_player_local_default(self):
+        field = "阿科米亚核心等级"
+        own = f"我方.{field}"
+        opponent = f"对手 != nil and 对手.{field}"
+        for expression, state, expected in (
+            (f"{own} >= 10", {"我方": {field: 12}}, True),
+            (f"{opponent} > {own}", {"我方": {field: 3}, "对手": {field: 7}}, True),
+            (f"{own} == 0", {"我方": {}}, True),
+            (f"{own} == 0", {"我方": {field: 0}}, True),
+            (f"{own} == 0", {"我方": {field: None}}, True),
+            (f"{own} == 0", {}, False),
+            (f"{opponent} == 0", {"对手": {}}, True),
+            (f"{opponent} == 0", {"对手": None}, False),
+            (f"{opponent} == 0", {}, False),
+            (f"{own} == {own}", {"我方": {field: "0"}}, False),
+            (f"{own} == {own}", {"我方": {field: False}}, False),
+            (f"{own} == {own}", {"我方": {field: 0.5}}, False),
+            (f"any(对局.玩家列表, .{field} == 0)", {"对局": {"玩家列表": [{}]}}, True),
+            ("我方.等级 == 0", {"我方": {}}, False),
+        ):
+            with self.subTest(expression=expression, state=state):
+                result = compile_expression(EVENT, expression).evaluate(state)
+                self.assertIs(result is True, expected)
+        for expression in (f"对手.{field} == 0", f'{own} == "0"'):
+            with self.subTest(expression=expression), self.assertRaises(ConditionError):
+                compile_expression(EVENT, expression)
+
+    def test_hero_pool_remaining_is_an_observed_integer(self):
+        event = "解释为何从战场出售英雄"
+        field = "卡池剩余数量"
+        condition = compile_expression(event, f"动作.英雄.{field} <= 2")
+        slot = "{{动作.英雄." + field + "}}张"
+        for hero, matches, text in (
+            ({field: 0}, True, "0张"),
+            ({field: 2}, True, "2张"),
+            ({field: 3}, False, "3张"),
+            ({}, True, "0张"),
+            ({field: None}, True, "0张"),
+            ({field: "0"}, False, None),
+            ({field: False}, False, None),
+            ({field: 0.5}, False, None),
+        ):
+            with self.subTest(hero=hero):
+                state = {"动作": {"英雄": hero}, "我方": {"场上英雄列表": [hero]}}
+                self.assertIs(condition.evaluate(state) is True, matches)
+                self.assertEqual(render(event, slot, state), text)
+                predicate = compile_expression(event, f"any(我方.场上英雄列表, .{field} <= 2)")
+                self.assertIs(predicate.evaluate(state) is True, matches)
+        compile_expression("解释为何购买英雄", f"动作.选中.{field} <= 2")
+        with self.assertRaises(ConditionError):
+            compile_expression(event, f'动作.英雄.{field} == "2"')
+
+    def test_hero_pool_map_uses_string_subscripts_and_keeps_unknown_values(self):
+        name = "初遇神明·梦奇"
+        lookup = '卡池剩余["初遇神明·梦奇"]'
+        literal = compile_expression(EVENT, lookup + " < 2")
+        dynamic = compile_expression(EVENT, "卡池剩余[动作.目标英雄.名称] < 2")
+        in_predicate = compile_expression(EVENT, "any(我方.场上英雄列表, 卡池剩余[.名称] < 2)")
+        field = compile_expression(EVENT, "动作.目标英雄.卡池剩余数量 < 2")
+        for counts, matches, legacy_match, field_match, text in (
+            ({name: 0}, True, True, True, "0张"), ({name: 1}, True, True, True, "1张"),
+            ({name: 2}, False, False, False, "2张"), ({}, True, False, True, "0张"),
+            (None, True, False, True, "0张"), ([], False, False, True, None),
+            ({name: None}, False, False, True, None), ({name: False}, False, False, False, None),
+            ({name: "0"}, False, False, False, None), ({name: 0.5}, False, False, False, None),
+        ):
+            hero = {"名称": name, "卡池剩余数量": counts.get(name) if isinstance(counts, dict) else None}
+            state = {"卡池剩余": counts, "动作": {"目标英雄": hero}, "我方": {"场上英雄列表": [hero]}}
+            with self.subTest(counts=counts):
+                for rule, expected in ((literal, matches), (dynamic, legacy_match), (in_predicate, legacy_match), (field, field_match)):
+                    self.assertIs(rule.evaluate(state) is True, expected)
+                self.assertEqual(render(EVENT, "{{" + lookup + "}}张", state), text)
+        self.assertIs(literal.evaluate({}), True)
+        self.assertIsNot(compile_expression(EVENT, lookup + " != 0").evaluate({"卡池剩余": {}}), True)
+        legacy_event, legacy_state = adapt({"事件": EVENT, "参数": {}}, {"卡池剩余": {name: 1}})
+        self.assertIs(compile_expression(legacy_event, lookup + " < 2").evaluate(legacy_state), True)
+        for bad in ("卡池剩余.梦奇.名称 < 2", "卡池剩余[0] < 2", "卡池剩余[我方.等级] < 2",
+                    "我方.手牌列表[0].名称 == \"梦奇\"", "卡池剩余 == 卡池剩余"):
+            with self.subTest(bad=bad), self.assertRaises(ConditionError):
+                compile_expression(EVENT, bad)
+
     def test_runtime_lineup_membership_distinguishes_missing_and_empty_lists(self):
         event = '解释为何上阵英雄'
         root = '我方.阵容英雄名列表'

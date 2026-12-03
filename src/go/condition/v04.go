@@ -130,6 +130,13 @@ func v04Parse(p *parser, minimum int) *v04Node {
 		left = &v04Node{op: "not", args: []*v04Node{v04Parse(p, 3)}}
 	} else {
 		left = v04Primary(p)
+		if p.take("[") {
+			key := v04Parse(p, 1)
+			if !p.take("]") {
+				reject("expected ]")
+			}
+			left = &v04Node{op: "[]", args: []*v04Node{left, key}}
+		}
 	}
 	for {
 		op, size := v04Operator(p)
@@ -260,6 +267,9 @@ func (v v04TypeCheck) pathType(node *v04Node, guards map[string]bool, item strin
 		}
 	}
 	for i, field := range node.path[1:] {
+		if item != "" && field == "阵容英雄名列表" {
+			reject("lineup names can only be read outside predicates")
+		}
 		prefix := strings.Join(node.path[:i+1], ".")
 		if strings.HasSuffix(kind, "?") && !guards[prefix] {
 			reject("missing nil guard for %s", prefix)
@@ -272,6 +282,10 @@ func (v v04TypeCheck) pathType(node *v04Node, guards map[string]bool, item strin
 		if kind == "动作" {
 			table = v.action
 		}
+		if kind == "map[string]int" {
+			kind = "int"
+			continue
+		}
 		kind = table[field]
 	}
 	if kind == "" {
@@ -280,9 +294,6 @@ func (v v04TypeCheck) pathType(node *v04Node, guards map[string]bool, item strin
 	if !nilCheck && guards[strings.Join(node.path, ".")] {
 		kind = strings.TrimSuffix(kind, "?")
 	}
-	if item != "" && root != "#" && !nilCheck && !v04Scalar(kind) {
-		reject("predicate can only reference outer scalars")
-	}
 	return kind
 }
 
@@ -290,7 +301,11 @@ func v04Scalar(kind string) bool { return kind == "string" || kind == "int" || k
 
 func (v v04TypeCheck) kind(node *v04Node, guards map[string]bool, item string) string {
 	if len(node.path) != 0 {
-		return v.pathType(node, guards, item, false)
+		kind := v.pathType(node, guards, item, false)
+		if item != "" && node.path[0] != "#" && !v04Scalar(kind) {
+			reject("predicate can only reference outer scalars")
+		}
+		return kind
 	}
 	if node.kind != "" {
 		if node.kind == "nil" {
@@ -300,6 +315,14 @@ func (v v04TypeCheck) kind(node *v04Node, guards map[string]bool, item string) s
 	}
 	args := node.args
 	switch node.op {
+	case "[]":
+		if len(args[0].path) == 0 || v.pathType(args[0], guards, item, false) != "map[string]int" {
+			reject("subscript requires a map[string]int path")
+		}
+		if v.kind(args[1], guards, item) != "string" {
+			reject("map key must be a string")
+		}
+		return "int"
 	case "not", "and", "or":
 		a := v.kind(args[0], guards, item)
 		if len(args) == 2 {
@@ -344,10 +367,13 @@ func (v v04TypeCheck) kind(node *v04Node, guards map[string]bool, item string) s
 		if node.op == "len" {
 			arity = 1
 		}
-		if len(args) != arity || item != "" {
+		if len(args) != arity {
 			reject("wrong function arity or nested predicate")
 		}
-		list := v.kind(args[0], guards, "")
+		if item != "" && ((node.op != "any" && node.op != "count") || len(args[0].path) < 2 || args[0].path[0] != "#") {
+			reject("nested any and count require a list on the current item")
+		}
+		list := v.kind(args[0], guards, item)
 		member, isList := elements(list)
 		if !isList {
 			reject("function needs a list")
@@ -362,7 +388,13 @@ func (v v04TypeCheck) kind(node *v04Node, guards map[string]bool, item string) s
 		if len(source.path) > 1 && source.path[len(source.path)-1] == "场上英雄列表" {
 			member = "英雄元素"
 		}
-		kind := v.kind(args[1], guards, member)
+		predicateGuards := make(map[string]bool, len(guards))
+		for path, known := range guards {
+			if path != "#" && !strings.HasPrefix(path, "#.") {
+				predicateGuards[path] = known
+			}
+		}
+		kind := v.kind(args[1], predicateGuards, member)
 		if node.op == "sum" {
 			if kind == "int" && len(args[1].path) > 1 && args[1].path[0] == "#" {
 				return "int"
@@ -385,6 +417,9 @@ func (v v04TypeCheck) kind(node *v04Node, guards map[string]bool, item string) s
 type v04Missing struct{}
 
 func v04Read(path []string, state map[string]any, item any) any {
+	if len(path) == 2 && path[0] == "卡池剩余" {
+		return v04PoolCount(state[path[0]], path[1], true)
+	}
 	if len(path) == 2 && path[0] == "对局" && path[1] == "比赛阶段" {
 		if game, ok := state["对局"].(map[string]any); ok {
 			return matchStage(game)
@@ -404,17 +439,57 @@ func v04Read(path []string, state map[string]any, item any) any {
 			return v04Missing{}
 		}
 		value, ok = object[field]
+		if (field == "阿科米亚核心等级" || field == "卡池剩余数量") && value == nil {
+			return big.NewInt(0)
+		}
+		if field == "站位" {
+			position := map[string]any{"排": json.Number("0"), "列": json.Number("0")}
+			if recorded, valid := value.(map[string]any); valid {
+				for coordinate, coordinateValue := range recorded {
+					position[coordinate] = coordinateValue
+				}
+			}
+			value = position
+			continue
+		}
+		if field == "阿科米亚核心等级" || field == "卡池剩余数量" {
+			if _, isNumber := value.(json.Number); !isNumber {
+				return v04Missing{}
+			}
+		}
 		if !ok {
 			return v04Missing{}
 		}
 	}
 	if raw, ok := value.(json.Number); ok {
-		if integer, valid := new(big.Int).SetString(string(raw), 10); valid {
-			return integer
-		}
-		return v04Missing{}
+		return v04Integer(raw)
 	}
 	return value
+}
+
+func v04Integer(raw json.Number) any {
+	if integer, valid := new(big.Int).SetString(string(raw), 10); valid {
+		return integer
+	}
+	return v04Missing{}
+}
+
+func v04PoolCount(mapping any, key string, zeroWhenAbsent bool) any {
+	if counts, ok := mapping.(map[string]any); ok {
+		value, found := counts[key]
+		if raw, valid := value.(json.Number); valid {
+			return v04Integer(raw)
+		}
+		if found {
+			return v04Missing{}
+		}
+	} else if _, missing := mapping.(v04Missing); mapping != nil && !missing {
+		return v04Missing{}
+	}
+	if zeroWhenAbsent {
+		return big.NewInt(0)
+	}
+	return v04Missing{}
 }
 
 func matchStage(game map[string]any) any {
@@ -444,6 +519,12 @@ func v04Value(node *v04Node, state map[string]any, item any) any {
 	}
 	a := v04Value(node.args[0], state, item)
 	switch node.op {
+	case "[]":
+		key, ok := v04Value(node.args[1], state, item).(string)
+		if !ok {
+			return v04Missing{}
+		}
+		return v04PoolCount(a, key, node.args[1].kind == "string")
 	case "not":
 		if value, ok := a.(bool); ok {
 			return !value

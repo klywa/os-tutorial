@@ -56,8 +56,8 @@ async function check(browser,base,[main,detail],fixtureServer){
   await page.evaluate(({main,detail})=>{
    const fixture=window.traceFixture={main,detail,raw:main.raw,detailRaw:detail.raw,reads:0,picks:0,denied:false};
    const secondName='另一份主库.json',secondDetailName='另一份主库-detail.json';
-   const mainHandle={kind:'file',name:main.name,getFile:async()=>new File([fixture.raw],main.name)};
-   const secondMain={kind:'file',name:secondName,getFile:async()=>new File([main.raw],secondName)};
+   const mainHandle={kind:'file',name:main.name,getFile:async()=>new File([fixture.raw],main.name,{lastModified:1000})};
+   const secondMain={kind:'file',name:secondName,getFile:async()=>new File([main.raw],secondName,{lastModified:2000})};
    const secondDetail={kind:'file',name:secondDetailName,getFile:async()=>new File([
     JSON.stringify({...JSON.parse(detail.raw),library_name:secondName}),
    ],secondDetailName)};
@@ -81,12 +81,21 @@ async function check(browser,base,[main,detail],fixtureServer){
    window.showOpenFilePicker=async()=>{throw Error('Main library must be selected within the authorized directory');};
   },{main,detail});
   const choose=page.getByRole('dialog',{name:'选择模板文件'});
-  await page.getByText('系统窗口只显示文件夹', {exact:false}).waitFor({timeout:3000});
+  const folder=page.getByRole('region',{name:'当前模板文件夹'});
+  const history=page.getByRole('region',{name:'最近载入的模板文件'});
+  await folder.getByText('请先选择模板文件夹。',{exact:true}).waitFor();
+  await history.getByText('暂无打开记录。',{exact:true}).waitFor();
+  const left=await folder.boundingBox(),right=await history.boundingBox();
+  assert(left&&right&&left.x+left.width<=right.x&&left.y===right.y);
+  await page.setViewportSize({width:390,height:850});
+  const top=await folder.boundingBox(),bottom=await history.boundingBox();
+  assert(top&&bottom&&top.x===bottom.x&&top.y+top.height<=bottom.y);
+  await page.setViewportSize({width:1540,height:960});
   await button('选择模板文件夹').click();
+  await button(main.name,folder).waitFor();
+  assert.deepEqual(await folder.getByRole('button').allTextContents(),['另一份主库.json',main.name]);
+  await button(main.name,folder).click();
   const mainFiles=choose.getByLabel('主库文件');
-  assert.deepEqual((await mainFiles.locator('option').allTextContents()).sort(),[main.name,'另一份主库.json'].sort());
-  await mainFiles.selectOption(main.name);
-  await button('打开主库',choose).click();
   const cards=button('卡片',page.getByRole('group',{name:'模板显示方式'}));
   await cards.waitFor();
   if(await cards.getAttribute('aria-pressed')!=='true')await cards.click();
@@ -179,7 +188,8 @@ async function check(browser,base,[main,detail],fixtureServer){
   await close();
 
   await button('关闭文件').click();
-  await button(main.name,page.getByRole('region',{name:'最近载入的模板文件'})).click();
+  await button(main.name,folder).waitFor();
+  await button(main.name,history).click();
   await open(group);
   await chain.waitFor();
   await close();

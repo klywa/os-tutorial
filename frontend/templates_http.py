@@ -115,7 +115,8 @@ def _read_projection(server, part, known_generation=None):
                         refs = {**meta.get('entity_archive',{}).get(group['id'],{}),**catalog}
                         event = events[group['event_id']]
                         group.update(library.rules.editor_rule(group,event,refs))
-                        if group.get('syntax_version') not in KEYED_SYNTAX_VERSIONS and 'in' in group['expression']:
+                        if (group.get('syntax_version') not in KEYED_SYNTAX_VERSIONS and not group.get('conditions_error')
+                                and 'in' in group['expression']):
                             bindings = literal_in_bindings(group['expression'],event['name'],data['condition_catalog'])
                             if bindings:
                                 utterance_bindings[group['id']] = bindings
@@ -306,7 +307,7 @@ def _editor_changes(data,current):
 
 def _inline_trigger_changes(data,current):
     changes=_editor_changes(data,current)
-    allowed={'name','event_id','extra_key','expression','conditions','condition_tree','editor_mode'}
+    allowed={'name','event_id','extra_key','expression','conditions','condition_tree','editor_mode','scope','conditions_error'}
     patches=data.get('group_patches')
     if not patches or data.get('changes') or len({patch['id'] for patch in patches})!=len(patches):
         raise ValueError('触发动作编辑只接受现有模板组的字段修改')
@@ -425,7 +426,7 @@ def mutate(server,actor,path,command,data,public=False,*,request_url=None):
             result=templates_sync.resolve_conflict(server.root,path.split('/')[-2],
                 data.get('revision'),data.get('value'),actor['username'],entities=effective_entities(server))
         elif path==PREFIX+'/changes':
-            from template_group_edit import fork_direct_changes
+            from template_group_edit import diagnose_editor_changes, fork_direct_changes
             entities=effective_entities(server)
             def prepare(current):
                 changes=editor_changes(data,current)
@@ -434,8 +435,9 @@ def mutate(server,actor,path,command,data,public=False,*,request_url=None):
                     if not isinstance(changes,list) or any(not isinstance(change,dict) or change.get('kind')!='group'
                             or change.get('action')!='put' or change.get('id') not in existing for change in changes):
                         raise PermissionError('质检员只能编辑已有模板组')
-                transformed=changes if inline_trigger else fork_direct_changes(current,changes)
-                if actor['role']=='quality' and transformed!=changes:
+                diagnosed=diagnose_editor_changes(current,changes)
+                transformed=diagnosed if inline_trigger else fork_direct_changes(current,diagnosed)
+                if actor['role']=='quality' and transformed!=diagnosed:
                     raise PermissionError('触发动作变化需要新建模板组，请由有新建权限的账号处理')
                 return workflow.prepare(server.root,current,transformed,actor,source=source,entities=entities,
                                         selected_season=selected_season)
@@ -449,6 +451,7 @@ def mutate(server,actor,path,command,data,public=False,*,request_url=None):
             if group_action:
                 change=workflow.restore_change(server.root,current,group_action[1],data.get('revision_id'))
                 changes=[change] if change else []
+                source='restore'
                 manual={'source':'restore','restored_from':data.get('revision_id')}
             changes=workflow.prepare(server.root,current,changes,actor,source=source,entities=entities)
             result=library.apply(server.root,current['revision'],changes,

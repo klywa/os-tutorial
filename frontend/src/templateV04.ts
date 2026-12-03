@@ -31,12 +31,15 @@ export function validateExtraKey(event:string,key:string){
 }
 
 const scalarTypes=['int','string','bool'];
+const stringIntegerMapType='map[string]int';
+export const v04PoolCountPath='卡池剩余["英雄名"]';
 const listMember=(kind:string)=>kind.startsWith('Array<')?kind.slice(6,-1):undefined;
 const valueType=(kind:string)=>kind.replace(/\?$/,'');
 const outputs=[...scalarTypes,'Array<string>','Array<卡牌>'];
 const functions=new Set(['any','all','none','count','sum','len','filter']);
 export type ConditionNodeV04=
  | {kind:'path';parts:string[]}
+ | {kind:'index';target:ConditionNodeV04;key:ConditionNodeV04}
  | {kind:'literal';type:string;value?:string}
  | {kind:'negation';child:ConditionNodeV04}
  | {kind:'binary';op:string;left:ConditionNodeV04;right:ConditionNodeV04}
@@ -77,6 +80,11 @@ function parse(source:string):Node{
  function parseNode(min=1,depth=0):Node{
   if(depth>64)throw new Error('表达式嵌套过深');
   let left=start(depth);
+  if(tokens[index]==='['){
+   index++;
+   left={kind:'index',target:left,key:parseNode(1,depth+1)};
+   demand(']');
+  }
   while(index<tokens.length){
    const op=tokens[index]==='not'&&tokens[index+1]==='in'?'not in':tokens[index];
    const rank=precedence[op];
@@ -171,6 +179,7 @@ function typeOf(node:Node,event:string,slot:boolean,guards=new Set<string>(),ite
     !catalogV04.hero_paths.includes(node.parts[index])&&!(prefix==='#'&&item==='英雄元素')&&!guards.has(prefix+'.#hero'))
     throw new Error('英雄专属属性需要卡牌类型守卫：'+prefix+'.'+field);
    const table:Record<string,string>|undefined=kind==='动作'?catalogV04.actions[catalogV04.events[event].action]:catalogV04.types[valueType(kind)];
+   if(kind===stringIntegerMapType){kind='int';continue;}
    kind=table&&Object.hasOwn(table,field)?table[field]:undefined;
    if(!kind)throw new Error('未声明属性：'+node.parts.slice(0,index+2).join('.'));
   }
@@ -179,17 +188,28 @@ function typeOf(node:Node,event:string,slot:boolean,guards=new Set<string>(),ite
    throw new Error('谓词只能读取外部标量');
   return guarded&&!nilCheck?valueType(kind):kind;
  }
+ if(node.kind==='index'){
+  const {target,key}=node;
+  const root=target.kind==='path'&&target.parts.length===1?target.parts[0]:undefined;
+  if(!root||!Object.hasOwn(catalogV04.roots,root)||catalogV04.roots[root]!==stringIntegerMapType)
+   throw new Error('下标只能用于卡池剩余');
+  require(key,'string');
+  return 'int';
+ }
  if(node.kind==='negation'){require(node.child,'bool');return 'bool';}
  if(node.kind==='call'){
   const {name,args}=node;
-  if(!functions.has(name)||args.length!==(name==='len'?1:2)||item)throw new Error('函数、参数个数或嵌套聚合无效：'+name);
-  const list=typeOf(args[0],event,slot,guards),member=listMember(list);
+  if(!functions.has(name)||args.length!==(name==='len'?1:2))throw new Error('函数或参数个数无效：'+name);
+  if(item&&(!['any','count'].includes(name)||args[0].kind!=='path'||args[0].parts.length<2||args[0].parts[0]!=='#'))
+   throw new Error('嵌套聚合只支持 any 和 count 检查当前元素的列表');
+  const list=typeOf(args[0],event,slot,guards,item),member=listMember(list);
   if(!member)throw new Error(name+' 需要列表');
   if(name==='len')return 'int';
   if(name==='sum'&&(args[1].kind!=='path'||args[1].parts[0]!=='#'))throw new Error('sum 需要元素数值字段');
   let source=args[0];
   while(source.kind==='call'&&source.name==='filter')source=source.args[0];
-  const predicate=typeOf(args[1],event,slot,guards,source.kind==='path'&&source.parts.at(-1)==='场上英雄列表'?'英雄元素':member);
+  const predicateGuards=new Set([...guards].filter(path=>path!=='#'&&!path.startsWith('#.')));
+  const predicate=typeOf(args[1],event,slot,predicateGuards,source.kind==='path'&&source.parts.at(-1)==='场上英雄列表'?'英雄元素':member);
   if(predicate!==(name==='sum'?'int':'bool'))throw new Error('聚合参数类型不匹配');
   return name==='filter'?list:name==='count'||name==='sum'?'int':'bool';
  }
@@ -215,12 +235,30 @@ function typeOf(node:Node,event:string,slot:boolean,guards=new Set<string>(),ite
  throw new Error('操作符或类型不兼容：'+op);
 }
 
-export function validateV04(event:string,expression:string,slot=false){
+function validateAuthoredSyntax(node:Node,inPredicate=false):void{
+ if(node.kind==='index'&&(node.key.kind!=='literal'||node.key.type!=='string'))
+  throw new Error('卡池剩余的方括号内须使用字符串字面量');
+ if(node.kind==='binary'){
+  validateAuthoredSyntax(node.left,inPredicate);
+  validateAuthoredSyntax(node.right,inPredicate);
+ }
+ if(node.kind==='call'){
+  if(inPredicate)throw new Error('谓词内不支持嵌套聚合');
+  validateAuthoredSyntax(node.args[0]);
+  if(node.args[1])validateAuthoredSyntax(node.args[1],true);
+ }
+ if(node.kind==='negation')validateAuthoredSyntax(node.child,inPredicate);
+}
+
+export function validateV04(event:string,expression:string,slot=false,authoring=false,allowCard=authoring){
  if(!registeredEvent(event))throw new Error('未注册解释类型：'+event);
  if(!expression.trim()&&!slot)return;
  if(expression.length>100000)throw new Error('表达式过长');
- const result=typeOf(parse(expression),event,slot);
- if(slot?!outputs.includes(result):result!=='bool')
+ const node=parse(expression);
+ const result=typeOf(node,event,slot);
+ if(authoring)validateAuthoredSyntax(node);
+ const outputType=valueType(result);
+ if(slot?!(outputs.includes(outputType)||allowCard&&outputType==='卡牌'):result!=='bool')
   throw new Error(slot?'槽位必须是可播报的值，单卡请引用 .名称':'条件必须返回布尔值');
 }
 
@@ -235,6 +273,10 @@ function visitKeyComparisons(event:string,key:string,expression:string,compare:(
  }));
  const substitute=(node:Node)=>node.kind==='path'?locked.get(node.parts.join('.'))??node:node;
  function visit(node:Node):Node{
+  if(node.kind==='index'){
+   const key=visit(node.key);
+   if(key!==node.key)return {...node,key};
+  }
   if(node.kind==='binary'){
    if(comparisons.has(node.op)){
     const left=substitute(node.left),right=substitute(node.right);
@@ -259,12 +301,16 @@ function visitKeyComparisons(event:string,key:string,expression:string,compare:(
  return updated!==original?updated:undefined;
 }
 
-export function validateKeyedCondition(event:string,key:string,expression:string,syntax:KeyedTemplateSyntax){
- validateExtraKey(event,key);
- validateV04(event,expression);
+export function validateKeyedConditionExpression(event:string,key:string,expression:string,syntax:KeyedTemplateSyntax,authoring=false){
+ validateV04(event,expression,false,authoring);
  if(syntax===currentTemplateSyntax)visitKeyComparisons(event,key,expression,()=>{
   throw new Error('额外信息键已锁定事件参数，条件中重复判断该参数');
  });
+}
+
+export function validateKeyedCondition(event:string,key:string,expression:string,syntax:KeyedTemplateSyntax){
+ validateExtraKey(event,key);
+ validateKeyedConditionExpression(event,key,expression,syntax);
 }
 
 export function migrateKeyedCondition(event:string,key:string,expression:string){
@@ -290,6 +336,7 @@ export function migrateKeyedCondition(event:string,key:string,expression:string)
    return result===undefined?{...node,child}:constant(!result);
   }
   if(node.kind==='call')return {...node,args:node.args.map(simplify)};
+  if(node.kind==='index')return {...node,key:simplify(node.key)};
   if(node.kind!=='binary')return node;
   const left=simplify(node.left),right=simplify(node.right);
   if(node.op==='and'||node.op==='or'){
@@ -301,6 +348,7 @@ export function migrateKeyedCondition(event:string,key:string,expression:string)
  }
  function format(node:Node,min=1):string{
   if(node.kind==='path')return node.parts.join('.').replace(/^#/, '');
+  if(node.kind==='index')return format(node.target)+'['+format(node.key)+']';
   if(node.kind==='literal'){
    if(node.type==='keyed-constant')return node.value==='true'?'(0 == 0)':'(0 == 1)';
    return node.type==='string'?JSON.stringify(node.value):node.value??'nil';
@@ -318,17 +366,12 @@ export function migrateKeyedCondition(event:string,key:string,expression:string)
  return boolean(simplified)===true?'':format(simplified);
 }
 
-export function validateV04Template(event:string,text:string,syntax:KeyedTemplateSyntax='0.4'){
+export function validateV04Template(event:string,text:string,syntax:KeyedTemplateSyntax='0.4',authoring=false){
  let cursor=0;
  for(const token of text.matchAll(/\{\{(.*?)\}\}/gsu)){
   if(/\{\{|\}\}/u.test(text.slice(cursor,token.index))||/\{\{|\}\}/u.test(token[1]))
    throw new Error('槽位括号不配对或嵌套');
-  if(syntax===currentTemplateSyntax){
-   if(!registeredEvent(event))throw new Error('未注册解释类型：'+event);
-   if(token[1].length>100000)throw new Error('表达式过长');
-   const result=typeOf(parse(token[1]),event,true);
-   if(!outputs.includes(result)&&valueType(result)!=='卡牌')throw new Error('槽位必须是可播报的值');
-  }else validateV04(event,token[1],true);
+  validateV04(event,token[1],true,authoring,authoring||syntax===currentTemplateSyntax);
   cursor=token.index+token[0].length;
  }
  if(/\{\{|\}\}/u.test(text.slice(cursor)))throw new Error('槽位括号不配对');
@@ -340,6 +383,7 @@ export function v04Paths(event:string){
  function add(path:string,kind:string,ancestors:string[]){
   const type=valueType(kind);
   if(outputs.includes(type)){result.push(path);return;}
+  if(type===stringIntegerMapType){result.push(v04PoolCountPath);return;}
   if(ancestors.includes(type))return;
   for(const [field,child] of Object.entries(type==='动作'?catalogV04.actions[definition?.action]??{}:catalogV04.types[type]??{}))
    add(path+'.'+field,child,[...ancestors,type]);

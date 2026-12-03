@@ -170,6 +170,28 @@ def acceptance(directory):
 
 
 class NodesTest(unittest.TestCase):
+    def test_new_conditions_and_phrase_drafts_reject_dynamic_pool_keys(self):
+        lookup = '卡池剩余[动作.选中.名称]'
+        result = {"conditions": [{"id": "c", "event_id": "e", "extra_key": "*", "expression": lookup + ' < 2'}]}
+        events = {"events": [{"id": "e", "event": BUY}]}
+        with self.assertRaisesRegex(ValueError, "字符串字面量"):
+            nodes.diagnose_conditions(result, {"events": events})
+        previous = {"point": {"id": "p"}, "events": events, "conditions": result}
+        drafts = {"point_id": "p", "groups": [{"condition_id": "c", "candidates": [
+            {"id": "u", "text": '还剩{{' + lookup + '}}张。'},
+        ]}]}
+        with self.assertRaisesRegex(ValueError, "字符串字面量"):
+            nodes.validate_phrase_drafts(drafts, previous, allow_partial=True)
+
+    def test_equipment_selection_is_a_registered_workflow_event(self):
+        event = "解释为何选择装备"
+        expression = '对手 != nil and 对手.最高等级英雄 != nil and 对手.最高等级英雄.名称 == "诸葛亮"'
+        nodes._compile_generated_condition(event, expression)
+        self.assertEqual(nodes.validate_key(event, "静谧之铃"), ("静谧之铃",))
+        material = nodes._event_material([event], True)[event]
+        self.assertEqual(material["动作字段"]["候选列表"], "Array<卡牌>")
+        self.assertEqual(material["键"], ["选中"])
+
     def test_conditions_require_explicit_key_and_reject_its_repeated_fact(self):
         branch = transcript(1)
         response = branch["conditions"]
@@ -406,6 +428,9 @@ class NodesTest(unittest.TestCase):
                 self.assertNotIn(filename, prompt)
             if stage in ('enrich', 'conditions'):
                 self.assertIn('容错数', prompt)
+                self.assertIn('"阿科米亚核心等级":"int"', prompt)
+                self.assertIn('"卡池剩余数量":"int"', prompt)
+                self.assertIn('"卡池剩余":"map[string]int"', prompt)
                 self.assertIn('对局.玩家列表', prompt)
         self.assertIn('实战判断所需字段', nodes.prepare('enrich', SOURCE, branch['point'], branch))
 
@@ -452,6 +477,36 @@ class NodesTest(unittest.TestCase):
         result = nodes.forward("conditions", branch["conditions"], branch)
         condition, = result["conditions"]
         self.assertNotIn("conditions_error", condition)
+
+    def test_forward_requires_tags_for_hero_attack_range(self):
+        branch = transcript(1)
+        branch["events"]["events"][0]["event"] = BUY
+        row = branch["conditions"]["conditions"][0]
+        row["extra_key"] = "*"
+        for expression, valid in (
+            ('"远程" in 动作.选中.标签', True),
+            ('count(我方.场上英雄列表, "近战" in .标签) >= 2', True),
+            ('"前排" in 动作.选中.标签 and "吸血" in 动作.选中.关键词', True),
+            ('动作.选中.卡牌类型 == "英雄" and 动作.选中.英雄定位 == "前排"', False),
+            ('动作.选中.卡牌类型 == "英雄" and 动作.选中.英雄定位 != "前排"', False),
+            ('any(我方.场上英雄列表, .英雄定位 in ["物理输出", "法术输出"])', False),
+            ('对手 != nil and any(对手.场上英雄列表, .英雄定位 == "前排")', False),
+            ('对手 != nil and any(对手.场上英雄列表, "前排" in .标签)', True),
+            ('动作.选中.卡牌类型 == "英雄" and 动作.选中.英雄定位 == "远程"', False),
+            ('any(我方.场上英雄列表, "近战" in .关键词)', False),
+            ('动作.选中.卡牌类型 == "英雄" and 动作.选中.英雄定位 in ["远程", "近战"]', False),
+        ):
+            with self.subTest(expression=expression):
+                row["expression"] = expression
+                branch["base_groups"] = {"existing": {**row, "event_name": BUY}}
+                result = nodes.forward("conditions", branch["conditions"], branch)
+                condition, = result["conditions"]
+                if valid:
+                    self.assertEqual(condition["merged_group_id"], "existing")
+                    self.assertNotIn("conditions_error", condition)
+                else:
+                    self.assertNotIn("merged_group_id", condition)
+                    self.assertIn("英雄.标签", condition["conditions_error"])
 
     def test_forward_reuses_existing_group_before_field_coverage_check(self):
         branch = transcript(1)

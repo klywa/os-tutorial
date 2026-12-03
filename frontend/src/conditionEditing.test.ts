@@ -5,6 +5,52 @@ import {validateV04} from './templateV04';
 const event={id:'equip',name:'解释为何穿戴装备',parameters:[]};
 const config={event,v04:true};
 
+it('inserts a string-keyed pool lookup from condition and slot completion',()=>{
+ const lookup='卡池剩余["英雄名"]';
+ const plain='卡池剩';
+ const direct=conditionCompletion(plain+' < 2',plain.length,config);
+ expect(direct?.choices[0]).toMatchObject({insert:lookup,type:'int'});
+ expect(direct?.end).toBe(plain.length);
+ const query='{{'+plain;
+ const condition=conditionCompletion(query+' < 2',query.length,config);
+ const slot=utteranceSlotCompletion('还剩'+query+'}}张',2+query.length,config);
+ expect(condition?.choices[0]).toMatchObject({insert:lookup});
+ const option=slot?.choices[0];
+ expect(option?.insert).toBe('{{'+lookup+'}}');
+ expect(option?.insert?.slice(option.selection?.start,option.selection?.end)).toBe('英雄名');
+ expect(slot?.end).toBe(4+query.length);
+ const key='卡池剩余[动作.目标英雄.名';
+ expect(conditionCompletion(key,key.length,config)).toBeNull();
+});
+
+it('completes and validates the Acomia core level for both players',()=>{
+ const field='阿科米亚核心等级';
+ for(const side of ['我方','对手']){
+  const value=side+'.阿科米亚';
+  expect(conditionCompletion(value,value.length,config)?.choices[0]).toMatchObject({label:field,type:'int'});
+ }
+ const snippet='*对手阿科米亚';
+ const expression=conditionCompletion(snippet,snippet.length,config)?.choices[0]?.insert;
+ expect(expression).toBe('(对手 != nil and 对手.阿科米亚核心等级 >= 10)');
+ expect(()=>validateV04(event.name,expression!)).not.toThrow();
+ expect(()=>validateV04(event.name,'我方.阿科米亚核心等级 == 0')).not.toThrow();
+ expect(()=>validateV04(event.name,'我方.阿科米亚核心等级 == "0"')).toThrow();
+});
+
+it('completes card pool count and position for mixed card paths',()=>{
+ const field='卡池剩余数量';
+ for(const value of ['动作.目标英雄.卡池','any(我方.场上英雄列表, .卡池']){
+  expect(conditionCompletion(value,value.length,config)?.choices[0]).toMatchObject({label:field,type:'int'});
+ }
+ const purchase='解释为何购买英雄';
+ const comparison='动作.选中.卡池剩余数量 <= 2';
+ expect(()=>validateV04(purchase,comparison)).not.toThrow();
+ const position='动作.目标英雄.站位.';
+ expect(conditionCompletion(position,position.length,config)?.choices).toContainEqual(expect.objectContaining({label:'排',type:'int'}));
+ expect(()=>validateV04(purchase,'动作.选中.卡牌类型 == "英雄" and '+comparison)).not.toThrow();
+ expect(()=>validateV04(event.name,'动作.目标英雄.卡池剩余数量 <= "2"')).toThrow();
+});
+
 it('limits an asterisk snippet to the query before the caret',()=>{
  const value='我方.等级 >= 3 and *我方阵容and 我方.血量 > 10';
  const caret=value.indexOf('and 我方.血量');

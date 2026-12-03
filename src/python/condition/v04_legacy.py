@@ -18,6 +18,7 @@ ARGS = {
     "解释为何选择效果牌": ("候选列表", "选中"),
     "解释为何选择天赋": ("候选列表", "选中"),
     "解释为何选择棋手技能": ("候选列表", "选中"),
+    "解释为何选择装备": ("候选列表", "选中"),
     "解释为何使用无目标效果牌": ("卡牌",),
     "解释为何使用关键效果牌": ("卡牌",),
     "解释为何对目标使用效果牌": ("目标", "卡牌"),
@@ -365,4 +366,5 @@ def adapt(event, state, legacy_catalog=None):
             if type(value) is int:
                 counts[(root, new)] = value
     return target, {"我方": player, "对手": _player(old_opponent), "对局": game, "动作": action,
+                    **({"卡池剩余": state["卡池剩余"]} if "卡池剩余" in state else {}),
                     "_legacy_counts": counts}

@@ -4,7 +4,15 @@ import {relatedTemplateEventFamilies,templateId,templateRangeKey,templateRangeVa
 import {canonicalTemplateName} from './templateInlineTrigger';
 
 const signatures:Record<string,{category:string;parameters:Record<string,string>}>=JSON.parse(catalogSource).events;
-const semanticField=(field:string)=>field==='目标装备'?'装备':field;
+export const relatedActionField=(field:string)=>field==='目标装备'?'装备':field;
+
+export function mapRelatedActionPaths(text:string,map:(field:string)=>string){
+ return text.replace(/"(?:[^"\\]|\\.)*"|(?<![\p{L}\p{N}_.])动作\s*\.\s*([\p{L}][\p{L}\p{N}_]*)/gu,
+  (token,field:string|undefined)=>{
+   const mapped=field&&map(field);
+   return mapped&&mapped!==field?'动作.'+mapped:token;
+  });
+}
 
 export function relatedTargets(event:string){
  return (relatedTemplateEventFamilies.find(family=>family.includes(event))??[]).filter(name=>name!==event);
@@ -60,24 +68,22 @@ export function relatedCopy(source:TemplateGroup,event:string,target:TemplateEve
   throw new Error('请选择本组内支持额外信息键的关联事件');
  const oldEvent=catalogV04.events[event],newEvent=catalogV04.events[target.name];
  const fields=catalogV04.actions[newEvent.action];
- const targetFields=new Map(Object.keys(fields).map(field=>[semanticField(field),field]));
+ const targetFields=new Map(Object.keys(fields).map(field=>[relatedActionField(field),field]));
  const key=source.extra_key??'';
  validateExtraKey(event,key);
- const segments=new Map(oldEvent.key.map((field,index)=>[semanticField(field),key.split('-')[index]]));
- const targetKeyFields=newEvent.key.map(semanticField);
+ const segments=new Map(oldEvent.key.map((field,index)=>[relatedActionField(field),key.split('-')[index]]));
+ const targetKeyFields=newEvent.key.map(relatedActionField);
  for(const [field,value] of segments){
   if(value!=='*'&&!targetKeyFields.includes(field))throw new Error('目标事件无法保留额外信息键中的'+field);
  }
  const extraKey=targetKeyFields.map(field=>segments.get(field)??'*').join('-');
  validateExtraKey(target.name,extraKey);
- const mapFields=(text:string)=>text.replace(/"(?:[^"\\]|\\.)*"|(?<![\p{L}\p{N}_.])动作\s*\.\s*([\p{L}][\p{L}\p{N}_]*)/gu,(token,field:string|undefined)=>{
-  if(!field)return token;
-  const mapped=targetFields.get(semanticField(field));
-  if(!mapped)throw new Error('目标事件不提供动作.'+field);
-  return mapped===field?token:'动作.'+mapped;
- });
  const body=source.syntax_version==='0.4'?migrateKeyedCondition(event,key,source.expression??''):source.expression??'';
- const expression=mapFields(body);
+ const expression=mapRelatedActionPaths(body,field=>{
+  const mapped=targetFields.get(relatedActionField(field));
+  if(!mapped)throw new Error('目标事件不提供动作.'+field);
+  return mapped;
+ });
  validateKeyedCondition(target.name,extraKey,expression,currentTemplateSyntax);
  const conditionKey=v04ConditionKey(expression);
  const peers=groups.filter(group=>group.event_id===target.id&&keyedTemplateSyntax(group.syntax_version)&&

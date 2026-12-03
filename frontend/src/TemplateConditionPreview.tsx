@@ -3,7 +3,7 @@ import ConditionTextEditor from './ConditionTextEditor';
 import {EntityText} from './EntityCards';
 import {compactCondition,conditionBracketRanges,type ConditionEditingConfig} from './conditionEditing';
 
-type ExpressionEdit={value:string;save:(value:string)=>Promise<void>};
+type ExpressionEdit={value:string;save:(value:string)=>Promise<void>;saveAll?:(value:string)=>Promise<void>;diagnose?:(value:string)=>string|undefined};
 function ConditionRanges({value}:{value:string}){
  const source=compactCondition(value)||'无条件限制';
  const {ranges}=conditionBracketRanges(source);
@@ -30,15 +30,16 @@ export function TemplateConditionPreview({expression,edit,expressionEdit,allowCo
  const output=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),[message,setMessage]=useState('');
  const [draft,setDraft]=useState<(ExpressionEdit&{text:string})|null>(()=>autoStart&&expressionEdit?{...expressionEdit,text:expressionEdit.value}:null);
  const [saving,setSaving]=useState(false),[error,setError]=useState('');
- const formatted=conditionError&&!expression?null:<ConditionRanges value={expression}/>;
+ const formatted=conditionError?expression:<ConditionRanges value={expression}/>;
+ const draftConditionError=draft&&(draft.text===draft.value&&conditionError||draft.diagnose?.(draft.text))||undefined;
  function begin(){if(expressionEdit&&!edit?.disabled){setMessage('');setDraft({...expressionEdit,text:expressionEdit.value});}}
  function close(){setDraft(null);setError('');onExit?.();requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));}
- async function save(){
+ async function save(all=false){
   if(!draft||saving||edit?.disabled)return;
   const {text,value}=draft;
-  if(text.trim()===value.trim()){close();return;}
+  if(text===value){close();return;}
   setSaving(true);setError('');
-  try{await draft.save(text.trim());close();}
+  try{await (all&&draft.saveAll?draft.saveAll:draft.save)(text);close();}
   catch(error){setError((error as Error).message);}
   finally{setSaving(false);}
  }
@@ -53,13 +54,12 @@ export function TemplateConditionPreview({expression,edit,expressionEdit,allowCo
    }
   }
  }
- return <div className={`template-condition-preview${conditionError?' template-condition-invalid':''}`}><h3>完整触发条件
-  {conditionError&&<span className="template-condition-diagnostic" tabIndex={0} aria-label={conditionError}>
-   <span aria-hidden="true">ⓘ</span><span className="template-condition-tooltip" aria-hidden="true">{conditionError}</span>
-  </span>}</h3>
-  {draft?<form className="template-expression-editor" data-template-dirty={draft.text!==draft.value||saving?true:undefined} onSubmit={e=>{e.preventDefault();void save();}}
-   onBlur={onExit?e=>{if(!saving&&draft.text.trim()===draft.value.trim()&&!e.currentTarget.contains(e.relatedTarget))close();}:undefined}>
-   <ConditionTextEditor label="正式条件表达式" rows={3} autoFocus value={draft.text} readOnly={saving} config={config}
+ return <div className={`template-condition-preview${!draft&&conditionError?' template-condition-invalid':''}`}><h3>完整触发条件</h3>
+  {draft?<form className="template-expression-editor" data-template-dirty={draft.text!==draft.value||saving?true:undefined} onSubmit={e=>{
+   e.preventDefault();void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='all');
+  }}
+   onBlur={onExit?e=>{if(!saving&&draft.text===draft.value&&!e.currentTarget.contains(e.relatedTarget))close();}:undefined}>
+   <ConditionTextEditor label="正式条件表达式" rows={3} autoFocus value={draft.text} readOnly={saving} config={config} conditionError={draftConditionError}
     onChange={text=>setDraft({...draft,text})} onEditorKeyDown={e=>{
      if(e.key==='Escape'&&!saving){e.preventDefault();e.stopPropagation();close();}
      if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();void save();}
@@ -67,6 +67,7 @@ export function TemplateConditionPreview({expression,edit,expressionEdit,allowCo
    <div className="template-condition-actions">
     <button type="button" disabled={saving} onClick={close}>取消</button>
     <button type="submit" className="primary" disabled={saving||edit?.disabled}>{saving?'保存中…':'保存条件'}</button>
+    {draft.saveAll&&<button type="submit" value="all" disabled={saving||edit?.disabled}>在所有模板组中保存</button>}
     {edit&&<button type="button" aria-label={edit.label} disabled={saving||edit.disabled} onClick={edit.onClick}>编辑模板组</button>}
    </div>
    {error&&<p role="alert" className="template-inline-error">{error}</p>}
@@ -79,6 +80,7 @@ export function TemplateConditionPreview({expression,edit,expressionEdit,allowCo
     }}>{formatted}</div>
    </div>:<output className="rule-expression">{removed?<><s>{formatted}</s> <small>拟删除</small></>:formatted}</output>}
   </div>}
+  {!draft&&conditionError&&<p className="template-condition-warning">{conditionError}</p>}
   {!draft&&(edit||allowCopy&&expression)&&<div className="template-condition-actions">
    {edit&&<button type="button" aria-label={edit.label} disabled={edit.disabled} onClick={edit.onClick}>编辑模板组</button>}
    {!draft&&allowCopy&&expression&&<button type="button" onClick={()=>void copy()}>复制完整条件</button>}

@@ -177,6 +177,7 @@ export function buildTemplateEntityIndex(groups:TemplateGroup[],events:TemplateE
      }
      function referencesName(node:ConditionNodeV04,path:string):boolean{
       if(node.kind==='path')return node.parts.join('.')===path;
+      if(node.kind==='index')return referencesName(node.key,path);
       if(node.kind==='binary')return referencesName(node.left,path)||referencesName(node.right,path);
       if(node.kind==='negation')return referencesName(node.child,path);
       return node.kind==='call'&&node.args.some(arg=>referencesName(arg,path));
@@ -236,7 +237,8 @@ export function detectTemplateCardReferences(group:TemplateGroup,event:TemplateE
     if(categories)for(const value of fact.values)for(const entity of resolveTemplateEntities(value,cards,categories))refs.set(entity.id,entity);
    }
    visit(node.left,itemCategories);visit(node.right,itemCategories);
-  }else if(node.kind==='negation')visit(node.child,itemCategories);
+  }else if(node.kind==='index')visit(node.key,itemCategories);
+  else if(node.kind==='negation')visit(node.child,itemCategories);
   else if(node.kind==='call'){
    const [source,...arguments_]=node.args;
    if(!source)return;

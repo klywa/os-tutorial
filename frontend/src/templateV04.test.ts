@@ -1,10 +1,42 @@
 import {describe,expect,it} from 'vitest';
 import {parseTemplateFile,previewTemplateFileExport} from './templateFile';
-import {catalogV04,validateExtraKey,validateV04,validateV04Template} from './templateV04';
+import {catalogV04,migrateKeyedCondition,validateExtraKey,validateKeyedCondition,validateV04,validateV04Template,v04ConditionKey} from './templateV04';
 
 const event='解释为何转移装备';
 
 describe('v0.4 template authoring',()=>{
+ it('checks the global pool using literal and dynamic hero names',()=>{
+  const literal='卡池剩余["初遇神明·梦奇"] < 2';
+  const dynamic='卡池剩余[动作.目标英雄.名称] < 2';
+  const filter='any(我方.场上英雄列表, 卡池剩余[.名称] < 2)';
+  const oldField='动作.目标英雄.卡池剩余数量 < 2';
+  for(const syntax of ['0.4','0.5'] as const){
+   for(const expression of [literal,dynamic,filter,oldField])
+    expect(()=>validateKeyedCondition(event,'*-*-*',expression,syntax)).not.toThrow();
+   expect(()=>validateV04Template(event,'还剩{{卡池剩余["初遇神明·梦奇"]}}张',syntax)).not.toThrow();
+  }
+  expect(migrateKeyedCondition(event,'初遇神明·梦奇-*-*','动作.目标英雄.名称 == "初遇神明·梦奇" and '+dynamic)).toBe(dynamic);
+  expect(v04ConditionKey(literal)).toBe(v04ConditionKey('卡池剩余 [ "初遇神明·梦奇" ] < 2'));
+  expect(v04ConditionKey(literal)).not.toBe(v04ConditionKey(dynamic));
+  for(const expression of [dynamic,filter])expect(()=>validateV04(event,expression,false,true)).toThrow(/字符串字面量/);
+  expect(()=>validateV04Template(event,'{{卡池剩余[动作.目标英雄.名称]}}','0.5',true)).toThrow(/字符串字面量/);
+  expect(()=>validateV04Template(event,'{{卡池剩余.梦奇}} {{动作.装备.卡池剩余数量}} {{动作.装备.站位.排}}','0.5',true)).not.toThrow();
+  expect(()=>validateV04Template(event,'{{动作.装备}}','0.5',true)).not.toThrow();
+ });
+ it('requires string keys for the card pool and prohibits indexing arrays',()=>{
+  for(const expression of ['卡池剩余[1] < 2','卡池剩余[动作.目标英雄.等级] < 2',
+   '卡池剩余[["初遇神明·梦奇"]] < 2','卡池剩余.梦奇.名称 < 2','卡池剩余 < 2',
+   '我方.阵容英雄名列表[0] == "初遇神明·梦奇"','["初遇神明·梦奇"][0] == "初遇神明·梦奇"'])
+   expect(()=>validateV04(event,expression),expression).toThrow();
+  expect(()=>validateV04Template(event,'{{卡池剩余}}','0.5')).toThrow();
+ });
+ it('accepts nested queries on the current player or hero',()=>{
+  expect(()=>validateV04(event,'any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and any(.场上英雄列表, .名称 == "韩信" and .等级 >= 100))')).not.toThrow();
+  expect(()=>validateV04(event,'any(对局.玩家列表, count(.场上衍生物列表, .名称 == "玄雍士兵") >= 2)')).not.toThrow();
+  expect(()=>validateV04(event,'对手 != nil and any(对手.场上英雄列表, "远程" in .标签 and any(.装备列表, .名称 == "寒霜侵袭"))')).not.toThrow();
+  expect(()=>validateV04(event,'any(对局.玩家列表, any(我方.场上英雄列表, .等级 >= 100))')).toThrow(/嵌套聚合/);
+  expect(()=>validateV04(event,'any(对局.玩家列表, any(.场上英雄列表, .等级 >= 100))',false,true)).toThrow(/嵌套聚合/);
+ });
  it('accepts runtime lineup membership outside predicates',()=>{
   const root='我方.阵容英雄名列表';
   for(const op of ['in','not in'])expect(()=>validateV04(event,`动作.目标英雄.名称 ${op} ${root}`)).not.toThrow();

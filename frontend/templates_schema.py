@@ -202,7 +202,7 @@ def validate_group(group, events, entities, notes):
             raise ValueError('话术忽略状态必须是布尔值')
         if 'fixed' in u and type(u['fixed']) is not bool:
             raise ValueError('话术固定状态必须是布尔值')
-    if references.keys() - params.keys():
+    if references.keys() - params.keys() and not group.get('conditions_error'):
         catalog = rules.library_catalog([event])
         expression = group.get('expression', '')
         allowed = set(params) | entity_utterance_references(references,event['name'],catalog)
