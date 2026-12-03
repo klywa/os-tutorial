@@ -86,7 +86,7 @@ def allowed_local_path(path):
             return basename.endswith('.md')
         if len(parts) == 4 and parts[2] == 'references':
             return basename in {
-                'banned-terms.md', 'catalog-v04.json', 'condition-syntax.md', 'event-examples.json',
+                'banned-terms.md', 'catalog-v04.json', 'condition-syntax.md', 'counterplay.md', 'event-examples.json',
                 'events.json', 'game-decisions.md', 'knowledge-types.json', 'sources.json', 'writing-strategy.md',
             }
     if parts[:2] == ('workflow', 'knowledge_generation'):
