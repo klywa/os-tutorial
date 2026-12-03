@@ -14,7 +14,7 @@ it('scoped replacement retains insertions and deletions without touching outside
 });
 import {renderToStaticMarkup} from 'react-dom/server';
 import {AuthContext} from './auth';
-import {ReviewProvider} from './NoteReview';
+import {FileReviewProvider,ReviewProvider} from './NoteReview';
 import JsonReading from './JsonReading';
 import {ProposalCard,AccountControls} from './Proposals';
 import type {Note} from './types';
@@ -23,6 +23,19 @@ it('annotator inline UI offers proposals without old comments or title fields',(
  const note={id:'n',title:'文',revision:'r',related:[],document:{schema_version:6,nodes:[{id:'h',type:'heading',title:'章',level:2},{id:'p',type:'entry',key:'甲',show_key:true,value:'正文'}]}} as unknown as Note;
  const html=renderToStaticMarkup(<AuthContext.Provider value={{session,refresh:async()=>{},login:async()=>{},logout:async()=>{}}}><ReviewProvider note={note} onSaved={()=>{}} onDirty={()=>{}}><JsonReading note={note} body={note.document!} nodes={note.document!.nodes} onNote={()=>{}}/></ReviewProvider></AuthContext.Provider>);
  expect(html).toContain('编辑章节：章');expect(html).not.toContain('批注：');
+});
+it('offers paragraph and section editing for an open lineup file without a database role',()=>{
+ const body:KnowledgeDocument={schema_version:6,nodes:[{id:'h',type:'heading',title:'关键操作',level:2},{id:'p',type:'entry',key:'开局',show_key:true,value:'保留金币'}]};
+ const note={id:'n',type:'lineup',title:'阵容',revision:'r',related:[],document:body} as unknown as Note;
+ const session={mode:'public' as const,role:'viewer' as const,username:'reader',base_path:'/'};
+ const html=renderToStaticMarkup(<AuthContext.Provider value={{session,refresh:async()=>{},login:async()=>{},logout:async()=>{}}}>
+  <FileReviewProvider note={note} onSave={async()=>{}} onDirty={()=>{}}>
+   {()=> <JsonReading note={note} body={body} nodes={body.nodes} onNote={()=>{}}/>}
+  </FileReviewProvider>
+ </AuthContext.Provider>);
+ expect(html).toContain('aria-label="编辑章节：关键操作"');
+ expect(html).toContain('aria-label="编辑段落：开局"');
+ expect(html).not.toContain('取得权限');
 });
 it('private proposal card names the author and distinguishes pending insertions without canonical mutation',()=>{
  const html=renderToStaticMarkup(<ProposalCard item={{id:'1',note_id:'n',note_title:'笔记',author:'writer',kind:'insert',node_id:'p',section_id:'h',after_id:'h',base_node:null,proposed_node:{id:'p',type:'entry',key:'新增',show_key:true,value:'候选正文'},revision:1,status:'pending',created_at:'',updated_at:''}} onChanged={()=>{}}/>);

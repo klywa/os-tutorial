@@ -4,7 +4,7 @@ import {useEditLocks,leaseRef,type Resource,type Lease} from './editLocks';
 import {createContext,memo,useCallback,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import type {KnowledgeDocument,KnowledgeNode,Note} from './types';
 import {api} from './model';
-import {equalValue,scopeNodes} from './noteReviewModel';
+import {equalValue,replaceScope,scopeNodes} from './noteReviewModel';
 import {canMoveEntry,moveNode} from './jsonDocument';
 import {NodeFields} from './ReviewFields';
 import ReviewComments from './ReviewComments';
@@ -15,12 +15,69 @@ import './noteReview.css';
 export type Annotation={id:string;note_id:string;node_id:string;text:string;status:'open'|'resolved';revision:string;created_at:string;result?:string;result_revision?:string;anchor_state:'current'|'changed'|'missing';target:KnowledgeNode[]};
 type Draft={surface?:string;id:string;base:Note;body:KnowledgeDocument;hidden:ReadonlySet<string>};
 export type InlineSaveLocation={id:string;surface:string;sectionId?:string};
-type Review={canSave:boolean;canSync:boolean;canShowReadingMoves:boolean;canMoveInReading:boolean;syncDisabled:boolean;proposals:Proposal[];proposing:boolean;legacyReviews:boolean;readOnly?:boolean;note:Note;positions:ReadonlyMap<string,number>;locks:ReturnType<typeof useEditLocks>;loss:{lease:Lease;reason:string;at:number}[];draft:Draft|null;dirty:boolean;busy:boolean;uncertain:boolean;error:string;comments:Annotation[];commentNode:string|null;
+type Review={canSave:boolean;canSync:boolean;canShowReadingMoves:boolean;canMoveInReading:boolean;syncDisabled:boolean;proposals:Proposal[];proposing:boolean;legacyReviews:boolean;readOnly?:boolean;note:Note;positions:ReadonlyMap<string,number>;locks?:ReturnType<typeof useEditLocks>;loss:{lease:Lease;reason:string;at:number}[];draft:Draft|null;dirty:boolean;busy:boolean;uncertain:boolean;error:string;comments:Annotation[];commentNode:string|null;
  moveInReading:(id:string,direction:-1|1,surface?:string)=>Promise<void>;
  startEdit:(id:string,surface?:string)=>void;startComment:(id:string)=>void;openHistory:()=>void;updateDirty:(changed:boolean)=>void;
- cancel:()=>void;save:(changes?:unknown[])=>Promise<void>;warn:()=>void;reloadComments:()=>Promise<void>;setExtraDirty:(dirty:boolean)=>void;closeComments:()=>void};
+ cancel:()=>void;save:(changes?:unknown[])=>Promise<void>;saveFileScope?:(nodes:KnowledgeNode[])=>Promise<void>;warn:()=>void;reloadComments:()=>Promise<void>;setExtraDirty:(dirty:boolean)=>void;closeComments:()=>void};
 const Context=createContext<Review|null>(null);
 export const useReview=()=>useContext(Context);
+const noFileReviewAction=()=>{};
+const noFileLeaseLosses:Review['loss']=[];
+
+export function FileReviewProvider({note,disabled=false,busy=false,children,onSave,onDirty}:{
+ note?:Note;disabled?:boolean;busy?:boolean;children:(active:boolean)=>ReactNode;
+ onSave:(document:KnowledgeDocument)=>Promise<void>;onDirty:(dirty:boolean)=>void;
+}){
+ const [draft,setDraft]=useState<Draft|null>(null),[dirty,setDirty]=useState(false),[error,setError]=useState('');
+ const [previousNote,setPreviousNote]=useState(note);
+ const saving=useRef(false);
+ const body=note?.document;
+ const positions=useMemo(()=>new Map(body?.nodes.map((node,index)=>[node.id,index])),[body]);
+ if(previousNote!==note){
+  setPreviousNote(note);
+  setDraft(null);
+  setDirty(false);
+  setError('');
+ }
+ if(note?.type!=='lineup'||!body)return <>{children(false)}</>;
+ function updateDirty(changed:boolean){setDirty(changed);onDirty(changed);}
+ function cancel(){setDraft(null);setError('');updateDirty(false);}
+ function warn(){setError('修改未保存，请保存或取消');}
+ async function saveDocument(document:KnowledgeDocument){
+  if(disabled||busy||saving.current)return;
+  saving.current=true;
+  setError('');
+  try{await onSave(document);cancel();}
+  catch(error){setError((error as Error).message+(draft?'；草稿已保留。':''));}
+  finally{saving.current=false;}
+ }
+ const canMoveInReading=!disabled&&!busy&&!draft;
+ const review:Review={
+  note,positions,draft,dirty,busy,error,canMoveInReading,canShowReadingMoves:true,
+  canSave:!disabled,readOnly:disabled,canSync:false,syncDisabled:true,proposals:[],proposing:false,
+  legacyReviews:false,loss:noFileLeaseLosses,uncertain:false,comments:[],commentNode:null,
+  startEdit(id,surface){
+   if(disabled||busy||saving.current||!positions.has(id))return;
+   if(dirty){warn();return;}
+   setError('');
+   setDraft({id,surface,base:note,body,hidden:new Set(scopeNodes(body,id).slice(1).map(n=>n.id))});
+  },
+  async moveInReading(id,direction){
+   if(!canMoveInReading)return;
+   const next=moveNode(body.nodes,positions.get(id)??-1,direction);
+   if(next!==body.nodes)await saveDocument({...body,nodes:next});
+  },
+  updateDirty,cancel,warn,
+  async saveFileScope(nodes){if(draft)await saveDocument(replaceScope(draft.body,draft.id,nodes));},
+  save:async()=>{},reloadComments:async()=>{},
+  startComment:noFileReviewAction,openHistory:noFileReviewAction,
+  setExtraDirty:noFileReviewAction,closeComments:noFileReviewAction,
+ };
+ return <Context.Provider value={review}>{children(!!draft)}
+  {error&&!draft&&<div className="review-notice" role="alert">{error}<button onClick={()=>setError('')}>关闭提示</button></div>}
+ </Context.Provider>;
+}
+
 export function ReviewProvider({note,children,onSaved,onInlineSaved,onDirty,externalDirty=false,readOnly=false}:{note?:Note;children:ReactNode;onSaved:(note:Note)=>void;onInlineSaved?:(note:Note|undefined,location:InlineSaveLocation)=>void;onDirty:(dirty:boolean)=>void;externalDirty?:boolean;readOnly?:boolean}){
  const {reviews,inlineEdit,proposeNotes}=useCapabilities();
  const editNotes=useCanEditNote(note?.id);
@@ -105,7 +162,7 @@ export function ReviewProvider({note,children,onSaved,onInlineSaved,onDirty,exte
 export function NodeActions({node,surface}:{node:KnowledgeNode;surface?:string}){
  const review=useReview();if(!review)return null;
  const title=node.type==='heading'?node.title:node.show_key?node.key:'正文';
- const owner=node.type==='entry'?review.locks.owner({kind:'entry',id:node.id}):undefined;
+ const owner=node.type==='entry'?review.locks?.owner({kind:'entry',id:node.id}):undefined;
  const count=review.comments.filter(c=>c.node_id===node.id&&c.status==='open').length;
  const nodes=review.note.document!.nodes;
  const index=node.type==='entry'&&review.canShowReadingMoves?(review.positions.get(node.id)??-1):-1;
@@ -145,6 +202,7 @@ function LocalInlineEditor({review,draft}:{review:Review;draft:Draft}){
  const contentDirty=!sorting&&review.dirty;
  const editor=useRef<HTMLElement>(null);
  const locks=review.locks,processed=useRef(review.loss.length);
+ const online=locks?.online??true;
  function update(next:KnowledgeNode[]){local.current=next;setNodes(next);structureDirty.current=!equalValue(next.map(n=>n.id),[...originals.current.keys()]);review.updateDirty(structureDirty.current||!!edited.current.size);}
  function targetFor(n:KnowledgeNode):Resource{return targets.current.get(n.id)??{kind:'entry',id:n.id};}
  const updateNode=useCallback((node:KnowledgeNode,source:KnowledgeNode)=>{
@@ -159,10 +217,10 @@ function LocalInlineEditor({review,draft}:{review:Review;draft:Draft}){
   update(next);
   if(!originals.current.has(node.id)&&!next.some(current=>JSON.stringify(targetFor(current))===JSON.stringify(target))){
    targets.current.delete(node.id);
-   void locks.release(target);
+   void locks?.release(target);
   }
  }
- async function enter(n:KnowledgeNode){const target=targetFor(n);setAcquiring(n.id);setMessage('');try{
+ async function enter(n:KnowledgeNode){if(!locks)return;const target=targetFor(n);setAcquiring(n.id);setMessage('');try{
   const lease=await locks.acquire(target,!review.proposing);targets.current.set(n.id,target);
   const fresh=lease.baseline.node;
   if(sorting&&fresh&&!equalValue(fresh,originals.current.get(n.id))){
@@ -181,7 +239,7 @@ function LocalInlineEditor({review,draft}:{review:Review;draft:Draft}){
    setMessage(changed?'最新正文已变化，草稿保留并显示与最新正文的差异；请核对后保存。':'条目已有更新，已载入最新内容，请核对后编辑。');
   }
  }catch(e){setMessage((e as Error).message);}finally{setAcquiring('');}}
- useEffect(()=>{if(!chapter&&initial[0])void enter(initial[0]);return()=>{void locks.release();};},[]);
+ useEffect(()=>{if(!chapter&&initial[0])void enter(initial[0]);return()=>{void locks?.release();};},[]);
  useEffect(()=>{const losses=review.loss.slice(processed.current);processed.current=review.loss.length;for(const loss of losses){const affected=[...targets.current].filter(([,t])=>JSON.stringify(t)===JSON.stringify(loss.lease.resource)).map(([id])=>id);
   if(swaps.current.length&&loss.lease.resource.kind==='entry'){
    setMessage('排序所需的编辑权限已暂停，排序草稿已保留。');
@@ -199,7 +257,7 @@ function LocalInlineEditor({review,draft}:{review:Review;draft:Draft}){
   const all=draft.base.document!.nodes;let section:string|undefined;
   for(const n of all){if(n.type==='heading')section=n.id;if(n.id===anchor.id)break;}
   if(!section)return;const target:Resource={kind:'slot',section_id:section,left_id:anchor.id};setAcquiring('insert');
-  try{await locks.acquire(target,!review.proposing);const node:KnowledgeNode={id:crypto.randomUUID(),type:'entry',key:'新条目',show_key:true,value:''};targets.current.set(node.id,target);update([...local.current.slice(0,at),node,...local.current.slice(at)]);}catch(e){setMessage((e as Error).message);}finally{setAcquiring('');}
+  try{if(locks)await locks.acquire(target,!review.proposing);const node:KnowledgeNode={id:crypto.randomUUID(),type:'entry',key:'新条目',show_key:true,value:''};targets.current.set(node.id,target);update([...local.current.slice(0,at),node,...local.current.slice(at)]);}catch(e){setMessage((e as Error).message);}finally{setAcquiring('');}
  }
  const sibling=nodes.find(n=>n.type==='heading'&&!originals.current.has(n.id));
  async function insertSibling(){
@@ -209,7 +267,7 @@ function LocalInlineEditor({review,draft}:{review:Review;draft:Draft}){
   const target:Resource={kind:'slot',section_id:lastHeading.id,left_id:tail.id};
   setAcquiring('sibling');setMessage('');
   try{
-   await locks.acquire(target,!review.proposing);
+   if(locks)await locks.acquire(target,!review.proposing);
    const node:KnowledgeNode={id:crypto.randomUUID(),type:'heading',level:heading.level,title:'',space:' ',separator:'\n\n'};
    targets.current.set(node.id,target);
    update([...local.current,node]);
@@ -218,7 +276,7 @@ function LocalInlineEditor({review,draft}:{review:Review;draft:Draft}){
  function blur(n:KnowledgeNode,e:React.FocusEvent){
   if(e.currentTarget.contains(e.relatedTarget as Node|null)||acquiring||
      swaps.current.some(pair=>pair.includes(n.id)))return;
-  if(equalValue(edits.current.get(n.id)??n,originals.current.get(n.id)))void locks.release(targetFor(n));
+  if(equalValue(edits.current.get(n.id)??n,originals.current.get(n.id)))void locks?.release(targetFor(n));
  }
  async function move(index:number,direction:-1|1){
   const current=local.current,next=moveNode(current,index,direction);
@@ -229,7 +287,7 @@ function LocalInlineEditor({review,draft}:{review:Review;draft:Draft}){
   setMessage('');
   const acquired:Resource[]=[];
   try{
-   for(const id of pair){
+   if(locks)for(const id of pair){
     const target:Resource={kind:'entry',id};
     let lease=locks.get(target);
     if(!lease){lease=await locks.acquire(target);acquired.push(target);}
@@ -250,11 +308,22 @@ function LocalInlineEditor({review,draft}:{review:Review;draft:Draft}){
     (button??row)?.focus({preventScroll:true});
    });
   }catch(error){
-   for(const target of acquired)void locks.release(target);
+   for(const target of acquired)void locks?.release(target);
    setMessage((error as Error).message);
   }finally{setAcquiring('');}
  }
- function save(){const changes:unknown[]=[];
+ function save(){
+  if(review.saveFileScope){
+   const next=nodes.map(node=>edits.current.get(node.id)??node);
+   if(sibling&&next.some(node=>node.id===sibling.id&&node.type==='heading'&&!node.title.trim())){
+    setMessage('请输入新章节标题。');return;
+   }
+   setMessage('');
+   void review.saveFileScope(next);
+   return;
+  }
+  if(!locks)return;
+  const changes:unknown[]=[];
   if(sorting){
    for(const pair of swaps.current){
     const leases=pair.map(id=>locks.get({kind:'entry',id}));
@@ -276,22 +345,22 @@ function LocalInlineEditor({review,draft}:{review:Review;draft:Draft}){
   void review.save(changes);
  }
  return <section ref={editor} className="inline-review-editor" aria-label="局部编辑">
- <div className="review-toolbar"><strong>{chapter?'编辑章节':'编辑段落'}</strong><button disabled={review.busy||!!acquiring} onClick={review.cancel}>取消</button>{review.uncertain&&<button disabled={review.busy} onClick={()=>void review.save()}>重试核对保存结果</button>}<button disabled={review.uncertain||review.busy||!!acquiring||!review.dirty||!review.canSave||!locks.online} className="primary" onClick={save}>{review.busy?'保存中…':review.proposing?'暂存待确认':'保存'}</button></div>
+ <div className="review-toolbar"><strong>{chapter?'编辑章节':'编辑段落'}</strong><button disabled={review.busy||!!acquiring} onClick={review.cancel}>取消</button>{review.uncertain&&<button disabled={review.busy} onClick={()=>void review.save()}>重试核对保存结果</button>}<button disabled={review.uncertain||review.busy||!!acquiring||!review.dirty||!review.canSave||!online} className="primary" onClick={save}>{review.busy?'保存中…':review.proposing?'暂存待确认':'保存'}</button></div>
  {sorting&&<p role="status">正在调整顺序。保存或取消排序后可修改正文、插入或删除条目。</p>}
  {chapter&&!review.proposing&&contentDirty&&<p role="status">先保存或取消正文修改，再调整顺序。</p>}
- {!review.canSave&&<p role="status">正在等待同步或确认最新版本，草稿已保留。</p>}{!locks.online&&<p role="status">连接中断，编辑已暂停；草稿保留。</p>}
+ {locks&&!review.canSave&&<p role="status">正在等待同步或确认最新版本，草稿已保留。</p>}{!online&&<p role="status">连接中断，编辑已暂停；草稿保留。</p>}
  {(review.error||message)&&<p className="error" role="alert">{review.error||message}</p>}
- <fieldset disabled={review.readOnly||review.busy||review.uncertain}>{nodes.map((n,i)=>{const target=targetFor(n),lease=locks.get(target),owner=locks.owner(target);return <div key={n.id} className="entry-edit-row" data-entry={n.id} tabIndex={-1} onBlur={e=>blur(n,e)}>
+ <fieldset disabled={review.readOnly||review.busy||review.uncertain}>{nodes.map((n,i)=>{const target=targetFor(n),lease=locks?.get(target),owner=locks?.owner(target),editable=!locks||!!lease;return <div key={n.id} className="entry-edit-row" data-entry={n.id} tabIndex={-1} onBlur={e=>blur(n,e)}>
  {n.type==='heading'?(n.id===sibling?.id?<>
-  {!lease&&<button disabled={!!acquiring} onClick={()=>void enter(n)}>重新取得编辑权限</button>}
-  <fieldset disabled={!lease}><DraftFields source={n} original={n} onChange={updateNode}/></fieldset>
+  {!editable&&<button disabled={!!acquiring} onClick={()=>void enter(n)}>重新取得编辑权限</button>}
+  <fieldset disabled={!editable}><DraftFields source={n} original={n} onChange={updateNode}/></fieldset>
   <button onClick={()=>removeDraftNode(n)}>取消新增章节</button>
- </>:<strong>{n.title}</strong>):<><div className="entry-lock-status">{owner&&<span className="lock-hint">{owner.owner} 正在编辑 · 已锁定</span>}{!lease&&<button disabled={!!acquiring||!!owner&&review.proposing} onClick={()=>void enter(n)}>{acquiring===n.id?'正在取得权限…':owner&&!review.proposing?'接管编辑':'编辑此项'}</button>}{lease&&<small>正在编辑</small>}</div><fieldset disabled={!lease||sorting||acquiring==='move'}><DraftFields source={n} original={originals.current.get(n.id)??n} onChange={updateNode}/></fieldset></>}
+ </>:<strong>{n.title}</strong>):<><div className="entry-lock-status">{owner&&<span className="lock-hint">{owner.owner} 正在编辑 · 已锁定</span>}{!editable&&<button disabled={!!acquiring||!!owner&&review.proposing} onClick={()=>void enter(n)}>{acquiring===n.id?'正在取得权限…':owner&&!review.proposing?'接管编辑':'编辑此项'}</button>}{editable&&<small>正在编辑</small>}</div><fieldset disabled={!editable||sorting||acquiring==='move'}><DraftFields source={n} original={originals.current.get(n.id)??n} onChange={updateNode}/></fieldset></>}
  <div className="scope-insert-actions">{n.type==='entry'&&<>
  {chapter&&!review.proposing&&([-1,1] as const).map(direction=><button key={direction} type="button" data-move={direction}
-  disabled={!!acquiring||!locks.online||contentDirty||!canMoveEntry(nodes,i,direction)}
+  disabled={!!acquiring||!online||contentDirty||!canMoveEntry(nodes,i,direction)}
   onClick={()=>void move(i,direction)}>{direction===-1?'上移':'下移'}</button>)}
- {chapter&&<><button disabled={sorting||!!acquiring} onClick={()=>void insert(i)}>在前面插入</button><button disabled={sorting||!!acquiring} onClick={()=>void insert(i+1)}>在后面插入</button></>}<button disabled={!lease||sorting||!!acquiring} onClick={()=>removeDraftNode(n)}>删除条目</button></>}{n.type==='heading'&&n.id!==sibling?.id&&<button disabled={sorting||!!acquiring} onClick={()=>void insert(i+1)}>章节开头插入条目</button>}</div></div>;})}{[...originals.current.values()].filter(n=>n.type==='entry'&&!nodes.some(v=>v.id===n.id)).map(n=><div className="entry-edit-row" key={'deleted-'+n.id}><del>{n.type==='entry'?n.key:''} · 待删除</del>{n.type==='entry'&&<p>{n.value}</p>}{!locks.get(targetFor(n))&&<button onClick={()=>void enter(n)}>重新取得删除权限</button>}<button onClick={()=>{const next=[...local.current];const index=initial.findIndex(v=>v.id===n.id);next.splice(Math.min(index,next.length-(sibling?1:0)),0,n);update(next);void locks.release(targetFor(n));}}>恢复条目</button></div>)}{chapter&&<><button disabled={sorting||!!acquiring} onClick={()=>void insert(local.current.length-(sibling?1:0))}>章节末尾插入条目</button>{!sibling&&<button disabled={sorting||!!acquiring} onClick={()=>void insertSibling()}>新增同级章节</button>}</>}</fieldset>
+ {chapter&&<><button disabled={sorting||!!acquiring} onClick={()=>void insert(i)}>在前面插入</button><button disabled={sorting||!!acquiring} onClick={()=>void insert(i+1)}>在后面插入</button></>}<button disabled={!editable||sorting||!!acquiring} onClick={()=>removeDraftNode(n)}>删除条目</button></>}{n.type==='heading'&&n.id!==sibling?.id&&<button disabled={sorting||!!acquiring} onClick={()=>void insert(i+1)}>章节开头插入条目</button>}</div></div>;})}{[...originals.current.values()].filter(n=>n.type==='entry'&&!nodes.some(v=>v.id===n.id)).map(n=><div className="entry-edit-row" key={'deleted-'+n.id}><del>{n.type==='entry'?n.key:''} · 待删除</del>{n.type==='entry'&&<p>{n.value}</p>}{locks&&!locks.get(targetFor(n))&&<button onClick={()=>void enter(n)}>重新取得删除权限</button>}<button onClick={()=>{const next=[...local.current];const index=initial.findIndex(v=>v.id===n.id);next.splice(Math.min(index,next.length-(sibling?1:0)),0,n);update(next);void locks?.release(targetFor(n));}}>恢复条目</button></div>)}{chapter&&<><button disabled={sorting||!!acquiring} onClick={()=>void insert(local.current.length-(sibling?1:0))}>章节末尾插入条目</button>{!sibling&&<button disabled={sorting||!!acquiring} onClick={()=>void insertSibling()}>新增同级章节</button>}</>}</fieldset>
  </section>;
 }
 export type {Review};

@@ -10,12 +10,13 @@ import Reading from './ReadingBody';
 import FloatingDocumentNote from './FloatingDocumentNote';
 import NoteDirectory from './NoteDirectory';
 import {StructuredFields} from './StructuredEditor';
+import {FileReviewProvider} from './NoteReview';
 import {KnowledgeTraceDialog} from './KnowledgeTraceDialog';
 import {LocalFileFeedback} from './TemplateFeedback';
 import {useAuth} from './auth';
 import {bundleNoteEntry,downloadDirectoryNoteCopy,downloadKnowledgeJson,isFileWriteDenied,KnowledgeNoteBundle,knowledgeDirectoryPicker,knowledgeNodeTrace,knowledgeOverviewTrace,readKnowledgeDirectoryFile,submitKnowledgeBundle,workspaceWorkflowDirectory,type BundleNote,type BundleProposalResult,type KnowledgeBundleDirectory,type KnowledgeBundleHandle} from './knowledgeNoteBundle';
 import type {Season} from './seasons';
-import type {Entity,KnowledgeNode,Note,ReadingDocument} from './types';
+import type {Entity,KnowledgeDocument,KnowledgeNode,Note,ReadingDocument} from './types';
 import {fileNotePreferences,rememberNoteDirectory,rememberOpenedNote,sameFileHandle,type NoteDirectorySource,type OpenedNote} from './fileNoteHistory';
 import './fileNotes.css';
 
@@ -318,6 +319,12 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
   try{await persist(draft);setEditing(false);onDirty(false);}
   finally{setWorking(false);}
  }
+ async function saveInline(document:KnowledgeDocument){
+  if(!note)throw Error('当前笔记暂时无法保存');
+  setWorking(true);onBusy(true);setNotice('');
+  try{await persist({document,seasons:note.seasons??['S1']});}
+  finally{setWorking(false);onBusy(false);}
+ }
  async function saveDocumentNote(text:string){
   if(editing||working||(!bundle&&(!loaded||loaded.metadata.id!==displayed)))throw Error('当前笔记暂时无法保存。');
   setWorking(true);onBusy(true);
@@ -346,7 +353,6 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
  function cancel(){if(allowLeave()){setEditing(false);onDirty(false);}}
  const workspace=repo||bundle;
  const showQuick=!!note&&!repo?.hasPending&&!editing;
- const jsonOptions:JsonReadingOptions={interactive:false,onTrace:bundle?.detail?setTraceNode:undefined,feedback:bundle&&note?{open:setCommentNode,count:id=>bundle.comments(note.id,id).length}:undefined,fileTargets:bundle?entries:undefined};
  const readingDocument:ReadingDocument|undefined=note&&reading?{note_id:note.id,revision:note.revision,profile:'json-v6',layout_version:6,sections:reading.sections,section_aliases:{},document:note.document}:undefined;
  const listingSource=folder?.source??preferred;
  const activeFolder=folder&&(state.activeDirectory===folder.source||state.activeDirectory?.kind==='workspace'&&folder.source.kind==='workspace');
@@ -379,10 +385,15 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
     aria-label={'将「'+entry.title+'」所在目录设为笔记目录'} onClick={()=>void chooseDirectory(entry)}>设为笔记目录</button>}
   </li>)}</ul>:<p className="muted">暂无打开记录。</p>}
  </section>;
+ return <FileReviewProvider note={note} disabled={editing||documentNoteDirty||!!commentNode||!!repo?.hasPending}
+  busy={working} onSave={saveInline} onDirty={onDirty}>{inlineActive=>{
+ const jsonOptions:JsonReadingOptions={interactive:note?.type==='lineup',onTrace:bundle?.detail?setTraceNode:undefined,
+  feedback:bundle&&note&&!inlineActive?{open:setCommentNode,count:id=>bundle.comments(note.id,id).length}:undefined,
+  fileTargets:bundle?entries:undefined};
  return <CardProvider season={cardSeason} enabled={!!note}><div className={'workspace file-notes-workspace'+(!workspace?' file-notes-home':'')+(showQuick?' has-quick-panel':'')}>
   {bundle?<FloatingDocumentNote key={'bundle:'+openVersion} title={bundle.name} value={bundle.fileNote}
-   editable={!editing} disabled={working||!!commentNode} onSave={saveDocumentNote} onDirty={markDocumentDirty}/>:note&&loaded&&<FloatingDocumentNote key={note.id} title={note.title} value={typeof loaded.body.note==='string'?loaded.body.note:''}
-   editable={!editing} disabled={working||repo?.hasPending||documentMissing} onSave={saveDocumentNote}
+   editable={!editing&&!inlineActive} disabled={working||!!commentNode} onSave={saveDocumentNote} onDirty={markDocumentDirty}/>:note&&loaded&&<FloatingDocumentNote key={note.id} title={note.title} value={typeof loaded.body.note==='string'?loaded.body.note:''}
+   editable={!editing&&!inlineActive} disabled={working||repo?.hasPending||documentMissing} onSave={saveDocumentNote}
    onDirty={markDocumentDirty}/>}
   {workspace&&mobile&&directoryOpen&&<div className="directory-backdrop" aria-hidden="true" onClick={closeDirectory}/>}
   {workspace&&<aside id="note-directory-drawer" aria-label="笔记目录" inert={mobile&&!directoryOpen} className={'library '+(directoryOpen?'directory-open':'')}>
@@ -415,13 +426,13 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
     </div>
    </div>}
    {workspace&&!repo?.hasPending&&!note&&!error&&<p className="empty">{entries.length?'正在读取文件…':'暂无 '+season+' 笔记'}</p>}
-   {note&&loaded&&(!repo?.hasPending||editing)&&<EntityScope references={note.entities}>
+   {note&&loaded&&(!repo?.hasPending||editing||inlineActive)&&<EntityScope references={note.entities}>
     <header className="note-heading compact-note-heading"><div className="note-title-row">
      <div className="note-title"><span className="note-kind">{({lineup:'◈ 阵容战术',player:'♙ 棋手指南',other:'▤ 实用知识'})[note.type]}</span><h1>{note.title}</h1>{note.type==='lineup'&&<NoteSubtitle note={note}/>}</div>
      {bundle&&canPropose?<div className="note-actions file-note-heading-actions">
-      <button type="button" className="edit-button" disabled={working||editing||documentNoteDirty} onClick={()=>void submit()}>转为提案</button>
-      {!editing&&<button type="button" className="edit-button" disabled={documentNoteDirty||working} onClick={()=>{setNotice('');setEditing(true);}}>编辑笔记</button>}
-     </div>:!editing&&<button type="button" className="edit-button" disabled={documentNoteDirty||working} onClick={()=>{setNotice('');setEditing(true);}}>编辑笔记</button>}
+      <button type="button" className="edit-button" disabled={working||editing||inlineActive||documentNoteDirty} onClick={()=>void submit()}>转为提案</button>
+      {!editing&&<button type="button" className="edit-button" disabled={documentNoteDirty||working||inlineActive} onClick={()=>{setNotice('');setEditing(true);}}>编辑笔记</button>}
+     </div>:!editing&&<button type="button" className="edit-button" disabled={documentNoteDirty||working||inlineActive} onClick={()=>{setNotice('');setEditing(true);}}>编辑笔记</button>}
     </div></header>
     {editing?<div className="content-scroll"><StructuredFields local key={note.id+'|'+note.revision} note={note} onSave={save} onCancel={cancel} onDirty={onDirty} onBusy={onBusy}/></div>:reading&&readingDocument&&<>
      <NotePhaseNavigation sections={chapterTitles} section={section} onSection={changeSection}/>
@@ -439,4 +450,5 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
   </main>
   {showQuick&&reading&&<FileQuickPanel note={note} entries={entries} entities={cardSeason===season?entities:[]} reading={reading.sections} section={section} onSection={changeSection} opponent={opponent} onOpponent={setOpponent}/>}
  </div></CardProvider>;
+ }}</FileReviewProvider>;
 }
