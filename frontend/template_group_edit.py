@@ -110,7 +110,54 @@ def _legacy_signature(expression):
     return 'atom', tuple((kind, repr(value)) for kind, value, _ in _tokens(expression) if kind != 'end')
 
 
-def formal_merge_key(group, event, entities, notes):
+def explicit_lineup_names(group, missing_id=None):
+    """Names from explicit lineup restrictions that cover every rule branch."""
+    from src.python.condition import ConditionError
+    from src.python.condition.v04 import _parse
+
+    def real_name(value):
+        return isinstance(value,str) and bool(value.strip()) and value!=missing_id
+
+    def lineup_path(node):
+        return (isinstance(node,ast.Attribute) and node.attr=='阵容名称'
+                and isinstance(node.value,ast.Name) and node.value.id=='我方')
+
+    def keyed(node):
+        if isinstance(node,ast.BoolOp):
+            return combine(map(keyed,node.values),isinstance(node.op,ast.Or))
+        if not isinstance(node,ast.Compare) or len(node.ops)!=1:return set()
+        left,right=node.left,node.comparators[0]
+        if isinstance(node.ops[0],ast.Eq):
+            return {value.value for path,value in ((left,right),(right,left))
+                    if lineup_path(path) and isinstance(value,ast.Constant) and real_name(value.value)}
+        if isinstance(node.ops[0],ast.In) and lineup_path(left) and isinstance(right,ast.List):
+            if all(isinstance(value,ast.Constant) and real_name(value.value) for value in right.elts):
+                return {value.value for value in right.elts}
+        return set()
+
+    def combine(branches, disjunction):
+        branches=list(branches)
+        return set() if disjunction and not all(branches) else set().union(*branches)
+
+    def legacy(expression):
+        expression=_strip_outer(expression)
+        for operator in ('or','and'):
+            parts=_parts(expression,operator)
+            if len(parts)>1:return combine(map(legacy,parts),operator=='or')
+        tokens=[value for kind,value,_ in _tokens(expression) if kind!='end']
+        return {tokens[4]} if len(tokens)==5 and tokens[:4]==['玩家','.','使用阵容','is'] and real_name(tokens[4]) else set()
+
+    name=group.get('scope',{}).get('lineup_name')
+    if real_name(name):return {name}
+    expression=group.get('expression')
+    if not isinstance(expression,str) or not expression.strip():return set()
+    try:
+        return keyed(_parse(expression)) if group.get('syntax_version') in KEYED_SYNTAX_VERSIONS else legacy(expression.strip())
+    except (ConditionError,RecursionError):
+        return set()
+
+
+def formal_merge_key(group, event, entities, notes, *, include_name=True):
     from template_package import effective_expression
     from template_v04 import compile_expression, effective_expression as effective_v04
     from templates_schema import group_modes, group_versions
@@ -119,7 +166,7 @@ def formal_merge_key(group, event, entities, notes):
         return None
     scope = group['scope']
     player = entities.get(scope['player_id'], {}).get('name')
-    lineup = notes.get(scope['lineup_note_id'], {}).get('title')
+    lineup = scope.get('lineup_name') or notes.get(scope['lineup_note_id'], {}).get('title')
     if (scope['player_id'] and not player) or (scope['lineup_note_id'] and not lineup):
         return None
     display = {'player': player, 'lineup': lineup}
@@ -131,12 +178,12 @@ def formal_merge_key(group, event, entities, notes):
     else:
         expression = rules.editor_rule(group, event, entities).get('expression', '')
         rule = _legacy_signature(effective_expression(display, expression))
-    return (group['event_id'], group['name'].strip(), group.get('syntax_version'), group.get('extra_key'), rule,
+    return (group['event_id'], group['name'].strip() if include_name else group.get('priority',0), group.get('syntax_version'), group.get('extra_key'), rule,
             group_versions(group), group_modes(group), bool(group.get('ignored')),
             group.get('publication_hold'))
 
 
-def merge_formal_group(target, source):
+def merge_formal_group(target, source, *, preserve_flags=False):
     """Keep the first group and record where each source utterance moved."""
     from json_store import digest
 
@@ -153,11 +200,13 @@ def merge_formal_group(target, source):
         uid, text = original['id'], original['text']
         existing = by_text.get(text)
         if existing is not None:
-            if original.get('fixed'):
+            if preserve_flags and existing.get('ignored'):
+                pass
+            elif original.get('fixed'):
                 new_speech |= bool(existing.get('ignored'))
                 existing['fixed'] = True
                 existing.pop('ignored', None)
-            elif existing.get('ignored') and not original.get('ignored'):
+            elif not preserve_flags and existing.get('ignored') and not original.get('ignored'):
                 existing.pop('ignored', None)
                 new_speech = True
             moved[uid] = existing['id']

@@ -27,6 +27,7 @@ export function sameCopyCondition(left:string,right:string,v04:boolean){
 
 export function canonicalTemplateName(group:TemplateGroup,event?:TemplateEvent){
  if(!event)return undefined;
+ if(group.name.startsWith(event.name+' · ')&&/ · \d{2,}$/u.test(group.name))return group.name;
  const definition=catalogV04.events[event.name];
  if(!definition)return undefined;
  const values=fixedArguments(group,event);

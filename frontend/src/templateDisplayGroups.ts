@@ -1,4 +1,5 @@
 import {compactCondition} from './conditionEditing';
+import {templateLineupScope} from './templateConditionText';
 import {templateAction} from './templateAction';
 import {keyedTemplateSyntax,catalogV04,namedConditionValues,readV04Condition,type ConditionNodeV04} from './templateV04';
 import {effectiveExpression,fixedArguments,operators,orderTemplateEvents,relatedTemplateEventFamilies,valueText,type TemplateEvent,type TemplateGroup} from './templates';
@@ -10,8 +11,8 @@ const familyOf=(event:TemplateEvent)=>memberships.get(event.name)??memberships.g
 
 export function templateDisplayExpression(group:TemplateGroup,scopeName:ScopeName){
  if(group.conditions_error)return group.expression??'';
- const {player_id:player,lineup_note_id:lineup}=group.scope;
- return effectiveExpression(player&&scopeName(player),lineup&&scopeName(lineup),group.expression??'',group.syntax_version);
+ const player=group.scope.player_id;
+ return effectiveExpression(player&&scopeName(player),templateLineupScope(group.scope,scopeName),group.expression??'',group.syntax_version);
 }
 
 function actionKey(group:TemplateGroup,event:TemplateEvent){

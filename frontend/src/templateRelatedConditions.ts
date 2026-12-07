@@ -18,7 +18,7 @@ function sharedConditionKey(group:TemplateGroup,event?:TemplateEvent,includeWarn
  const mapped=keyed?mapRelatedActionPaths(expression,relatedActionField):expression;
  // Keep the order and quoted text. Skipping only whitespace tokens also avoids joining separate words.
  const tokens=mapped.match(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[\p{L}\p{N}_]+|>=|<=|==|!=|[^\s]/gu)??[];
- return JSON.stringify([family.key,keyed,!!group.conditions_error,bindings,tokens,group.scope.player_id,group.scope.lineup_note_id,
+ return JSON.stringify([family.key,keyed,!!group.conditions_error,bindings,tokens,group.scope.player_id,group.scope.lineup_name??group.scope.lineup_note_id,
   templateRangeKey(templateVersionValues(group.version)),templateRangeKey(templateRangeValues(group.mode))]);
 }
 

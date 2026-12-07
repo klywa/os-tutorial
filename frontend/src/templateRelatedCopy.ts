@@ -89,7 +89,7 @@ export function relatedCopy(source:TemplateGroup,event:string,target:TemplateEve
  const peers=groups.filter(group=>group.event_id===target.id&&keyedTemplateSyntax(group.syntax_version)&&
   group.extra_key===extraKey&&version(group)===version(source)&&mode(group)===mode(source)&&
   (group.publication_hold??'')===(source.publication_hold??'')&&
-  group.scope.player_id===source.scope.player_id&&group.scope.lineup_note_id===source.scope.lineup_note_id&&
+  group.scope.player_id===source.scope.player_id&&group.scope.lineup_note_id===source.scope.lineup_note_id&&group.scope.lineup_name===source.scope.lineup_name&&
   v04ConditionKey(group.syntax_version==='0.4'?migrateKeyedCondition(target.name,extraKey,group.expression??''):group.expression??'')===conditionKey&&
   Boolean(group.ignored)===Boolean(source.ignored));
  const first=peers[0];

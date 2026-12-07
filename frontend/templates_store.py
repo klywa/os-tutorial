@@ -354,7 +354,8 @@ def validate(root, events, groups, *, entities=None, before=None, metadata=None)
     catalog,notes,retired=validation_context(root,entities=entities,before=before,metadata=metadata)
     suggestions=event_validation_context(root,before=before,metadata=metadata)
     return schema.validate_library({'schema_version':1,'events':events,'groups':groups},catalog,notes,
-                                   retired_entities=retired,retired_suggestions=suggestions)
+                                   retired_entities=retired,retired_suggestions=suggestions,
+                                   previous_scopes={group['id']:group['scope'] for group in (before or {}).get('groups',[])})
 
 
 def _suggestion_refs(event):
@@ -504,16 +505,77 @@ def _project(root, public, revision, meta, changes, entities=None, allow_conflic
     updated=[group for group in groups if group['id'] in targets]
     if updated:
         catalog,notes,retired=validation_context(root,entities=entities,before=previous,metadata=meta)
+        previous_scopes={group['id']:group['scope'] for group in previous['groups']}
         for group in updated:
-            schema.validate_group(group,maps['event'],{**retired.get(group['id'],{}),**catalog},notes)
+            schema.validate_group(group,maps['event'],{**retired.get(group['id'],{}),**catalog},notes,
+                                  previous_scope=previous_scopes.get(group['id']))
             group.setdefault('related_entities',[])
     check_fixed_utterances(previous,{'groups':updated},authorized_fixed=authorized_fixed)
     projected={**public,'groups':groups}
     return projected
 
 
-def preview_changes(root,revision,changes,*,entities=None,authorized_fixed=()):
+MISSING_EDITOR_LINEUP = '原阵容笔记已缺失，请补齐阵容条件后发布'
+_EDITOR_CONDITION_FIELDS = ('event_id','scope','conditions','expression','condition_tree','extra_key','syntax_version')
+_EDITOR_CONTENT_FIELDS = (*_EDITOR_CONDITION_FIELDS,'name','condition_description','explanation','explanation_before','explanation_source',
+                          'explanation_after','wording_brief','instruction','priority')
+
+
+def _editor_lineup(group, previous, notes):
+    from template_group_edit import explicit_lineup_names
+
+    scope=group.get('scope')
+    if not isinstance(scope,dict):return group
+    old=previous or {}
+    old_hold=old.get('publication_hold','')
+    held_for_lineup=old_hold.startswith(MISSING_EDITOR_LINEUP)
+    condition_changed=any(old.get(key)!=group.get(key) for key in _EDITOR_CONDITION_FIELDS)
+    rows=group.get('utterances')
+    utterances_changed=(isinstance(rows,list) and all(isinstance(row,dict) for row in rows)
+        and [(row.get('id'),row.get('text')) for row in rows]!=
+            [(row['id'],row['text']) for row in old.get('utterances',[])])
+    if previous and not utterances_changed and not any(old.get(key)!=group.get(key) for key in _EDITOR_CONTENT_FIELDS):
+        return {**group,'publication_hold':old_hold} if held_for_lineup else group
+    note_id=scope.get('lineup_note_id')
+    previous_id=old.get('scope',{}).get('lineup_note_id')
+    missing_previous=bool(previous_id and notes.get(previous_id,{}).get('type')!='lineup')
+    missing=False
+    if isinstance(note_id,str):
+        note=notes.get(note_id,{})
+        title=note.get('title') if note.get('type')=='lineup' else None
+        scope={**scope,'lineup_note_id':None}
+        group={**group,'scope':scope}
+        if title:
+            scope['lineup_name']=title
+        else:
+            missing=True
+    if missing or missing_previous or held_for_lineup:
+        group=dict(group)
+        hold=group.pop('publication_hold',old_hold)
+        other_hold=hold.removeprefix(MISSING_EDITOR_LINEUP).removeprefix('\n') if hold.startswith(MISSING_EDITOR_LINEUP) else hold
+        missing_id=note_id if missing else previous_id
+        names=explicit_lineup_names(group,missing_id) if condition_changed and not group.get('conditions_error') else set()
+        if names and (scope.get('lineup_name')!=old.get('scope',{}).get('lineup_name') or names!=explicit_lineup_names(old,missing_id)):
+            if other_hold:group['publication_hold']=other_hold
+        else:
+            group['publication_hold']='\n'.join(part for part in (MISSING_EDITOR_LINEUP,other_hold) if part)
+    return group
+
+
+def _editor_lineup_changes(root, public, changes, group_ids=None):
+    if not isinstance(changes,list):return changes
+    existing={group['id']:group for group in public['groups']}
+    notes=_notes(root)
+    return [{**change,'value':_editor_lineup(change['value'],existing.get(change['value'].get('id')),notes)}
+            if isinstance(change,dict) and change.get('kind')=='group' and change.get('action')=='put'
+            and (group_ids is None or change.get('id') in group_ids)
+            and isinstance(change.get('value'),dict) and isinstance(change['value'].get('id'),str) else change
+            for change in changes]
+
+
+def preview_changes(root,revision,changes,*,entities=None,authorized_fixed=(),editor=False):
     public,meta=_load(root)
+    if editor:changes=_editor_lineup_changes(root,public,changes)
     projected=_project(root,public,revision,meta,changes,entities,authorized_fixed=authorized_fixed)
     return _snapshot(projected,meta)
 
@@ -586,13 +648,14 @@ def _merge_projected(root, before, after, meta, changes, entities):
                     if row.get('fixed'):
                         authorized.add((target['id'], moved[row['id']]))
                 del groups[source['id']]
-            groups[target['id']] = target
+            groups[target['id']] = _editor_lineup(target,existing.get(target['id']),notes)
     return {**after, 'groups': [groups[uid] for uid in sorted(groups)]}, aliases, authorized
 
 
-def approval_projection(root, revision, changes, *, entities=None, authorized_fixed=(), merge_groups=False):
+def approval_projection(root, revision, changes, *, entities=None, authorized_fixed=(), merge_groups=False, editor=False, editor_group_ids=()):
     """Plan exact, replayable writes after checking the requested edits."""
     public, meta = _load(root)
+    if editor or editor_group_ids:changes=_editor_lineup_changes(root,public,changes,None if editor else editor_group_ids)
     projected = _project(root, public, revision, meta, changes, entities, authorized_fixed=authorized_fixed)
     if not merge_groups:
         return projected, changes, {}, authorized_fixed
@@ -855,6 +918,7 @@ def apply(root,revision,changes,actor='admin',*,entities=None,_allow_conflicts=F
         if editor:
             changes, inherited=related_copy_changes(public,changes)
             authorized_fixed=set(authorized_fixed)|inherited|editor_utterance_targets(public,changes,pin=True)
+            changes=_editor_lineup_changes(root,public,changes)
         after=_project(root,public,revision,meta,changes,entities,_allow_conflicts,authorized_fixed,revision_checked=prepare is not None)
         if editor:
             after,aliases,moved_fixed=_merge_projected(root,public,after,meta,changes,entities)
@@ -913,12 +977,15 @@ def _published_document(root,public,meta,entities,season='S1',mode=None):
     from template_package import encode
     from template_v04 import runtime_tree
     projected=_exportable(_for_scope(public,season,mode))
+    notes=_notes(root)
+    projected['groups']=[group for group in projected['groups']
+                         if not group['scope']['lineup_note_id'] or notes.get(group['scope']['lineup_note_id'],{}).get('type')=='lineup']
     if meta.get('syntax_version') in KEYED_SYNTAX_VERSIONS or any(group.get('syntax_version') in KEYED_SYNTAX_VERSIONS for group in public['groups']):
-        return runtime_tree(projected,_catalog(root,entities)[0],_notes(root),meta)
-    projected['groups']=[group for group in projected['groups'] if not group.get('conditions_error')]
+        return runtime_tree(projected,_catalog(root,entities)[0],notes,meta)
+    projected['groups']=[group for group in projected['groups'] if not group.get('conditions_error') and not group.get('publication_hold')]
     key=Path(root).resolve(),season,mode
     if len(_published_cache)>=8 and key not in _published_cache:_published_cache.clear()
-    return encode(projected,_catalog(root,entities)[0],_notes(root),meta,
+    return encode(projected,_catalog(root,entities)[0],notes,meta,
                   all_groups=public['groups'],root=root,authoring=False,group_cache=_published_cache.setdefault(key,{}))
 
 
@@ -935,7 +1002,7 @@ def export_library(root,group_ids=None,*,rules_format=False,entities=None,author
     groups=projected['groups']
     event_ids={g['event_id'] for g in groups}
     events=[e for e in public['events'] if group_ids is None or e['id'] in event_ids]
-    if rules_format or any('expression' in group for group in groups):
+    if rules_format or authoring and any('publication_hold' in group for group in groups) or any('expression' in group for group in groups):
         from template_package import encode
         return encode({'events':events,'groups':groups},_catalog(root,entities)[0],_notes(root),meta,
                       all_groups=public['groups'],root=root,authoring=authoring,stable_ids=authoring)
@@ -991,16 +1058,120 @@ def refresh_published(root,entities=None,*,migrate_events=False,season='S1',form
         return deepcopy(result)
 
 
+def plan_import_changes(root, public, changes, *, entities=None):
+    """Resolve incoming groups against the current library and assign durable names."""
+    from template_group_edit import formal_merge_key, merge_formal_group
+    from src.python.condition import ConditionError
+
+    if not isinstance(changes,list):raise ValueError('模板修改必须为列表')
+    events={event['id']:event for event in public['events']}
+    other=[]
+    incoming=[]
+    for change in changes:
+        if not isinstance(change,dict):raise ValueError('模板修改格式无效')
+        if change.get('kind')=='group' and change.get('action')=='put':
+            value=change.get('value')
+            if not isinstance(value,dict) or change.get('id')!=value.get('id'):
+                raise ValueError('模板修改身份不一致')
+            incoming.append(value)
+        else:
+            other.append(change)
+            if change.get('kind')=='event' and change.get('action')=='put':
+                events[change['id']]=change['value']
+    if not incoming:return other,[]
+    catalog,notes=_catalog(root,entities)[0],_notes(root)
+
+    def key(group):
+        try:return formal_merge_key(group,events[group['event_id']],catalog,notes,include_name=False)
+        except ConditionError:return None
+
+    def prefix(group):
+        event=events[group['event_id']]
+        parameters=group.get('extra_key','')
+        if group.get('syntax_version') not in KEYED_SYNTAX_VERSIONS:
+            from template_group_edit import _bindings, _expression
+            keys=[row['key'] for row in event['parameters']]
+            values=dict(_bindings(_expression(group,event),set(keys)))
+            parameters=' · '.join(values.get(key,'*') for key in keys) if values else ''
+        return ' · '.join(part for part in (event['name'],parameters) if part)+' · '
+
+    existing={group['id']:group for group in public['groups']}
+    planned={}
+    matches={}
+    for group in existing.values():
+        if (identity:=key(group)) is not None:matches.setdefault(identity,group['id'])
+    renamed=[]
+    for source in incoming:
+        uid=source['id']
+        identity=key(source)
+        target_id=matches.get(identity,uid) if identity is not None and uid not in existing else uid
+        prior=planned.get(target_id,existing.get(target_id))
+        if prior is not None and identity is not None and key(prior)==identity:
+            target=deepcopy(prior)
+            if uid==target_id:
+                target.update({field:deepcopy(value) for field,value in source.items() if field not in ('name','utterances','review_status','reviewed_by','reviewed_at','last_modified_by')})
+            merge_formal_group(target,source,preserve_flags=True)
+            for field in ('condition_description','explanation_before','explanation_after','explanation_source'):
+                if not target.get(field) and source.get(field):target[field]=source[field]
+            for field in ('tags','batch'):
+                if source.get(field):target[field]=list(dict.fromkeys([*target.get(field,[]),*source[field]]))
+        else:
+            target=deepcopy(source)
+        planned[target_id]=target
+        if identity is not None:matches[identity]=target_id
+        renamed.append((uid,source.get('name',''),target_id))
+
+    names={group['name'] for group in existing.values()}
+    for uid,group in planned.items():
+        stem=prefix(group)
+        prior_name=existing.get(uid,{}).get('name','')
+        if prior_name.startswith(stem) and prior_name[len(stem):].isdigit():
+            group['name']=prior_name
+            continue
+        number=1
+        while (name:=f'{stem}{number:02d}') in names:number+=1
+        names.add(name)
+        group['name']=name
+    details=[{'source_id':uid,'source_name':name,'target_id':target_id,'target_name':planned[target_id]['name'],
+              'condition_description':planned[target_id].get('condition_description',''),
+              'merged':uid!=target_id or target_id in existing,'utterance_count':len(planned[target_id]['utterances'])}
+             for uid,name,target_id in renamed]
+    return [*other,*({'kind':'group','action':'put','id':uid,'value':group} for uid,group in planned.items()
+                     if group!=existing.get(uid))],details
+
+
+def import_fixed_additions(public, changes):
+    """Allow an imported fixed line to keep its flag without overriding existing protections."""
+    previous={(group['id'],row['id']):row for group in public['groups'] for row in group['utterances']}
+    result=set()
+    for change in changes:
+        if change['kind']!='group' or change['action']!='put':continue
+        for row in change['value']['utterances']:
+            key=change['id'],row['id']
+            old=previous.get(key)
+            if row.get('fixed') and (old is None or not old.get('ignored') and old['text']==row['text']):result.add(key)
+    return result
+
+
 def preview_import(root,document,*,entities=None,content_only=False):
     public,meta=_load(root);revision=_revision(public,meta)
-    result={'revision':revision,'changes':[],'summary':{'created':0,'updated':0,'unchanged':0},'errors':[],'preserved_fixed':[]}
+    result={'revision':revision,'changes':[],'summary':{'created':0,'updated':0,'unchanged':0},'errors':[],'preserved_fixed':[],'groups':[]}
     try:
         from templates_portable import decode
         from template_workflow import equivalent
         catalog,notes,retired=validation_context(root,entities=entities,before=public,metadata=meta)
+        if content_only and isinstance(document,dict) and document.get('schema_version')==3 and isinstance(document.get('groups'),list):
+            document={**document,'groups':[{**row,'id':'group_'+json_store.digest([index,row])[:32]}
+                        if isinstance(row,dict) and 'id' not in row else row for index,row in enumerate(document['groups'])]}
         doc=decode(document,public,catalog,notes,retired_entities=retired,
                    retired_suggestions=event_validation_context(root,before=public,metadata=meta))
         events={row['id']:row for row in [*public['events'],*doc['events']]}
+        if content_only:
+            changes=[{'kind':kind,'action':'put','id':value['id'],'value':value}
+                     for kind,folder in FOLDERS.items() for value in doc[folder]]
+            changes,result['groups']=plan_import_changes(root,public,changes,entities=entities)
+            doc={folder:[row['value'] for row in changes if row['kind']==kind] for kind,folder in FOLDERS.items()}
+            result['summary']['unchanged']=len({row['target_id'] for row in result['groups']} - {row['id'] for row in changes if row['kind']=='group'})
         for kind,folder in FOLDERS.items():
             current={v['id']:v for v in public[folder]}
             for value in doc[folder]:
@@ -1013,10 +1184,12 @@ def preview_import(root,document,*,entities=None,content_only=False):
                     result['summary']['unchanged']+=1;continue
                 result['summary']['created' if old is None else 'updated']+=1
                 result['changes'].append({'kind':kind,'action':'put','id':value['id'],'value':value})
-        _project(root,public,revision,meta,result['changes'],entities)
+        fixed=import_fixed_additions(public,result['changes']) if content_only else ()
+        _project(root,public,revision,meta,result['changes'],entities,authorized_fixed=fixed)
     except (ValueError,TypeError,KeyError) as exc:
         result['errors']=[str(exc)];result['changes']=[]
         result['preserved_fixed']=[]
+        result['groups']=[]
         result['summary']={'created':0,'updated':0,'unchanged':0}
     return result
 

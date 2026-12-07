@@ -185,13 +185,18 @@ class TemplateProposals:
                 if revision!=base['revision']:raise Conflict('模板库已更新，请刷新；草稿已保留')
                 changes=prepare(base)
             inherited=set()
+            if workflow_source in ('import','file-import'):
+                if revision!=base['revision']:raise Conflict('模板库已更新，请重新预览导入')
+                changes,_=library.plan_import_changes(self.root,base,changes,**self._entities())
+                inherited=library.import_fixed_additions(base,changes)
             if workflow_source=='editor':
                 changes=group_edit.diagnose_editor_changes(base,changes)
                 if not inline_trigger:
                     changes=group_edit.fork_direct_changes(base,changes)
                 changes,inherited=library.related_copy_changes(base,changes)
             edit_targets=library.editor_utterance_targets(base,changes) if workflow_source=='editor' else set()
-            library.preview_changes(self.root,revision,changes,authorized_fixed=edit_targets|inherited,**self._entities())
+            library.preview_changes(self.root,revision,changes,authorized_fixed=edit_targets|inherited,
+                                    editor=workflow_source=='editor',**self._entities())
             if not changes:raise ValueError('没有需要提交的模板修改')
             item={'id':uuid.uuid4().hex,'author':actor['username'],'status':'pending',
                   'created_at':_now(),'revision':revision,'changes':changes,
@@ -363,7 +368,8 @@ class TemplateProposals:
                 updated=[edited.get((c['kind'],c['id']),c) for c in item['changes']]
                 edit_targets=library.editor_utterance_targets(current,updated) if item.get('workflow_source')=='editor' else set()
                 edit_targets.update((gid,uid) for gid,rows in item.get('group_fixed_edits',{}).items() for uid in rows)
-                library.preview_changes(self.root,current['revision'],updated,authorized_fixed=edit_targets,**entities)
+                library.preview_changes(self.root,current['revision'],updated,authorized_fixed=edit_targets,
+                                        editor=item.get('workflow_source')=='editor',**entities)
                 for change in changes:
                     key=change['kind']+':'+change['id']
                     _replace_base(item['base'],change,actual[key])
@@ -373,13 +379,15 @@ class TemplateProposals:
                 with closing(self._connection()) as conn:item=self._save(conn,item);conn.commit()
                 return item
             approved_changes=merge_changes
+            if item.get('workflow_source') in ('import','file-import') and not status_only:
+                approved_changes,_=library.plan_import_changes(self.root,current,approved_changes,**entities)
             manual={'source':'review-status'} if status_only else None
+            origins={}
             if not status_only and (self.workflow_enabled or item.get('workflow_source')):
                 import template_workflow as workflow
                 source=item.get('workflow_source','editor')
                 origin={'username':item['author'],'role':item.get('author_role','annotator')}
                 selected_groups={c['id']:c.get('value') for c in selected if c['kind']=='group'}
-                origins={}
                 for review in item['reviews']:
                     if review['action']!='edit':continue
                     old={c['id']:c.get('value') for c in review['submitted'] if c['kind']=='group'}
@@ -389,7 +397,7 @@ class TemplateProposals:
                 for change in changes:
                     if change['kind']=='group' and workflow.content(change.get('value'))!=workflow.content(selected_groups.get(change['id'])):
                         origins[change['id']]=(actor,'editor')
-                approved_changes=workflow.prepare(self.root,current,merge_changes,origin,source=source,origins=origins,
+                approved_changes=workflow.prepare(self.root,current,approved_changes,origin,source=source,origins=origins,
                                                   selected_season=item.get('selected_season'),**entities)
                 if item.get('restored_from'):
                     manual={'source':'restore','restored_from':item['restored_from']}
@@ -407,9 +415,12 @@ class TemplateProposals:
                     _apply_review_status(approved,overrides[uid],actor)
             if item.get('workflow_source')=='editor':
                 selected_fixed.update(library.editor_utterance_targets(current,approved_changes,pin=True,explicit=selected_fixed))
+            if item.get('workflow_source') in ('import','file-import'):
+                selected_fixed.update(library.import_fixed_additions(current,approved_changes))
             projected,approved_changes,aliases,selected_fixed=library.approval_projection(
                 self.root,current['revision'],approved_changes,authorized_fixed=selected_fixed,
-                merge_groups=item.get('workflow_source')=='editor',**entities)
+                merge_groups=item.get('workflow_source')=='editor',editor=item.get('workflow_source')=='editor',
+                editor_group_ids=origins.keys(),**entities)
             merged_groups=library.merged_group_ids(aliases)
             remainder=[]
             approved={(c['kind'],c['id']):c for c in changes}
@@ -603,7 +614,8 @@ class TemplateProposals:
                 validation_changes=[{'kind':'event','action':'put','id':proposed['id'],'value':proposed},
                                     *([change] if change else [])]
             validation_targets=fixed_targets|library.editor_utterance_targets(current,validation_changes) if editor_proposal else fixed_targets
-            library.preview_changes(self.root,current['revision'],validation_changes,authorized_fixed=validation_targets,**entities)
+            library.preview_changes(self.root,current['revision'],validation_changes,authorized_fixed=validation_targets,
+                                    editor=editor_proposal or 'group' in operation,**entities)
             if proposed and 'event' in operation:
                 remaining=[row for row in remaining if not (row['kind']=='event' and row['id']==draft_event_id)]
                 remaining.append({'kind':'event','action':'put','id':draft_event_id,'value':proposed})
@@ -624,14 +636,20 @@ class TemplateProposals:
             return result
 
         origin={'username':item['author'],'role':item.get('author_role','annotator')}
+        has_editor_changes='group' in operation
         if 'group' in operation:
             origin=actor
         else:
             for entry in reversed(item.get('reviews',[])):
                 if entry['action']=='edit' and any(row['kind']=='group' and row['id']==gid for row in entry['changes']):
                     origin={'username':entry['by'],'role':entry['role']}
-                    break
-        approved=workflow.prepare(self.root,current,changes,origin,source='editor',entities=entities.get('entities'),
+                    previous=next((row.get('value') for row in entry.get('submitted',[]) if row['id']==gid),None)
+                    edited=next(row.get('value') for row in entry['changes'] if row['id']==gid and row['kind']=='group')
+                    has_editor_changes=workflow.content(previous)!=workflow.content(edited)
+                    if has_editor_changes:break
+        source=item.get('workflow_source')
+        prepared=library.plan_import_changes(self.root,current,changes,**entities)[0] if source in ('import','file-import') else changes
+        approved=workflow.prepare(self.root,current,prepared,origin,source=source if source in ('import','file-import') and 'group' not in operation else 'editor',entities=entities.get('entities'),
                                   selected_season=item.get('selected_season'))
         if explicit_status and not dropping:
             materialized=next((row['value'] for row in approved if row['kind']=='group'),None)
@@ -642,8 +660,11 @@ class TemplateProposals:
                 _apply_review_status(materialized,desired,actor)
         if editor_proposal:
             fixed_targets.update(library.editor_utterance_targets(current,approved,pin=True,explicit=fixed_targets))
+        if source in ('import','file-import'):
+            fixed_targets.update(library.import_fixed_additions(current,approved))
         projected,approved,aliases,fixed_targets=library.approval_projection(
-            self.root,current['revision'],approved,authorized_fixed=fixed_targets,merge_groups=editor_proposal,**entities)
+            self.root,current['revision'],approved,authorized_fixed=fixed_targets,merge_groups=editor_proposal,
+            editor=editor_proposal or has_editor_changes,**entities)
         merged_groups=library.merged_group_ids(aliases)
         for row in dependencies:
             actual_event=_records(projected,[row])['event:'+row['id']]

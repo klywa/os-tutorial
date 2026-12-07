@@ -63,7 +63,8 @@ export function buildLineupTabs(groups:TemplateGroup[],scopeName:(id:string)=>st
  const result:LineupTabs=new Map();
  for(const group of groups){
   const lineup=group.scope.lineup_note_id,player=group.scope.player_id;
-  const boundLineup=lineup?[lineupName(scopeName(lineup))]:undefined;
+  const ownLineup=group.scope.lineup_name;
+  const boundLineup=ownLineup?[lineupName(ownLineup)]:lineup?[lineupName(scopeName(lineup))]:undefined;
   const boundPlayer=player?[scopeName(player)]:undefined;
   const expression=readV04Condition(group.expression);
   const legacy=keyedTemplateSyntax(group.syntax_version)?undefined:parseFileConditionText(group.expression??'');

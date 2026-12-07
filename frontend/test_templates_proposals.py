@@ -38,6 +38,42 @@ class TemplateProposalTests(unittest.TestCase):
         item=next(p for p in self.proposals.list(ADMIN) if p['id']==pid)
         return self.proposals.action(actor,pid,action,{'proposal_revision':item['proposal_revision'],**data})
 
+    def test_import_approval_merges_with_concurrent_equivalent_group(self):
+        first=group('imported','第一句。')
+        first['condition_description']='准备战斗时使用。'
+        first['utterances'][0]['fixed']=True
+        change={'kind':'group','action':'put','id':first['id'],'value':first}
+        current=library.snapshot(self.root)
+        proposal=self.proposals.submit(ALICE,{'revision':current['revision'],'changes':[change]},workflow_source='file-import')
+        existing=group('existing','第二句。')
+        existing['utterances'].append({'id':'hidden','text':'旧排除句。','ignored':True})
+        library.apply(self.root,current['revision'],[{'kind':'group','action':'put','id':existing['id'],'value':existing}])
+        self.action(ADMIN,proposal['id'],'approve',{})
+        groups=library.snapshot(self.root)['groups']
+        self.assertEqual([value['id'] for value in groups],['existing'])
+        self.assertEqual(groups[0]['condition_description'],first['condition_description'])
+        self.assertEqual([(line['text'],line.get('fixed'),line.get('ignored')) for line in groups[0]['utterances']],
+                         [('第二句。',None,None),('旧排除句。',None,True),('第一句。',True,None)])
+
+    def test_editor_approval_detaches_lineup_after_content_edit(self):
+        import json_store
+        import template_feedback as feedback
+        json_store.write_file(self.root/'entities/players.json',[{'id':'player:1','name':'闹闹','category':'players'}])
+        json_store.write_file(self.root/'knowledge/index.meta.json',{'notes':[
+            {'id':'lineup1','type':'lineup','title':'整备日落海-闹闹','player_id':'player:1'}]})
+        value={**group(),'scope':{'player_id':'player:1','lineup_note_id':'lineup1'}}
+        change={'kind':'group','action':'put','id':value['id']}
+        saved=library.apply(self.root,library.snapshot(self.root)['revision'],[{**change,'value':value}])
+        feedback.annotate(self.proposals,ALICE,{'group_id':value['id'],'body':'仅批注'})
+        saved=library.set_review_status(self.root,saved['revision'],value['id'],ADMIN,{'status':'initial_reviewed'})
+        self.assertEqual(saved['groups'][0]['scope'],value['scope'])
+        edited={**saved['groups'][0],'utterances':[{'id':'line','text':'先找海诺。'}]}
+        item=self.proposals.submit(ALICE,{'revision':saved['revision'],'changes':[{**change,'value':edited}]},workflow_source='editor')
+        self.assertEqual(library.snapshot(self.root)['groups'][0]['scope'],value['scope'])
+        self.action(ADMIN,item['id'],'approve',{})
+        self.assertEqual(library.snapshot(self.root)['groups'][0]['scope'],
+                         {'player_id':'player:1','lineup_note_id':None,'lineup_name':'整备日落海-闹闹'})
+
     def test_comment_edits_preserve_versions_authorship_and_direct_counts(self):
         import template_feedback as feedback
         gid = group()['id']

@@ -205,6 +205,18 @@ describe('browser template files',()=>{
   expect(output.groups[0]).toMatchObject({scope:{player:'白歌',lineup:'三分 登场'},effective_expression:'玩家.使用棋手 is "白歌" and 玩家.使用阵容 is "三分 登场"'});
   expect(parseTemplateFile(JSON.stringify(output)).groupErrors).toEqual([]);
  });
+ it('repairs a held lineup in an authoring file without reconnecting a matching note',()=>{
+  const hold='原阵容笔记已缺失，请补齐阵容条件后发布';
+  const file=parseTemplateFile(JSON.stringify({...input,groups:[{...input.groups[0],publication_hold:hold,scope:{player:'闹闹',lineup:null}}]}));
+  const group=file.snapshot.groups[0];
+  const value={...group,scope:{...group.scope,lineup_name:'整备日落海-闹闹'}};
+  const output=writeTemplateDocument(file,[{kind:'group',action:'put',id:group.id,value}]);
+  const reopened=parseTemplateFile(JSON.stringify(output),{
+   entities:[{id:'p',name:'闹闹',category:'players'}],lineups:[{id:'l',title:'整备日落海-闹闹',player_id:'p'}],
+  });
+  expect(reopened.snapshot.groups[0].scope).toEqual({player_id:'p',lineup_note_id:null,lineup_name:'整备日落海-闹闹'});
+  expect(reopened.snapshot.groups[0].publication_hold).toBeUndefined();
+ });
  it('round-trips both comment scopes without changing the template or including comments in database imports',()=>{
   const row={...input.groups[0],review_status:'final_reviewed',extra:'保留'};
   let file=parseTemplateFile(JSON.stringify({...input,groups:[row,input.groups[1]]}));

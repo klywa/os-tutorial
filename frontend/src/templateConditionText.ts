@@ -1,9 +1,15 @@
 import {fileTemplateScopeId} from './templateFile';
-import {keyedTemplateSyntax,lineupName} from './templateV04';
+import {keyedTemplateSyntax,namedConditionValues,readV04Condition,type ConditionNodeV04} from './templateV04';
 import {conditionExpressionError} from './conditionDiagnostics';
-import {effectiveExpression,lineupPlayer,type TemplateEvent,type TemplateGroup} from './templates';
+import {effectiveExpression,type TemplateEvent,type TemplateGroup} from './templates';
 
 export {conditionExpressionError} from './conditionDiagnostics';
+
+export function templateLineupScope(scope:TemplateGroup['scope'],name:(id:string)=>string|null){
+ const id=scope.lineup_note_id;
+ const title=id&&name(id);
+ return scope.lineup_name??(title===id?null:title);
+}
 
 function topLevelTokens(text:string){
  const tokens=[];
@@ -23,7 +29,7 @@ function unwrap(text:string){
  return tokens.length===2&&tokens[1].index===text.length-1?text.slice(1,-1).trim():text;
 }
 
-export function parseFileConditionText(text:string,syntaxVersion?:string){
+export function parseFileConditionText(text:string,syntaxVersion?:string,extractLineup=true){
  const source=text.trim();
  const scope:{player:string|null;lineup:string|null}={player:null,lineup:null};
  const tokens=topLevelTokens(source).filter(token=>source[token.index-1]!=='.'&&source[token.index+token[0].length]!=='.');
@@ -46,6 +52,7 @@ export function parseFileConditionText(text:string,syntaxVersion?:string){
   const match=matcher.exec(clause);
   if(!match)return true;
   const key=match[1].includes('棋手')?'player':'lineup';
+  if(key==='lineup'&&!extractLineup)return true;
   if(scope[key]!==null)return true;
   try{
    const name:string=JSON.parse(match[2]);
@@ -57,30 +64,51 @@ export function parseFileConditionText(text:string,syntaxVersion?:string){
  return {...scope,expression:remaining.length===1?unwrap(remaining[0]):remaining.join(' and ')};
 }
 
+export const missingEditorLineup='原阵容笔记已缺失，请补齐阵容条件后发布';
+
+export function explicitLineupNames(group:TemplateGroup):string[]{
+ if(group.scope.lineup_name?.trim())return [group.scope.lineup_name];
+ const combine=(branches:string[][],disjunction:boolean)=>disjunction&&branches.some(names=>!names.length)?[]:branches.flat();
+ const expression=group.expression??'';
+ if(!keyedTemplateSyntax(group.syntax_version)){
+  const legacy=(source:string):string[]=>{
+   source=source.trim();
+   for(let inner=unwrap(source);inner!==source;inner=unwrap(source))source=inner;
+   for(const operator of ['or','and']){
+    const tokens=topLevelTokens(source).filter(token=>token[0]===operator&&source[token.index-1]!=='.'&&source[token.index+operator.length]!=='.');
+    if(!tokens.length)continue;
+    const parts=tokens.map((token,index)=>source.slice(index?tokens[index-1].index+operator.length:0,token.index));
+    parts.push(source.slice(tokens[tokens.length-1].index+operator.length));
+    return combine(parts.map(legacy),operator==='or');
+   }
+   const name=parseFileConditionText(source).lineup;
+   return name?[name]:[];
+  };
+  return legacy(expression);
+ }
+ const node=readV04Condition(expression);
+ const namesFor=(rule:ConditionNodeV04):string[]=>{
+  if(rule.kind==='binary'&&(rule.op==='and'||rule.op==='or'))return combine([namesFor(rule.left),namesFor(rule.right)],rule.op==='or');
+  const binding=namedConditionValues(rule);
+  return binding?.path.join('.')==='我方.阵容名称'&&binding.values.every(name=>Boolean(name.trim()))?binding.values:[];
+ };
+ return node?namesFor(node):[];
+}
+
 
 type ConditionScopeOptions={
  fileMode?:boolean;players?:{id:string;name:string}[];lineups?:{id:string;title:string;player_id?:string}[];
 };
 
 export function resolveConditionEdit(value:string,group:TemplateGroup,name:(id:string)=>string,options:ConditionScopeOptions){
- const version=group.syntax_version,{player_id:player,lineup_note_id:lineup}=group.scope;
- const playerName=player&&name(player),currentLineup=lineup&&name(lineup);
- const canonicalLineup=(title:string)=>keyedTemplateSyntax(version)?lineupName(title):title;
+ const version=group.syntax_version,player=group.scope.player_id;
+ const playerName=player&&name(player),currentLineup=templateLineupScope(group.scope,name);
  const original=effectiveExpression(playerName,currentLineup,group.expression??'',version);
  if(value.trim()===original.trim())return {scope:group.scope,expression:group.expression??''};
- const parsed=parseFileConditionText(value,version);
+ const parsed=parseFileConditionText(value,version,false);
  const playerId=parsed.player===playerName?player:parsed.player===null?null:options.fileMode?fileTemplateScopeId('player',parsed.player):
   options.players?.find(row=>row.name===parsed.player)?.id??null;
- const compatibleLineups=options.lineups?.filter(row=>!playerId||lineupPlayer(row)===playerId)??[];
- const matches=compatibleLineups.filter(row=>canonicalLineup(row.title)===parsed.lineup);
- const currentCanonicalLineup=currentLineup===null?null:canonicalLineup(currentLineup);
- const lineupId=parsed.lineup===currentCanonicalLineup&&(options.fileMode||playerId===player||!lineup||compatibleLineups.some(row=>row.id===lineup))?lineup:
-  parsed.lineup===null?null:options.fileMode?fileTemplateScopeId('lineup',parsed.lineup):matches.length===1?matches[0].id:null;
- const baseline=parseFileConditionText(original,version);
- const body=baseline.player===playerName&&baseline.lineup===currentCanonicalLineup&&baseline.expression===parsed.expression
-  ?group.expression??'':parsed.expression;
- return {scope:{player_id:playerId,lineup_note_id:lineupId},
-  expression:effectiveExpression(playerId?null:parsed.player,lineupId?null:parsed.lineup,body,version)};
+ return {scope:{player_id:playerId,lineup_note_id:null},expression:playerId?parsed.expression:value.trim()};
 }
 
 export function resolveConditionDraft(value:string,group:TemplateGroup,event:TemplateEvent|undefined,name:(id:string)=>string,options:ConditionScopeOptions){

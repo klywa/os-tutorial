@@ -5,7 +5,7 @@ import {seasons} from './seasons';
 import {keyedTemplateSyntax,registeredEvent,slotToken,wildcardKey} from './templateV04';
 import {TemplateConditionPreview} from './TemplateConditionPreview';
 import ConditionTextEditor from './ConditionTextEditor';
-import {conditionExpressionError,resolveConditionDraft} from './templateConditionText';
+import {conditionExpressionError,resolveConditionDraft,templateLineupScope} from './templateConditionText';
 import {prepareConditionDraftGroup} from './conditionDiagnostics';
 import TemplateScopeFields from './TemplateScopeFields';
 import {fileTemplateScopeName} from './templateFile';
@@ -129,7 +129,7 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
  const detectedCards=useMemo(()=>creating&&event?detectTemplateCardReferences(conditionDraft,event,cards,catalog):[],
  [creating,event,cards,catalog,draft.id,draft.syntax_version,draft.extra_key,draft.expression,draft.conditions,conditionText]);
  const body=draft.expression??renderRule(draft.condition_tree??emptyTree());
- const preview=draft.conditions_error?body:effectiveExpression(boundName(draft.scope.player_id),boundName(draft.scope.lineup_note_id),body,draft.syntax_version);
+ const preview=draft.conditions_error?body:effectiveExpression(boundName(draft.scope.player_id),templateLineupScope(draft.scope,boundName),body,draft.syntax_version);
  const conditionError=!v04?undefined:conditionText!==undefined?conditionDraft.conditions_error:
   (draft.extra_key===group.extra_key?draft.conditions_error:undefined)??conditionExpressionError(preview,event,draft);
  const wordingBriefLength=Array.from(draft.wording_brief??'').length;
@@ -198,6 +198,7 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
  <label>优先级<input type="number" step="1" value={draft.priority??0} onChange={e=>patch({priority:Number(e.target.value)})}/><small>{v04?'先按键的具体度，再按优先级。同档话术共同参与抽取。':'先选最高优先级。同级优先采用条件更严格的组，剩余候选组等概率抽取。'}</small></label>
  </>;
  const explanation=<>
+ <label>条件描述<textarea rows={2} value={draft.condition_description??''} onChange={e=>patch({condition_description:e.target.value})}/></label>
  {templateExplanationFields.map(([field,label])=><label key={field}>说明与依据-{label}<textarea rows={3} value={draft[field]??''} onChange={e=>patch({[field]:e.target.value})}/></label>)}
  <label className="template-explanation-field">话术构思<textarea rows={3} value={draft.wording_brief??''} aria-describedby={uid+"-brief-count"} onChange={e=>patch({wording_brief:e.target.value})}/>
  <small id={uid+"-brief-count"}>已写 {wordingBriefLength} 字</small></label>
@@ -249,7 +250,7 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
     }:undefined}/>}
    <div className="template-condition-scopes">{scopeFields??<>
     <span>棋手：{boundName(conditionDraft.scope.player_id)??'通用'}</span>
-    <span>阵容：{boundName(conditionDraft.scope.lineup_note_id)??'通用'}</span>
+    <span>阵容：{conditionDraft.scope.lineup_name??boundName(conditionDraft.scope.lineup_note_id)??'通用'}</span>
    </>}</div>
    {!!entities.length&&<div className="template-chips" aria-label="关联卡牌">{entities.map(entity=>
     localFile?<span className="entity-chip" key={entity.id}>{entity.name}</span>:

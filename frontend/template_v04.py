@@ -137,7 +137,7 @@ def runtime_tree(public, entities, notes, meta):
         player = scope["player_id"]
         records = (entities, meta.get("entity_archive", {}).get(gid, {}), meta.get("baselines", {}).get(gid, {}))
         display = {"player": next((rows[player]["name"] for rows in records if player in rows), None),
-                   "lineup": notes.get(scope["lineup_note_id"], {}).get("title")}
+                   "lineup": scope.get("lineup_name") or notes.get(scope["lineup_note_id"], {}).get("title")}
         if (player and not display["player"]) or (scope["lineup_note_id"] and not display["lineup"]):
             raise ConditionError("模板的适用范围缺少正式名称：" + group["name"])
         explanation = group.get("explanation") or group.get("explanation_before")

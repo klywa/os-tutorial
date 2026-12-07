@@ -1,7 +1,6 @@
 import {useEffect,useId,useRef,useState} from 'react';
-import {emptyTemplateFilters,lineupPlayer,orderTemplateEvents,templateFilterCount,templateRangeValues,type TemplateEvent,type TemplateFilters,type TemplateGroup} from './templates';
+import {emptyTemplateFilters,orderTemplateEvents,templateFilterCount,templateRangeValues,type TemplateEvent,type TemplateFilters,type TemplateGroup} from './templates';
 import {TemplateDialog} from './TemplateEditor';
-import type {Note} from './types';
 import MetadataSuggestions,{matchMetadataChoices,templateMetadataScope} from './MetadataSuggestions';
 
 const historyKey='wxq.templates.recent-searches';
@@ -114,13 +113,13 @@ function TemplateEventFilter({events,eventIds,onChange}:{
  </fieldset>;
 }
 
-export default function TemplateFilterBar({filters,patch,groups,events,players,lineups,disabled,showMode=true}:{
+export default function TemplateFilterBar({filters,patch,groups,events,players,lineupNames,disabled,showMode=true}:{
  filters:TemplateFilters;
  patch:(value:Partial<TemplateFilters>)=>void;
  groups:TemplateGroup[];
  events:TemplateEvent[];
  players:{id:string;name:string}[];
- lineups:Note[];
+ lineupNames:string[];
  disabled:boolean;
  showMode?:boolean;
 }){
@@ -159,9 +158,9 @@ export default function TemplateFilterBar({filters,patch,groups,events,players,l
     <label>棋手<select ref={firstFilter} value={filters.player} onChange={e=>patch({player:e.target.value})}>
      <option value="">全部棋手</option><option value="common">仅通用棋手</option>{players.map(player=><option key={player.id} value={player.id}>{player.name}（含通用）</option>)}
     </select></label>
-    <label>阵容棋手组合<select value={filters.lineup} onChange={e=>patch({lineup:e.target.value})}>
-     <option value="">全部组合</option><option value="common">仅通用组合</option>
-     {lineups.filter(note=>lineupPlayer(note)&&(!filters.player||lineupPlayer(note)===filters.player)).map(note=><option key={note.id} value={note.id}>{note.title}（含通用）</option>)}
+    <label>阵容<select value={filters.lineup} onChange={e=>patch({lineup:e.target.value})}>
+     <option value="">全部阵容</option><option value="common">仅通用阵容</option>
+     {lineupNames.map(name=><option key={name} value={name}>{name}（含通用）</option>)}
     </select></label>
     <TemplateEventFilter events={events} eventIds={filters.eventIds??[]} onChange={eventIds=>patch({eventIds})}/>
     {(['version','mode'] as const).filter(field=>showMode||field==='version').map((field,index)=><label key={field}>{index===0?'版本':'模式'}

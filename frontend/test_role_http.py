@@ -258,6 +258,34 @@ class LocalRoleHttpTests(unittest.TestCase):
         conn.request(method,path,None if data is None else json.dumps(data),{'Content-Type':'application/json','Origin':origin,'Cookie':cookie})
         res=conn.getresponse();body=res.read();out=(res.status,json.loads(body),dict(res.getheaders()));conn.close();return out
 
+    def test_empty_template_library_import_merges_numbers_and_round_trips(self):
+        event='解释为何棋手升级'
+        clauses=['我方.等级 >= 4','我方.阵容名称 == "整备日落海"']
+        def row(uid, expression, speech, **extra):
+            return {'id':uid,'event_name':event,'syntax_version':'0.5','extra_key':'5','expression':expression,
+                    'condition_description':'我方至少四级，且阵容为整备日落海。' if uid!='independent' else '我方至少三级。',
+                    'utterances':[{'id':uid+'-line','text':speech,**extra}]}
+        document={'kind':'speech-template-library','schema_version':3,'events':[],'groups':[
+            row('first',' and '.join(clauses),'找海诺。',fixed=True),
+            row('duplicate',' and '.join(f'({clause})' for clause in reversed(clauses)),'先看手牌。',ignored=True),
+            row('independent','我方.等级 >= 3','补足战力。')]}
+        self.assertEqual(self.call('/api/templates')[1]['groups'],[])
+        code,preview,_=self.call('/api/templates/import/preview','POST',{'document':document})
+        self.assertEqual(code,200,preview);self.assertEqual(preview['errors'],[])
+        self.assertEqual([row['target_name'] for row in preview['groups']], [event+' · 5 · 01']*2+[event+' · 5 · 02'])
+        code,saved,_=self.call('/api/templates/import/commit','POST',{'revision':preview['revision'],'changes':preview['changes'],
+            'source':'file-import','bypass_review':True,'reason':'隔离空库导入验收'})
+        self.assertEqual(code,200,saved)
+        first=next(group for group in saved['groups'] if group['id']=='first')
+        self.assertTrue(first['utterances'][0]['fixed'])
+        self.assertTrue(first['utterances'][1]['ignored'])
+        self.assertEqual(len(saved['groups']),2)
+        self.assertEqual(self.call('/api/templates/import/preview','POST',{'document':document})[1]['changes'],[])
+        code,exported,_=self.call('/api/templates/export?authoring=1')
+        self.assertEqual(code,200,exported)
+        self.assertEqual({row['condition_description'] for row in exported['groups']},
+                         {'我方至少四级，且阵容为整备日落海。','我方至少三级。'})
+
     def test_debug_role_is_browser_scoped_and_never_grants_formal_writer(self):
         self.assertEqual(self.call('/api/auth/me')[1]['role'],'admin')
         code,data,headers=self.call('/api/auth/role','POST',{'role':'annotator'})

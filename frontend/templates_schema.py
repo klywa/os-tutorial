@@ -11,7 +11,7 @@ CATEGORIES = {'players','heroes','equipment','talents','derivatives','effect-car
 WORKFLOW_METADATA = {'review_status','last_modified_by','reviewed_by','reviewed_at','entity_snapshot'}
 REVIEW_STATUSES = {'needs_revision','ai_generated','initial_reviewed','final_reviewed'}
 GROUP_METADATA = {'version', 'mode', 'tags', 'batch', 'explanation', 'explanation_before',
-                  'explanation_source', 'explanation_after', 'wording_brief', 'instruction'} | WORKFLOW_METADATA
+                  'explanation_source', 'explanation_after', 'wording_brief', 'instruction', 'condition_description'} | WORKFLOW_METADATA
 
 
 GROUP_SEASONS = ('S1', 'S2')
@@ -120,7 +120,7 @@ def validate_event(event, entities, *, retired_suggestions=None):
             for v in p['suggestions']:typed(v,p,scoped)
 
 
-def validate_group(group, events, entities, notes):
+def validate_group(group, events, entities, notes, *, previous_scope=None):
     fields(group,{'id','name','ignored','event_id','scope','conditions','utterances','related_entities'} | GROUP_METADATA | rules.RULE_FIELDS,
            {'id','name','event_id','scope','conditions','utterances'})
     identity(group['id']);text(group['name'])
@@ -156,7 +156,7 @@ def validate_group(group, events, entities, notes):
         if 'version' in snapshot:text(snapshot['version'],'官方资料版本')
         if (not isinstance(snapshot['entities'],dict) or any(not isinstance(row,dict) for row in snapshot['entities'].values())):
             raise ValueError('模板组官方描述快照无效')
-    for key in ('explanation_before', 'explanation_source', 'explanation_after'):
+    for key in ('explanation_before', 'explanation_source', 'explanation_after', 'condition_description'):
         if key in group and (not isinstance(group[key], str) or len(group[key]) > 100000):
             raise ValueError('说明与依据分项格式无效或过长')
     if 'wording_brief' in group and not isinstance(group['wording_brief'], str):
@@ -166,14 +166,18 @@ def validate_group(group, events, entities, notes):
     event=events.get(group['event_id']) if isinstance(group['event_id'],str) else None
     if event is None:raise ValueError('话术组引用的事件不存在')
     rules.validate_rule(group,event)
-    scope=group['scope'];fields(scope,{'player_id','lineup_note_id'},{'player_id','lineup_note_id'})
+    scope=group['scope'];fields(scope,{'player_id','lineup_note_id','lineup_name'},{'player_id','lineup_note_id'})
     player,lineup=scope['player_id'],scope['lineup_note_id']
+    if 'lineup_name' in scope:
+        text(scope['lineup_name'],'适用阵容名称')
+        if lineup is not None:raise ValueError('适用阵容名称和阵容笔记不能同时设置')
     if player is not None:
         if not isinstance(player,str) or player not in entities or entities[player].get('category')!='players':raise ValueError('适用棋手不存在')
     if lineup is not None:
         note=notes.get(lineup) if isinstance(lineup,str) else None
-        if note is None or note.get('type')!='lineup':raise ValueError('适用阵容笔记不存在')
-        if player is None or note.get('player_id')!=player:raise ValueError('阵容笔记与适用棋手不一致')
+        if note is None or note.get('type')!='lineup':
+            if not isinstance(lineup,str) or scope!=previous_scope:raise ValueError('适用阵容笔记不存在')
+        elif player is None or note.get('player_id')!=player:raise ValueError('阵容笔记与适用棋手不一致')
     params={p['key']:p for p in event['parameters']}
     unique(group['conditions'],'条件')
     for c in group['conditions']:
@@ -223,7 +227,7 @@ def validate_group(group, events, entities, notes):
         rules.validate_rule(rules.editor_rule(group,event,entities),event)
 
 
-def validate_library(document, entities=None, notes=None, *, retired_entities=None, retired_suggestions=None):
+def validate_library(document, entities=None, notes=None, *, retired_entities=None, retired_suggestions=None, previous_scopes=None):
     """Validate canonical arrays, returning a detached normalized public document."""
     fields(document,{'kind','schema_version','events','groups'},{'schema_version','events','groups'})
     if document.get('kind','speech-template-library')!='speech-template-library' or type(document['schema_version']) is not int or document['schema_version']!=1:raise ValueError('模板库格式或版本无效')
@@ -237,7 +241,7 @@ def validate_library(document, entities=None, notes=None, *, retired_entities=No
         # Retired references are scoped to an existing canonical record. Never
         # insert these into the global catalog used by new groups or imports.
         scoped={**(retired_entities or {}).get(group['id'],{}),**entities}
-        validate_group(group,events,scoped,notes)
+        validate_group(group,events,scoped,notes,previous_scope=(previous_scopes or {}).get(group['id']))
     result=deepcopy(document)
     for e in result['events']:e.setdefault('category','未分类')
     result['events']=order_events(result['events'])

@@ -108,10 +108,10 @@ describe('template filtering and editing',()=>{
   expect(snapshot.items.map(w=>w.group_id)).toEqual(['seen','unseen']);
   expect(loginWarningItems({...snapshot,unseen_items:[]})).toEqual([]);
  });
- it('binds a lineup to its player and clears incompatible lineups on player change',()=>{
-  const notes=[{id:'n',player_id:'p1'},{id:'old',player_id:'p2'}];
-  expect(selectTemplateScope({player_id:null,lineup_note_id:null},'lineup','n',notes)).toEqual({player_id:'p1',lineup_note_id:'n'});
-  expect(selectTemplateScope({player_id:'p1',lineup_note_id:'n'},'player','p2',notes)).toEqual({player_id:'p2',lineup_note_id:null});
+ it('selects a lineup name without coupling it to the selected player',()=>{
+  const notes=[{id:'n',title:'整备日落海-闹闹'}];
+  expect(selectTemplateScope({player_id:null,lineup_note_id:null},'lineup','n',notes)).toEqual({player_id:null,lineup_note_id:null,lineup_name:'整备日落海-闹闹'});
+  expect(selectTemplateScope({player_id:'p1',lineup_note_id:null,lineup_name:'整备日落海'},'player','p2',notes)).toEqual({player_id:'p2',lineup_note_id:null,lineup_name:'整备日落海'});
   expect(selectTemplateScope({player_id:'p1',lineup_note_id:'n'},'lineup','',notes)).toEqual({player_id:'p1',lineup_note_id:null});
  });
  it('presents changed semantic fields without raw metadata or JSON keys',()=>{

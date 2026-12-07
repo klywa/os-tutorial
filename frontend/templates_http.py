@@ -448,14 +448,17 @@ def mutate(server,actor,path,command,data,public=False,*,request_url=None):
             current=library.snapshot(server.root)
             if data.get('revision')!=current['revision']:raise Conflict('模板库已更新，请刷新后重试')
             changes=data.get('changes')
+            if path==PREFIX+'/import/commit':
+                changes,_=library.plan_import_changes(server.root,current,changes,entities=entities)
             if group_action:
                 change=workflow.restore_change(server.root,current,group_action[1],data.get('revision_id'))
                 changes=[change] if change else []
                 source='restore'
                 manual={'source':'restore','restored_from':data.get('revision_id')}
             changes=workflow.prepare(server.root,current,changes,actor,source=source,entities=entities)
+            fixed=library.import_fixed_additions(current,changes) if path==PREFIX+'/import/commit' else ()
             result=library.apply(server.root,current['revision'],changes,
-                actor=actor['username'],entities=entities,manual=manual)
+                actor=actor['username'],entities=entities,manual=manual,authorized_fixed=fixed)
         if public:
             sync=flush_approval() if proposal else enqueue_sync(server)
             result={**result,'sync':sync if sync is not None else sync_status(server)}

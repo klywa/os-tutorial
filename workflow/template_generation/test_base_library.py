@@ -82,10 +82,12 @@ class BaseLibraryTest(unittest.TestCase):
         point = base_library.seed_point(seed, "韩信以挑飞和冲锋收割。")
         previous = {"point": point, "seed": seed}
         result = {"point_id": point["id"], "reason": "挑飞", "limited": "开备韩信",
+                  "condition_description": "我方使用开备韩信阵容。",
                   "not_limited": "搭档", "expected": "收割", "wording": "使用正式对象名"}
         result_row = seed_nodes.validate("conditions", result, previous)["conditions"][0]
         self.assertEqual(result_row["expression"], EXPR)
         self.assertEqual(result_row["extra_key"], "韩信")
+        self.assertEqual(result_row["condition_description"], result["condition_description"])
         self.assertEqual([case["actual"] for case in result_row["cases"]], [True, False, False])
         with self.assertRaisesRegex(ValueError, "只接受解释角度"):
             seed_nodes.validate("conditions", {**result, "expression": ""}, previous)

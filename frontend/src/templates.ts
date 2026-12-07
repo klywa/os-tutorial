@@ -61,7 +61,7 @@ export type TemplateGameMode=''|typeof templateGameModes[number];
 export type TemplateModifier={kind:'ai'|'user';username?:string};
 export type TemplateEntitySnapshot={season:string;version?:string;entities:Record<string,unknown>};
 export type TemplateRange=string|string[];
-type TemplateGroupMetadata={version?:TemplateRange;mode?:TemplateRange;tags?:string[];batch?:string[];review_status?:TemplateReviewStatus|null;last_modified_by?:TemplateModifier;reviewed_by?:string;reviewed_at?:string;entity_snapshot?:TemplateEntitySnapshot;explanation?:string;explanation_before?:string;explanation_source?:string;explanation_after?:string;wording_brief?:string;instruction?:string};
+type TemplateGroupMetadata={version?:TemplateRange;mode?:TemplateRange;tags?:string[];batch?:string[];review_status?:TemplateReviewStatus|null;last_modified_by?:TemplateModifier;reviewed_by?:string;reviewed_at?:string;entity_snapshot?:TemplateEntitySnapshot;explanation?:string;condition_description?:string;explanation_before?:string;explanation_source?:string;explanation_after?:string;wording_brief?:string;instruction?:string};
 export const templateReviewLabels:Record<TemplateReviewStatus,string>={needs_revision:'待修改',ai_generated:'AI生成',initial_reviewed:'初核完成',final_reviewed:'复核完成'};
 export const effectiveReviewStatus=(status:TemplateGroupMetadata['review_status'])=>status===undefined?'ai_generated':status;
 export const templateReviewLabel=(status:TemplateGroupMetadata['review_status'])=>status===null?'未标记':templateReviewLabels[status??'ai_generated'];
@@ -78,14 +78,14 @@ export const templateRangeText=(value:TemplateRange|undefined)=>templateRangeVal
 export const templateExplanationFields=[
  ['explanation_before','前置思考'],['explanation_source','来源'],['explanation_after','后置校验'],
 ] as const;
-export const templateMetadataLabels={version:'版本',mode:'模式',tags:'标签',batch:'批次',explanation_before:'说明与依据-前置思考',explanation_source:'说明与依据-来源',explanation_after:'说明与依据-后置校验',wording_brief:'话术构思'};
-export type TemplateGroup=TemplateGroupMetadata&{id:string;name:string;ignored?:boolean;event_id:string;expression?:string;priority?:number;condition_tree?:ConditionNode|null;editor_mode?:'tree'|'text';syntax_version?:KeyedTemplateSyntax;extra_key?:string;publication_hold?:string;conditions_error?:string;scope:{player_id:string|null;lineup_note_id:string|null};conditions:TemplateCondition[];utterances:{id:string;text:string;ignored?:boolean;fixed?:boolean}[];related_entities:TemplateEntity[]};
+export const templateMetadataLabels={version:'版本',mode:'模式',tags:'标签',batch:'批次',condition_description:'条件描述',explanation_before:'说明与依据-前置思考',explanation_source:'说明与依据-来源',explanation_after:'说明与依据-后置校验',wording_brief:'话术构思'};
+export type TemplateGroup=TemplateGroupMetadata&{id:string;name:string;ignored?:boolean;event_id:string;expression?:string;priority?:number;condition_tree?:ConditionNode|null;editor_mode?:'tree'|'text';syntax_version?:KeyedTemplateSyntax;extra_key?:string;publication_hold?:string;conditions_error?:string;scope:{player_id:string|null;lineup_note_id:string|null;lineup_name?:string};conditions:TemplateCondition[];utterances:{id:string;text:string;ignored?:boolean;fixed?:boolean}[];related_entities:TemplateEntity[]};
 export type UtteranceBindings=Record<string,string[]>;
 export type TemplateSnapshot={schema_version:number;syntax_version?:KeyedTemplateSyntax;condition_catalog?:ConditionCatalog;scope_names?:Record<string,string>;read_generation?:string;revision:string;events:TemplateEvent[];groups:TemplateGroup[];merged_groups?:Record<string,string>;entity_links?:Record<string,TemplateEntity[]>;entity_condition_links?:Record<string,Record<string,TemplateEntity[]>>;utterance_bindings?:Record<string,UtteranceBindings>};
 // Portable JSON is a separate contract from the canonical editor/proposal model.
 export type PortableTemplateParameter=Omit<TemplateParameter,'id'|'suggestions'>&{id?:string;suggestions?:Array<string|number|boolean>};
 export type PortableTemplateEvent=Omit<TemplateEvent,'id'|'parameters'>&{id?:string;parameters:PortableTemplateParameter[]};
-export type PortableTemplateGroup=TemplateGroupMetadata&{id?:string;name:string;event_name:string;scope:{player:string|null;lineup:string|null};expression:string;effective_expression?:string;conditions_error?:string;priority:number;editor_mode:'tree'|'text';condition_tree?:ConditionNode|null;utterances:string[]};
+export type PortableTemplateGroup=TemplateGroupMetadata&{id?:string;name:string;event_name:string;scope:{player:string|null;lineup:string|null;lineup_name?:string};expression:string;effective_expression?:string;conditions_error?:string;priority:number;editor_mode:'tree'|'text';condition_tree?:ConditionNode|null;utterances:string[]};
 export type PortableTemplateLibrary={kind:'speech-template-library';schema_version:3;condition_catalog:ConditionCatalog;events:(PortableTemplateEvent&{signature:string})[];groups:PortableTemplateGroup[]};
 type TemplateCatalogEntity=TemplateEntity&{category?:string;aliases?:string[]};
 export function resolveTemplateEntities(name:string,catalog:TemplateCatalogEntity[],categories?:string[]):TemplateEntity[]{
@@ -253,7 +253,7 @@ export function templateSearchTerms(query:string):string[]{
  terms.push(query.slice(start));
  return terms.map(term=>term.trim().toLocaleLowerCase()).filter(Boolean);
 }
-export function filterTemplateGroups(groups:TemplateGroup[],filters:TemplateFilters,catalog:{id:string;name:string;aliases?:string[]}[]=[],labels:{events?:TemplateEvent[];scopeName?:(id:string|null)=>string;links?:Record<string,TemplateEntity[]>;utteranceBindings?:Record<string,UtteranceBindings>;displayNames?:ReadonlyMap<string,string>}={}){
+export function filterTemplateGroups(groups:TemplateGroup[],filters:TemplateFilters,catalog:{id:string;name:string;aliases?:string[]}[]=[],labels:{events?:TemplateEvent[];scopeName?:(id:string|null)=>string;lineupMatch?:(group:TemplateGroup,filter:string)=>boolean;links?:Record<string,TemplateEntity[]>;utteranceBindings?:Record<string,UtteranceBindings>;displayNames?:ReadonlyMap<string,string>}={}){
  const compatible=(value:string|null,filter:string)=>!filter||(filter==='common'?value===null:value===null||value===filter);
  const terms=templateSearchTerms(filters.query);
  const actionTerms=templateSearchTerms(filters.actionQuery??'');
@@ -265,7 +265,8 @@ export function filterTemplateGroups(groups:TemplateGroup[],filters:TemplateFilt
  const scoped=groups.filter(group=>(!filters.event||group.event_id===filters.event)
   &&(!eventIds.size||eventIds.has(group.event_id))
   &&templateGroupVisible(group,filters)
-  &&compatible(group.scope.player_id,filters.player)&&compatible(group.scope.lineup_note_id,filters.lineup)
+  &&compatible(group.scope.player_id,filters.player)&&(!filters.lineup||
+   (labels.lineupMatch?.(group,filters.lineup)??compatible(group.scope.lineup_name??group.scope.lineup_note_id,filters.lineup)))
   &&(!filters.version||templateVersionValues(group.version).includes(filters.version.toUpperCase()))
   &&(!filters.mode||templateRangeValues(group.mode).includes(filters.mode))
   &&(!filters.review_status||filters.review_status===(effectiveReviewStatus(group.review_status)??'unmarked'))&&actorMatches(group)
@@ -286,7 +287,7 @@ export function filterTemplateGroups(groups:TemplateGroup[],filters:TemplateFilt
   }
   if(!terms.length)return true;
   const {player_id:player,lineup_note_id:lineup}=group.scope;
-  const playerName=player&&(labels.scopeName?.(player)??player),lineupName=lineup&&(labels.scopeName?.(lineup)??lineup);
+  const playerName=player&&(labels.scopeName?.(player)??player),lineupName=group.scope.lineup_name??(lineup&&(labels.scopeName?.(lineup)??lineup));
   const bindings=labels.utteranceBindings?.[group.id];
   const values=[group.name,labels.displayNames?.get(group.id),effectiveExpression(playerName,lineupName,group.expression??'',group.syntax_version),
    ...visibleTemplateUtterances(group.utterances,filters).flatMap(({text})=>bindings?[text,renderUtterance(text,bindings)]:[text]),
@@ -301,9 +302,12 @@ export function filterTemplateGroups(groups:TemplateGroup[],filters:TemplateFilt
  });
 }
 export function lineupPlayer(note:{player_id?:string;meta?:{players:string[]}}){return note.player_id??null;}
-export function selectTemplateScope(scope:TemplateGroup['scope'],field:'player'|'lineup',value:string,notes:{id:string;player_id?:string;meta?:{players:string[]}}[]):TemplateGroup['scope']{
- if(field==='lineup'){if(!value)return {...scope,lineup_note_id:null};const note=notes.find(n=>n.id===value),player=note?lineupPlayer(note):null;if(!player)throw new Error('此阵容未关联明确棋手，请先完善阵容笔记');return {player_id:player,lineup_note_id:value};}
- const player=value||null,note=notes.find(n=>n.id===scope.lineup_note_id);return {player_id:player,lineup_note_id:note&&lineupPlayer(note)===player?scope.lineup_note_id:null};
+export function selectTemplateScope(scope:TemplateGroup['scope'],field:'player'|'lineup',value:string,notes:{id:string;title?:string}[]):TemplateGroup['scope']{
+ if(field==='lineup'){
+  const name=(notes.find(note=>note.id===value)?.title??value).trim();
+  return {player_id:scope.player_id,lineup_note_id:null,...(name?{lineup_name:name}:{})};
+ }
+ return {...scope,player_id:value||null};
 }
 export function parseConditionValue(type:ParameterType,operator:ConditionOperator,raw:string,extra=''):unknown{
  if(type==='number'){const number=(v:string)=>{if(!v.trim()||!Number.isFinite(Number(v)))throw new Error('请输入有效数字');return Number(v);};const lower=number(raw);if(operator==='between'){const upper=number(extra);if(lower>upper)throw new Error('下限不能大于上限');return [lower,upper];}return lower;}
@@ -398,5 +402,5 @@ export function describeTemplateRecord(record:TemplateGroup|TemplateEvent|null|u
   return value?.length?[templateMetadataLabels[key]+'：'+(Array.isArray(value)?value.join('、'):value)]:[];
  });
  const details=metadata.length?'\n'+metadata.join('\n'):'';
- return record.name+details+'\n说明与依据：'+(record.explanation||'无')+'\n优先级：'+(record.priority??0)+'\n事件：'+(event?.name??record.event_id)+'\n棋手：'+scopeName(record.scope.player_id)+'\n阵容棋手组合：'+scopeName(record.scope.lineup_note_id)+'\n条件：\n'+(record.expression||record.conditions.map(c=>(event?.parameters.find(p=>p.key===c.parameter_key)?.name??c.parameter_key)+' '+operators[c.operator]+' '+valueText(c.value)).join('\n')||'不限制条件')+'\n全部话术：\n'+record.utterances.map(u=>u.text).join('\n')+'\n关联卡牌：'+record.conditions.flatMap(c=>{const p=event?.parameters.find(p=>p.key===c.parameter_key);return p?.type==='entity'?[valueText(c.value)]:[];}).join('、');
+ return record.name+details+'\n说明与依据：'+(record.explanation||'无')+'\n优先级：'+(record.priority??0)+'\n事件：'+(event?.name??record.event_id)+'\n棋手：'+scopeName(record.scope.player_id)+'\n阵容棋手组合：'+(record.scope.lineup_name??scopeName(record.scope.lineup_note_id))+'\n条件：\n'+(record.expression||record.conditions.map(c=>(event?.parameters.find(p=>p.key===c.parameter_key)?.name??c.parameter_key)+' '+operators[c.operator]+' '+valueText(c.value)).join('\n')||'不限制条件')+'\n全部话术：\n'+record.utterances.map(u=>u.text).join('\n')+'\n关联卡牌：'+record.conditions.flatMap(c=>{const p=event?.parameters.find(p=>p.key===c.parameter_key);return p?.type==='entity'?[valueText(c.value)]:[];}).join('、');
 }

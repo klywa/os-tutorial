@@ -10,7 +10,7 @@ import {createPortal} from 'react-dom';
 import {TemplateConditionPreview} from './TemplateConditionPreview';
 import TemplateGroupName from './TemplateGroupName';
 import type {TemplateScopeOptions} from './TemplateScopeFields';
-import {conditionExpressionError,resolveConditionDraft} from './templateConditionText';
+import {conditionExpressionError,parseFileConditionText,resolveConditionDraft} from './templateConditionText';
 import TemplateInlineMetadata from './TemplateInlineMetadata';
 import {TemplateInlineRange} from './TemplateRangeFields';
 import {TemplateMetadataChoices} from './MetadataSuggestions';
@@ -45,7 +45,7 @@ import TemplateBrowsePopup from './TemplateBrowsePopup';
 import TemplateRevisions,{TemplateOfficialDescriptions} from './TemplateRevisions';
 import {assertNoNewGroupErrors,fileDeliveryDocument,fileImportDocument,fixEditedLocalUtterances,parseTemplateFile,pickTemplateDirectory,readTemplateFile,reviewLocalGroup,saveTemplateFile,templateFilesInDirectory,templateGroupSeasons,templateGroupsForView,updateLocalComment,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument,type LocalDirectoryHandle,type LocalFileHandle,type LocalTemplateComment,type OfficialTemplateCatalog,type TemplateFile} from './templateFile';
 import {recentTemplateDirectory,recentTemplateFiles,rememberRecentTemplateFile,rememberTemplateDirectory,sameTemplateFile,type RecentTemplateFile} from './templateRecentFiles';
-import {applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateFilterCount,templateGroupVisible,lineupPlayer,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeValues,templateGameModes,templateSearchTerms,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
+import {applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateFilterCount,templateGroupVisible,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeValues,templateGameModes,templateSearchTerms,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
 import type {Note,Options} from './types';
 import './templates.css';
 
@@ -218,7 +218,8 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
   conditions={<>
    <TemplateCardTrigger group={group} event={event} fileMode={fileMode} interactionLocked={interactionLocked}
     changed={changed('rule','event_id','event')} onSaveArgument={inlineTrigger?.saveArgument}/>
-   <div className="template-condition-scopes" data-proposal-change={changed('scope')}><span>棋手：{scopeName(group.scope.player_id)}</span><span>阵容：{scopeName(group.scope.lineup_note_id)}</span></div>
+   <div className="template-condition-scopes" data-proposal-change={changed('scope')}><span>棋手：{scopeName(group.scope.player_id)}</span><span>阵容：{group.scope.lineup_name??(group.scope.lineup_note_id?scopeName(group.scope.lineup_note_id):parseFileConditionText(group.expression??'',group.syntax_version).lineup??'通用')}</span></div>
+   {group.condition_description&&<p data-proposal-change={changed('condition_description')}>{group.condition_description}</p>}
    {entities.length>0&&<div className="template-chips" aria-label="关联卡牌" data-proposal-change={changed('related_entities')}>{entities.map(e=><Entity key={e.id} ids={[e.id]} label={e.name} portrait/>)}</div>}
    {group.expression===undefined&&group.conditions.length>0&&<><h3>同时满足</h3><dl>{group.conditions.map(c=>{const parameter=event?.parameters.find(p=>p.key===c.parameter_key);const entity=c.value as TemplateEntity;const removed=proposal?.removedConditions.includes(c.id);return <div key={c.id} data-proposal-change={changed('condition:'+c.id)}><dt>{parameter?.name??c.parameter_key}</dt><dd>{removed?deletedLabel(operators[c.operator]+' '+valueText(c.value)):<><span>{operators[c.operator]} </span>{parameter?.type==='entity'&&entity?.id?<Entity ids={deriveTemplateEntities({...group,scope:{player_id:null,lineup_note_id:null},conditions:[c]},event,cards).map(e=>e.id)} label={entity.name}/>:valueText(c.value)}</>}</dd></div>;})}</dl></>}{group.expression===undefined&&!expression&&!group.conditions.length&&<p className="muted">不限制条件</p>}
    {group.expression!==undefined||expression||removedExpression||expressionEdit?<div data-proposal-change={changed('rule','scope')}>
@@ -253,7 +254,7 @@ function applyIgnore(group:TemplateGroup,change:IgnoreChange):TemplateGroup{
   ? {...group,utterances:group.utterances.map(row=>row.id===change.utteranceId?update(row):row)}
   : update(group);
 }
-type Preview={revision:string;changes:TemplateChange[];summary:unknown;errors:unknown[];preserved_fixed?:{group_id:string;utterance_id:string;group_name:string;text:string}[]};
+type Preview={revision:string;changes:TemplateChange[];summary:unknown;errors:unknown[];groups?:{source_id:string;source_name:string;target_name:string;condition_description:string;merged:boolean;utterance_count:number}[];preserved_fixed?:{group_id:string;utterance_id:string;group_name:string;text:string}[]};
 type OpenFile={handle:LocalFileHandle;raw:string;directory:LocalDirectoryHandle};
 type FileChoice={directory:LocalDirectoryHandle;files:LocalFileHandle[];selected:string};
 type LineupView={active:boolean;lineup:string;player:string;query:string};
@@ -585,6 +586,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   return {lineupTabs:tabs,rosters};
  },[allGroups,lineups,season,allSeasons,scopeName,fileMode]);
  const lineupNames=[...lineupTabs.keys()].filter(name=>name!==unscopedLineup).sort((a,b)=>a.localeCompare(b,'zh-CN'));
+ const filterLineupNames=lineupNames.filter(name=>[...lineupTabs.get(name)!.values()].some(ids=>ids.size));
  const lineupRoster=useMemo(()=>{
   const names=new Map<string,string>();
   for(const entity of byLineup?lookups.entities:[])if(entity.category==='heroes'){
@@ -600,10 +602,14 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   const extras=(heroes:ReadonlySet<string>)=>[...heroes].filter(name=>!known.has(name)).map(name=>({id:'pending:'+name,name,category:'heroes'}));
   return {rosterFor,extras};
  },[byLineup,rosters,lookups.entities]);
+ const lineupMatch=useCallback((group:TemplateGroup,filter:string)=>{
+  const includes=(name:string)=>[...(lineupTabs.get(name)?.values()??[])].some(ids=>ids.has(group.id));
+  return includes(unscopedLineup)||(filter!=='common'&&includes(filter));
+ },[lineupTabs]);
  const countGroups=useMemo(()=>filterTemplateGroups(allGroups,
   {...filters,event:'',mode:gameMode===undefined?filters.mode:undefined},lookups.entities,
-  {events:snapshot?.events,scopeName,links:snapshot?.entity_links,utteranceBindings:snapshot?.utterance_bindings,displayNames}),
- [allGroups,filters,gameMode,lookups.entities,scopeName,snapshot?.events,snapshot?.entity_links,snapshot?.utterance_bindings,displayNames]);
+  {events:snapshot?.events,scopeName,links:snapshot?.entity_links,utteranceBindings:snapshot?.utterance_bindings,displayNames,lineupMatch}),
+ [allGroups,filters,gameMode,lookups.entities,scopeName,snapshot?.events,snapshot?.entity_links,snapshot?.utterance_bindings,displayNames,lineupMatch]);
  const lineupSidebarCounts=useMemo(()=>{
   const reviews=new Map((byLineup?countGroups:[]).map(group=>[group.id,group.review_status]));
   const fallback=lineupTabs.get(unscopedLineup);
@@ -684,7 +690,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   if(node){node.focus({preventScroll:true});node.scrollIntoView({block:'center'});}
   setFocusTarget(null);
  },[focusTarget,detailGroup?.id]);
- function patch(value:Partial<TemplateFilters>){setFilters(f=>{const next={...f,...value};if(value.lineup&&value.lineup!=='common'){const n=lineups.find(n=>n.id===value.lineup);if(n)next.player=lineupPlayer(n)??next.player;}if(value.player!==undefined&&next.lineup&&next.lineup!=='common'){const n=lineups.find(n=>n.id===next.lineup);if(n&&lineupPlayer(n)!==value.player)next.lineup='';}return next;});}
+ function patch(value:Partial<TemplateFilters>){setFilters(f=>({...f,...value}));}
  function retargetGroups(ids:ReadonlyMap<string,string|null>,groups:TemplateGroup[]){
   if(!ids.size)return;
   const target=(id:string)=>ids.has(id)?ids.get(id)??null:id;
@@ -1155,7 +1161,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   const version=filters.version||season;
   setEditor({id:templateId('group'),name:'',version:/^S[12]$/i.test(version)?[version.toUpperCase()]:version,mode:[(gameMode??filters.mode)||'万象大赛'],
    tags:filters.tags??[],event_id:event?.id??'',scope:{player_id:filters.player&&filters.player!=='common'?filters.player:null,
-   lineup_note_id:filters.lineup&&filters.lineup!=='common'?filters.lineup:null},priority:0,
+   lineup_note_id:null,...(filters.lineup&&filters.lineup!=='common'?{lineup_name:filters.lineup}:{})},priority:0,
    ...(v04?{syntax_version:currentTemplateSyntax,extra_key:wildcardKey(event?.name??'')}:{condition_tree:{kind:'all' as const,children:[]}}),
    expression:'',editor_mode:v04?'text':'tree',conditions:[],utterances:[{id:templateId('utterance'),text:''}],related_entities:[]});
  }
@@ -1880,7 +1886,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
      <button type="button" aria-pressed={byLineup} disabled={selectionLocked} onClick={()=>{setDetailId(null);changeLineupView({active:true});}}>按阵容</button></div>
     {!byLineup&&<><div role="group" aria-label="模板显示方式"><button type="button" aria-pressed={!compact} disabled={selectionLocked} onClick={()=>changeView(current=>({...current,compact:false}))}>卡片</button>
      <button type="button" aria-pressed={compact} disabled={selectionLocked} onClick={()=>changeView(current=>({...current,compact:true}))}>看板</button></div></>}
-    <TemplateFilterBar filters={filters} patch={patch} groups={allGroups} events={eventOptions} players={players} lineups={lineups}
+    <TemplateFilterBar filters={filters} patch={patch} groups={allGroups} events={eventOptions} players={players} lineupNames={filterLineupNames}
      disabled={selectionLocked} showMode={gameMode===undefined}/>
     {!legacyMode&&<button type="button" disabled={selectionLocked||(!fileMode&&loading)} onClick={()=>{setRelatedPlacement(undefined);if(fileMode)void openFile(true);else{refreshProposals();void load();}}} aria-label={fileMode?'重新读取模板文件':'刷新模板库'}>↻</button>}
    </div>}
@@ -2046,13 +2052,16 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   {importOpen&&<TemplateDialog title={importSelection?'导入所选模板到数据库':'导入话术模板库'} onClose={closeImport} wide>
    <div className="template-form">
     {importSelection?<div><p>即将检查 {importSelection.length} 个模板组及其事件定义。</p><ul>{importSelection.map(group=><li key={group.id}>{group.name}</li>)}</ul></div>:<>
-     <p>按事件名称及组名匹配现有模板。预览后提交审核，采纳后生效。</p>
+     <p>按事件、参数和生效规则归并模板，并自动编号。预览后提交审核，采纳后生效。</p>
      <label>选择 JSON 文件<input type="file" accept=".json,application/json" disabled={busy} onChange={event=>{const file=event.target.files?.[0];if(file)void file.text().then(setImport).catch(error=>setError(error.message));}}/></label>
      <label>或粘贴 JSON<textarea rows={10} value={importText} disabled={busy} onChange={event=>setImport(event.target.value)} spellCheck={false}/></label>
     </>}
     {error&&<p className="error" role="alert">{error}</p>}
     {preview&&<section><h3>导入预览</h3><p>新增 {(preview.summary as {created?:number}).created??0} 项，更新 {(preview.summary as {updated?:number}).updated??0} 项，无变化 {(preview.summary as {unchanged?:number}).unchanged??0} 项。</p>
      <p>共 {preview.changes.length} 项修改</p>
+     {!!preview.groups?.length&&<ul>{preview.groups.map(row=><li key={row.source_id}>
+     {row.source_name?row.source_name+' → ':''}{row.target_name} · {row.merged?'并入':'新增'} · {row.utterance_count} 条话术
+     {row.condition_description&&<p>{row.condition_description}</p>}</li>)}</ul>}
      {!!preview.preserved_fixed?.length&&<details><summary>保留 {preview.preserved_fixed.length} 条固定话术</summary>{preview.preserved_fixed.map(row=><p key={row.group_id+':'+row.utterance_id}>{row.group_name} · {row.text}</p>)}</details>}
      {preview.errors.length>0&&<div className="error" role="alert">{preview.errors.map((error,index)=><p key={index}>{typeof error==='string'?error:JSON.stringify(error)}</p>)}</div>}
      <details><summary>查看全部修改</summary>{preview.changes.map((change,index)=><p key={index}>{change.action==='delete'?'删除':'新增或更新'}{change.kind==='event'?'事件':'模板组'}：{change.value?.name??change.id}</p>)}</details>

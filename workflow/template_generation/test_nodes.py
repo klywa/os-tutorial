@@ -127,7 +127,7 @@ def transcript(index):
     expression, cases = condition_cases(index)
     direction = dict(limited=scope, not_limited="以后商店是否再次刷到搭档",
                      expected=NAMES[index], wording="只描述当前可证的机会。")
-    conditions = {"point_id": pid, "conditions": [{"id": "c1", "event_id": "e1", "name": NAMES[index],
+    conditions = {"point_id": pid, "conditions": [{"id": "c1", "event_id": "e1", "condition_description": "在局面满足当前规则时使用。",
                   "scope": {"player": None, "lineup": None}, "expression": expression,
                   "extra_key": ("", "甄姬", "曹操")[index],
                   "reason": quote, "cases": cases, **direction}]}
@@ -172,7 +172,8 @@ def acceptance(directory):
 class NodesTest(unittest.TestCase):
     def test_new_conditions_and_phrase_drafts_reject_dynamic_pool_keys(self):
         lookup = '卡池剩余[动作.选中.名称]'
-        result = {"conditions": [{"id": "c", "event_id": "e", "extra_key": "*", "expression": lookup + ' < 2'}]}
+        result = {"conditions": [{"id": "c", "event_id": "e", "extra_key": "*", "expression": lookup + ' < 2',
+                                  "condition_description": "该英雄在卡池中少于两张。"}]}
         events = {"events": [{"id": "e", "event": BUY}]}
         with self.assertRaisesRegex(ValueError, "字符串字面量"):
             nodes.diagnose_conditions(result, {"events": events})
@@ -397,6 +398,8 @@ class NodesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "实际命中"):
             nodes.validate("conditions", wrong, branch)
         library, links = nodes.assemble({PIDS[2]: branch})
+        self.assertNotIn("name", library["groups"][0])
+        self.assertEqual(library["groups"][0]["condition_description"],cond["conditions"][0]["condition_description"])
         self.assertEqual({row["id"] for row in library["groups"][0]["utterances"]},
                          set(links[library["groups"][0]["id"]]))
 

@@ -329,6 +329,10 @@ def diagnose_condition_syntax(row, event):
 def diagnose_conditions(output, previous):
     events = {row["id"]: row for row in previous["events"]["events"]}
     rows = output["conditions"] = list(_index(output.get("conditions", []), "conditions").values())
+    for row in rows:
+        row.setdefault("condition_description", row.get("limited"))
+        _text(row["condition_description"], "condition_description")
+        row.pop("name", None)
     existing_groups = previous.get("base_groups", {})
     existing_triggers = {}
     for gid, group in existing_groups.items():
@@ -444,7 +448,8 @@ def _validate_direction(row):
 
 
 def _validate_condition(row, event, base_fields=None):
-    _fields(row, "name reason")
+    row.setdefault("condition_description", row.get("limited"))
+    _fields(row, "reason condition_description")
     for field in ("extra_key", "expression"):
         if not isinstance(row.get(field), str):
             raise ValueError(field + " 须为字符串，可使用空串")
@@ -702,8 +707,7 @@ def assemble(branches, *, defer_playability=False):
                 continue
             event = events[eid]["event"]
             phrasing = phrase_group(branch["phrases"], cid)
-            name = condition.get("name") or event
-            gid = _stable("g", pid, eid, cid, point["source_refs"], event, name)
+            gid = _stable("g", pid, eid, cid, point["source_refs"], event)
             links[gid], lines = {}, []
             for selected, text in selected_phrases(phrasing).items():
                 uid = _stable("u", gid, selected)
@@ -714,7 +718,7 @@ def assemble(branches, *, defer_playability=False):
             scope = condition.get("scope")
             scope = _portable_scope(scope if isinstance(scope, dict) else {}, players, lineups)
             scope = {field: scope[field] for field in ("player", "lineup") if isinstance(scope.get(field), str)}
-            group = {"name": name, "expression": expression if isinstance(expression, str) else "",
+            group = {"condition_description": condition["condition_description"], "expression": expression if isinstance(expression, str) else "",
                      "extra_key": key if isinstance(key, str) else "", "scope": scope}
             if scope.get("lineup") and not scope.get("player") and not condition.get("conditions_error"):
                 group["expression"] = effective_expression(scope, group["expression"])

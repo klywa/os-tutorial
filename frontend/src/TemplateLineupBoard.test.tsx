@@ -9,6 +9,16 @@ const makeGroup=(id:string,event_id:string,scope:Partial<TemplateGroup['scope']>
 });
 
 describe('阵容看板',()=>{
+ it('indexes independent lineup conditions and moves a template when the condition is renamed',()=>{
+  const authored=makeGroup('edited','upgrade',{},'我方.阵容名称 == "整备日落海" and none(我方.手牌列表, .名称 == "海诺")');
+  const detached=makeGroup('detached','upgrade',{lineup_name:'整备日落海-闹闹',player_id:'闹闹'});
+  const tabs=buildLineupTabs([authored,detached],id=>id);
+  expect(tabs.get('整备日落海')?.get('')).toEqual(new Set(['edited']));
+  expect(tabs.get('整备日落海')?.get('闹闹')).toEqual(new Set(['detached']));
+  const renamed=buildLineupTabs([{...authored,expression:'我方.阵容名称 == "新阵容"'}],id=>id);
+  expect(renamed.has('整备日落海')).toBe(false);
+  expect(renamed.get('新阵容')?.get('')).toEqual(new Set(['edited']));
+ });
  it('lists only matching lineup choices in sidebar order when filtering',()=>{
   const tabs:LineupTabs=new Map([
    ['甲阵容',new Map([['',new Set<string>()],['棋手甲',new Set<string>()]])],

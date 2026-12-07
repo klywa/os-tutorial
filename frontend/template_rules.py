@@ -206,7 +206,8 @@ def editor_rule(group, event, entities=None):
     if 'expression' in group:
         return {k:deepcopy(group[k]) for k in RULE_FIELDS if k in group}
     tree = legacy_tree(group['conditions'],event,entities)
-    return {'condition_tree':tree,'expression':tree_text(tree),'priority':0,'editor_mode':'tree'}
+    return {'condition_tree':tree,'expression':tree_text(tree),'priority':0,'editor_mode':'tree',
+            **({'publication_hold':group['publication_hold']} if 'publication_hold' in group else {})}
 
 
 def diagnose_editor_expression(group, event, previous=None):
@@ -252,14 +253,14 @@ def diagnose_editor_expression(group, event, previous=None):
 
 
 def validate_rule(group, event):
-    if not RULE_FIELDS.intersection(group):
+    if 'publication_hold' in group and (not isinstance(group['publication_hold'],str) or not group['publication_hold'].strip()):
+        raise ValueError('暂停发布原因须为文本')
+    if not (RULE_FIELDS-{'publication_hold'}).intersection(group):
         return
     from src.python.condition import validate_expression
     expr = group.get('expression')
     if not isinstance(expr,str) or len(expr)>100000 or type(group.get('priority',0)) is not int:
         raise ValueError('条件文本或优先级无效')
-    if 'publication_hold' in group and (not isinstance(group['publication_hold'],str) or not group['publication_hold'].strip()):
-        raise ValueError('暂停发布原因须为文本')
     if 'conditions_error' in group and (not isinstance(group['conditions_error'],str) or not group['conditions_error'].strip()):
         raise ValueError('条件诊断须为非空文本')
     if group.get('syntax_version') is not None:

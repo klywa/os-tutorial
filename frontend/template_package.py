@@ -117,8 +117,11 @@ def encode(public, entities, notes, metadata=None, *, all_groups=None, root=None
         event = event_by_id[group.pop('event_id')]
         group['event_name'] = event['name']
         refs = {**archived,**entities}
-        group['scope'] = {'player':_scope_name(original['scope']['player_id'],refs,'name'),
-                          'lineup':_scope_name(original['scope']['lineup_note_id'],notes,'title')}
+        scope=original['scope']
+        group['scope'] = {'player':_scope_name(scope['player_id'],refs,'name'),
+                          'lineup':scope.get('lineup_name') or _scope_name(scope['lineup_note_id'],notes,'title')}
+        if authoring and 'lineup_name' in scope:
+            group['scope']['lineup_name']=scope['lineup_name']
         group.update(rules.editor_rule(original,event,refs))
         if original.get('syntax_version') in KEYED_SYNTAX_VERSIONS:
             from template_v04 import effective_expression as effective_v04
@@ -232,6 +235,8 @@ def decode(document, public, entities, notes, **kwargs):
         event = all_events.get(imported_names.get(name)) or rules.resolve_event(all_events.values(),name,hint)
         if event is None:raise ValueError('未知事件：'+name)
         group['event_name'] = event['name']
+        if 'name' not in group and isinstance(group.get('id'),str):
+            group['name']=event['name']
         group_names[(event['name'],schema.text(group.get('name')),_group_scope_key(group))] += 1
     for group in doc['groups']:
         schema.fields(group,{'id','name','event_name','scope','conditions','utterances','related_entities','effective_expression'}|schema.GROUP_METADATA|rules.RULE_FIELDS,
@@ -256,7 +261,7 @@ def decode(document, public, entities, notes, **kwargs):
         previous_scope = previous.get('scope', {})
         retired = (kwargs.get('retired_entities') or {}).get(group['id'], {})
         scope = group.get('scope',{})
-        schema.fields(scope,{'player','lineup'})
+        schema.fields(scope,{'player','lineup','lineup_name'})
         players = {k:v for k,v in entities.items() if v.get('category')=='players'}
         previous_player = previous_scope.get('player_id')
         if previous_player in retired:
@@ -266,8 +271,10 @@ def decode(document, public, entities, notes, **kwargs):
         else:
             player = _scope_match(players, previous_player, 'name', scope.get('player'), '棋手')
         lineups = {k:r for k,r in notes.items() if r.get('type')=='lineup' and player and r.get('player_id')==player}
-        lineup = _scope_match(lineups, previous_scope.get('lineup_note_id'), 'title', scope.get('lineup'), '阵容')
+        name=scope.get('lineup_name')
+        lineup = None if name is not None else _scope_match(lineups, previous_scope.get('lineup_note_id'), 'title', scope.get('lineup'), '阵容')
         group['scope'] = {'player_id':player,'lineup_note_id':lineup}
+        if name is not None:group['scope']['lineup_name']=name
         restored = {k:group.pop(k) for k in rules.RULE_FIELDS if k in group}
         restored.setdefault('priority',0)
         restored.setdefault('editor_mode','text')

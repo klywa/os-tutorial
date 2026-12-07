@@ -9,7 +9,7 @@ from src.python.condition.v04 import catalog, compile_expression, load_library, 
 from . import nodes
 
 
-FILL_FIELDS = {"utterances", "explanation_before", "explanation_source", "explanation_after", "conditions_error"}
+FILL_FIELDS = {"utterances", "condition_description", "explanation_before", "explanation_source", "explanation_after", "conditions_error"}
 
 
 def migrate(library):
@@ -142,7 +142,7 @@ def runtime(library):
             continue
         event = group["event_name"]
         expression = nodes.effective_expression(group.get("scope", {}), group["expression"])
-        row = {"id": group["id"], "event_id": event, "name": group["name"], "expression": expression,
+        row = {"id": group["id"], "event_id": event, "name": group.get("name",group["id"]), "expression": expression,
                "priority": group.get("priority", 0), "explanation": group.get("explanation_before", ""),
                "utterances": utterances}
         events.setdefault(event, {}).setdefault(group["extra_key"], []).append(row)

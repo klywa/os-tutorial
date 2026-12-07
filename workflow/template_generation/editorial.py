@@ -74,7 +74,7 @@ def check_group(group, positive_states):
             names = (literal.value for value in values for literal in ast.walk(value)
                      if isinstance(literal, ast.Constant) and isinstance(literal.value, str))
             if any(name not in factions for name in names):
-                raise ValueError(f"{group['name']}：条件中的阵营须使用正式全称")
+                raise ValueError(f"{group.get('name') or group.get('id')}：条件中的阵营须使用正式全称")
     fixed_equipment = event in {"解释为何穿戴装备", "解释为何铸造装备", "解释为何转移装备"} and key[-1] != "*"
     fixed_recipient = fixed_equipment and key[0] != "*"
     fixed_effect = event in {"解释为何对目标使用效果牌", "解释为何对目标使用棋手技能"} and key[0] != "*"
@@ -138,18 +138,18 @@ def check_group(group, positive_states):
     merge_awakening = event == "解释为何合成英雄" and has_awakening_guard(group["expression"])
     if not (scope.get("player") or scope.get("lineup") or fixed_recipient or merge_awakening
             or game_context(expression)):
-        raise ValueError(f"{group['name']}：有生效分支缺少局面依据")
+        raise ValueError(f"{group.get('name') or group.get('id')}：有生效分支缺少局面依据")
     texts = [row["text"] for row in group["utterances"]]
     if not texts or len(texts) != len(set(texts)) or any(not text.strip() for text in texts):
-        raise ValueError(f"{group['name']}：话术为空或有重复")
+        raise ValueError(f"{group.get('name') or group.get('id')}：话术为空或有重复")
     vague_references = ("这件装备", "那件装备", "这个装备", "该装备", "此装备", "这些装备",
                         "这张牌", "那张牌", "该卡牌", "这个英雄", "那个英雄", "唯一最近")
     for text in texts:
         check_auction_wording(event, text)
         if any(term in text for term in vague_references):
-            raise ValueError(f"{group['name']}：含糊指代或禁用措辞须改为明确名称或正式槽位：{text}")
+            raise ValueError(f"{group.get('name') or group.get('id')}：含糊指代或禁用措辞须改为明确名称或正式槽位：{text}")
         parts = compile_template(event, text, authoring=True)
         if phrase_length(parts) > 30:
-            raise ValueError(f"{group['name']}：每句须不超过 30 字，槽位各计 4 字")
+            raise ValueError(f"{group.get('name') or group.get('id')}：每句须不超过 30 字，槽位各计 4 字")
         if len(parts) > 1 and not any(render_compiled(parts, state) is not None for state in positive_states):
-            raise ValueError(f"{group['name']}：槽位需要可播正例")
+            raise ValueError(f"{group.get('name') or group.get('id')}：槽位需要可播正例")

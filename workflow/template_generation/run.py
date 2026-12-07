@@ -412,7 +412,7 @@ class Run:
         if self.base is not None:
             for group in self.base["groups"]:
                 base_groups[group["id"]] = {key: value for key, value in group.items() if key in {
-                    "id", "name", "event_name", "extra_key", "scope", "expression", "priority",
+                    "id", "event_name", "extra_key", "scope", "expression", "condition_description", "priority",
                     "instruction", "ignored", "publication_hold", "conditions_error", "version", "mode"}}
                 if not group["utterances"]:
                     point = base_library.seed_point(group, self.source)
@@ -748,7 +748,7 @@ def review_trace(manifest, library, groups, branches, records):
             "knowledge": branch["enrich"]["knowledge"],
             "events": [pick(row, "id", "event", "expected") for row in branch["events"]["events"]],
             "conditions": [
-                {**pick(row, "id", "event_id", "reason", "limited", "not_limited", "expected", "wording"),
+                {**pick(row, "id", "event_id", "reason", "condition_description", "limited", "not_limited", "expected", "wording"),
                  **({"extra_key": row["extra_key"]} if "extra_key" in row else {}),
                  "expression": nodes.effective_expression(row["scope"], row["expression"])}
                 for row in branch["conditions"]["conditions"]],

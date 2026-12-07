@@ -61,6 +61,79 @@ class TemplateTests(unittest.TestCase):
     def files(self):
         return {p.relative_to(self.root).as_posix():p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
 
+    def test_authoring_import_merges_rules_and_numbers_groups(self):
+        event_name='解释为何棋手升级'
+        def row(uid, expr, text, **extra):
+            return {'id':uid,'event_name':event_name,'syntax_version':'0.5','extra_key':'5','expression':expr,
+                    'utterances':[{'id':uid+'-line','text':text}],'condition_description':'五级时核对局面。',**extra}
+        document={'kind':'speech-template-library','schema_version':3,'events':[], 'groups':[
+            row('a','我方.等级 >= 4 and 我方.阵容名称 == "整备日落海"','第一句。',name='旧名'),
+            row('b','(我方.阵容名称 == "整备日落海") and 我方.等级 >= 4','第二句。'),
+            row('c','我方.等级 >= 3','第三句。')]}
+        preview=store.preview_import(self.root,document,content_only=True)
+        self.assertEqual(preview['errors'],[])
+        values=[change['value'] for change in preview['changes']]
+        self.assertEqual([item['name'] for item in values], [event_name+' · 5 · 01',event_name+' · 5 · 02'])
+        self.assertEqual(len(values[0]['utterances']),2)
+        store.apply(self.root,preview['revision'],preview['changes'])
+        self.assertEqual(store.preview_import(self.root,document,content_only=True)['changes'],[])
+
+    def test_editor_content_detaches_lineup_and_exports_without_note(self):
+        saved=self.saved()
+        fixed=store.set_utterance_fixed(self.root,saved['revision'],'g1','u1',True,'admin')
+        self.assertEqual(fixed['groups'][0]['scope']['lineup_note_id'],'lineup1')
+        edited={**fixed['groups'][0],'explanation':'人工补充说明'}
+        result=store.apply(self.root,fixed['revision'],[put('group',edited)],editor=True)
+        self.assertEqual(result['groups'][0]['scope'],{'player_id':'player:1','lineup_note_id':None,'lineup_name':'阵容'})
+        self.write('knowledge/index.meta.json',{'notes':[]})
+        exported=store.export_library(self.root,['g1'],rules_format=True,authoring=True)
+        self.assertEqual(exported['groups'][0]['scope']['lineup_name'],'阵容')
+        self.assertEqual(store.preview_import(self.root,exported)['errors'],[])
+
+    def test_editor_missing_lineup_saves_content_and_holds_publication(self):
+        saved=self.saved()
+        self.write('knowledge/index.meta.json',{'notes':[]})
+        edited={**saved['groups'][0],'explanation':'人工补充说明'}
+        result=store.apply(self.root,saved['revision'],[put('group',edited)],editor=True)
+        held=result['groups'][0]
+        self.assertEqual(held['explanation'],'人工补充说明')
+        self.assertIsNone(held['scope']['lineup_note_id'])
+        self.assertIn('阵容',held['publication_hold'])
+        self.assertEqual(json_store.read(self.root/store.PUBLISHED)['groups'],[])
+        changed={**held,'expression':'玩家.等级 >= 3'}
+        result=store.apply(self.root,result['revision'],[put('group',changed)],editor=True)
+        self.assertEqual(result['groups'][0]['publication_hold'],held['publication_hold'])
+        changed['scope']={**changed['scope'],'lineup_name':'新阵容'}
+        result=store.apply(self.root,result['revision'],[put('group',changed)],editor=True)
+        self.assertNotIn('publication_hold',result['groups'][0])
+
+    def test_editing_rule_with_missing_note_requires_a_real_lineup_replacement(self):
+        saved=self.saved()
+        self.write('knowledge/index.meta.json',{'notes':[]})
+        changed={**saved['groups'][0],'scope':{'player_id':'player:1','lineup_note_id':None},
+                 'expression':'玩家.使用阵容 is "lineup1" and 玩家.等级 >= 3'}
+        saved=store.apply(self.root,saved['revision'],[put('group',changed)],editor=True)
+        self.assertIn('publication_hold',saved['groups'][0])
+        changed['expression']='玩家.使用阵容 is "新阵容" and 玩家.等级 >= 3'
+        saved=store.apply(self.root,saved['revision'],[put('group',changed)],editor=True)
+        self.assertNotIn('publication_hold',saved['groups'][0])
+
+    def test_editor_saves_lineup_expression_without_inferring_player(self):
+        expression=('我方.阵容名称 == "整备日落海" and none(我方.场上英雄列表, .名称 == "海诺") '
+                    'and none(我方.手牌列表, .名称 == "海诺")')
+        self.write('knowledge/index.meta.json',{'notes':[
+            {'id':'lineup1','type':'lineup','player_id':'player:1','title':'整备日落海-闹闹'}]})
+        current=store.snapshot(self.root)
+        definition=next(event for event in current['events'] if event['name']=='解释为何棋手升级')
+        value={**group(),'event_id':definition['id'],'scope':{'player_id':None,'lineup_note_id':None},'conditions':[],
+               'syntax_version':'0.5','extra_key':'5','expression':expression,
+               'utterances':[{'id':'u1','text':'五级商店解锁海诺。'}]}
+        saved=store.apply(self.root,current['revision'],[put('group',value)],editor=True)
+        self.assertEqual(saved['groups'][0]['scope'],value['scope'])
+        self.assertEqual(saved['groups'][0]['expression'],expression)
+        runtime=json_store.read(self.root/store.PUBLISHED)['解释事件'][definition['name']]['5'][0]
+        self.assertEqual(runtime['expression'],expression)
+
     def test_fixed_utterance_protects_identity_and_text_on_all_normal_writes(self):
         saved = self.saved()
         fixed = store.set_utterance_fixed(self.root, saved['revision'], 'g1', 'u1', True, 'admin')

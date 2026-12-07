@@ -191,7 +191,7 @@ def check(document, *, scenarios=()):
                 raise ValueError(f"{name}：缺少 {field}")
         if group.get("syntax_version") in KEYED_SYNTAX_VERSIONS:
             event = group["event_name"]
-            cases = cases_by_group.get((event, group.get("id")), cases_by_group[(event, group["name"])])
+            cases = cases_by_group.get((event, group.get("id")), cases_by_group[(event, group.get("name"))])
             _check_v04(group, cases)
             continue
         lines = group.get("utterances")
@@ -243,7 +243,7 @@ def _check_v04(group, cases):
             names = (literal.value for value in values for literal in ast.walk(value)
                      if isinstance(literal, ast.Constant) and isinstance(literal.value, str))
             if any(name not in factions for name in names):
-                raise ValueError(f"{group['name']}：条件中的阵营须使用正式全称")
+                raise ValueError(f"{group.get('name') or group.get('id')}：条件中的阵营须使用正式全称")
     fixed_equipment = event in {"解释为何穿戴装备", "解释为何铸造装备", "解释为何转移装备"} and key[-1] != "*"
     fixed_recipient = fixed_equipment and key[0] != "*"
     fixed_effect = event in {"解释为何对目标使用效果牌", "解释为何对目标使用棋手技能"} and key[0] != "*"
@@ -307,21 +307,21 @@ def _check_v04(group, cases):
     merge_awakening = event == "解释为何合成英雄" and has_awakening_guard(group["expression"])
     if not (scope.get("player") or scope.get("lineup") or fixed_recipient or merge_awakening
             or game_context(expression)):
-        raise ValueError(f"{group['name']}：有生效分支缺少局面依据")
+        raise ValueError(f"{group.get('name') or group.get('id')}：有生效分支缺少局面依据")
     texts = [row["text"] for row in group["utterances"] if not row.get("ignored")]
     if not texts or len(texts) != len(set(texts)) or any(not text.strip() for text in texts):
-        raise ValueError(f"{group['name']}：话术为空或有重复")
+        raise ValueError(f"{group.get('name') or group.get('id')}：话术为空或有重复")
     for text in texts:
         parts = compile_template(event, text, authoring=True)
         length = sum(len("".join(part.split())) if isinstance(part, str) else 4 for part in parts)
         if length > 30:
-            raise ValueError(f"{group['name']}：每句须不超过 30 字，槽位各计 4 字")
+            raise ValueError(f"{group.get('name') or group.get('id')}：每句须不超过 30 字，槽位各计 4 字")
         if len(parts) > 1 and not any(
             render_compiled(parts, adapt(case["event"], case["state"])[1]
                             if "参数" in case["event"] else case["state"]) is not None
             for case in cases
         ):
-            raise ValueError(f"{group['name']}：槽位需要可播正例")
+            raise ValueError(f"{group.get('name') or group.get('id')}：槽位需要可播正例")
 
 
 if __name__ == "__main__":

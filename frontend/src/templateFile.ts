@@ -3,6 +3,7 @@ import {listPaths,parameterType,renderRule,treeEntities,type ConditionCatalog,ty
 import {buildTemplateEntityIndex} from './templateEntityIndex';
 import {keyedTemplateSyntax,validateKeyedCondition,validateV04Template,v04ConditionKey} from './templateV04';
 import {prepareConditionDraftGroup} from './conditionDiagnostics';
+import {explicitLineupNames,missingEditorLineup} from './templateConditionText';
 
 type JsonObject=Record<string,unknown>;
 type FileDocument={kind:'speech-template-library';schema_version:3;events:JsonObject[];groups:unknown[]}&JsonObject;
@@ -29,7 +30,7 @@ export type LocalTemplateComment=CommentMessage&{utterance_id?:string;original_t
 export type TemplateFile={document:FileDocument;snapshot:TemplateSnapshot;groupIndexes:number[];groupErrors:{index:number;message:string}[];comments:Map<string,LocalTemplateComment[]>};
 const entityTypes:Record<string,string>={'英雄':'heroes','装备':'equipment','效果牌':'effect-cards','棋手':'players','天赋':'talents','棋手技能':'player-skills','衍生物':'derivatives'};
 const canonicalTypes=Object.fromEntries(Object.entries(entityTypes).map(([type,category])=>[category,type]));
-const metadata=['version','mode','tags','batch','explanation','explanation_before','explanation_source','explanation_after','wording_brief','instruction','review_status','last_modified_by','reviewed_by','reviewed_at','entity_snapshot'] as const;
+const metadata=['version','mode','tags','batch','explanation','condition_description','explanation_before','explanation_source','explanation_after','wording_brief','instruction','review_status','last_modified_by','reviewed_by','reviewed_at','entity_snapshot'] as const;
 const record=(value:unknown):value is JsonObject=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const validName=(value:unknown):value is string=>typeof value==='string'&&!!value.trim();
 const localId=(kind:string,identity:string)=>'file-'+kind+'-'+encodeURIComponent(identity);
@@ -132,7 +133,8 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
   if(conditionError!==undefined&&!validName(conditionError))throw new Error('条件诊断须为非空文本。');
   const validUtterance=(value:unknown)=>v04?record(value)&&validName(value.id)&&validName(value.text)
    &&['ignored','fixed'].every(key=>value[key]===undefined||typeof value[key]==='boolean'):validName(value);
-  if(!validName(row.name)||typeof row.expression!=='string'||!Array.isArray(row.utterances)||(!row.utterances.length&&!(v04&&(conditionError||validName(row.instruction))))||
+  const name=validName(row.name)?String(row.name):row.name===undefined&&validName(row.id)?event.name:null;
+  if(!name||typeof row.expression!=='string'||!Array.isArray(row.utterances)||(!row.utterances.length&&!(v04&&(conditionError||validName(row.instruction))))||
    !row.utterances.every(validUtterance)||row.condition_tree!=null&&!validTree(row.condition_tree))
    throw new Error('模板组无效：'+String(row.name??''));
   if(v04){
@@ -150,7 +152,9 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
   const id=typeof row.id==='string'?row.id:localId('group',JSON.stringify(identity));
   const scope=record(row.scope)?row.scope:{};
   const player_id=readScope(scope.player,'player');
-  const lineup_note_id=readScope(scope.lineup,'lineup',player_id);
+  if(scope.lineup_name!==undefined&&!validName(scope.lineup_name))throw new Error('模板的适用阵容名称无效。');
+  const lineup_name=validName(scope.lineup_name)?String(scope.lineup_name):undefined;
+  const lineup_note_id=lineup_name?null:readScope(scope.lineup,'lineup',player_id);
   const findEntity=(name:string,categories?:string[])=>resolveTemplateEntities(name,lookups.entities??[],categories);
   const conditions=Array.isArray(row.conditions)?row.conditions.map((value,index)=>{
    if(!record(value)||!validName(value.parameter_key)||!['eq','ne','gt','gte','lt','lte','between'].includes(String(value.operator)))
@@ -167,7 +171,7 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
    const found=findEntity(value.名称,category?[category]:undefined);
    return found.length?found:[{id:localId('entity',value.类型+'|'+value.名称),name:value.名称}];
   });
-  const invalidMetadata=(['explanation','explanation_before','explanation_source','explanation_after','reviewed_by','reviewed_at'] as const)
+  const invalidMetadata=(['explanation','condition_description','explanation_before','explanation_source','explanation_after','reviewed_by','reviewed_at'] as const)
    .some(key=>Object.hasOwn(row,key)&&typeof row[key]!=='string')||
    (['version','mode'] as const).some(key=>Object.hasOwn(row,key)&&!validScopeList(row[key],key==='version'))||
    (['batch','tags'] as const).some(key=>Object.hasOwn(row,key)&&(!Array.isArray(row[key])||!(row[key] as unknown[]).every(validName)))||
@@ -181,7 +185,7 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
   if(Object.hasOwn(row,'instruction')&&(!validName(row.instruction)||Array.from(row.instruction).length>100000))
    throw new Error('生成指令不能为空或过长：'+row.name);
   if(invalidMetadata)throw new Error('模板组的标记或审核资料无效：'+row.name);
-  return {id,name:row.name,event_id:event.id,scope:{player_id,lineup_note_id},conditions,related_entities,expression:row.expression,
+  return {id,name,event_id:event.id,scope:{player_id,lineup_note_id,...(lineup_name?{lineup_name}:{})},conditions,related_entities,expression:row.expression,
    ...(typeof row.ignored==='boolean'?{ignored:row.ignored}:{}),
    editor_mode:row.editor_mode==='tree'?'tree':'text',condition_tree:row.condition_tree as ConditionNode|null|undefined,
    priority:typeof row.priority==='number'?row.priority:0,
@@ -286,7 +290,7 @@ export function previewTemplateFileExport(source:unknown,raw:string,mode:'new'|'
   if(group.syntax_version!=='0.4'||group.conditions_error)return row;
   const upgraded=upgradeKeyedGroup(group,String(row.event_name));
   const scope=record(row.scope)?row.scope:{};
-  const player=typeof scope.player==='string'?scope.player:null,lineup=typeof scope.lineup==='string'?scope.lineup:null;
+  const player=typeof scope.player==='string'?scope.player:null,lineup=group.scope.lineup_name??(typeof scope.lineup==='string'?scope.lineup:null);
   return {...row,syntax_version:upgraded.syntax_version,expression:upgraded.expression,
    effective_expression:effectiveExpression(player,lineup,upgraded.expression??'',upgraded.syntax_version)};
  });
@@ -361,7 +365,7 @@ const groupMergeFamily=(group:TemplateGroup)=>JSON.stringify([group.event_id,gro
 function fileGroupKey({value,row}:FileGroupRow,event:TemplateEvent|undefined){
  const group=event&&!value.conditions_error?upgradeKeyedGroup(value,event.name):value;
  const scope=record(row.scope)?row.scope:{};
- const player=typeof scope.player==='string'?scope.player:null,lineup=typeof scope.lineup==='string'?scope.lineup:null;
+ const player=typeof scope.player==='string'?scope.player:null,lineup=group.scope.lineup_name??(typeof scope.lineup==='string'?scope.lineup:null);
  const expression=group.editor_mode==='tree'&&group.condition_tree?renderRule(group.condition_tree):group.expression??'';
  const effective=effectiveExpression(player,lineup,expression,group.syntax_version);
  const condition=(source:string)=>{
@@ -421,6 +425,10 @@ function mergeFileGroup(target:FileGroupRow,source:FileGroupRow,original:Templat
  }
  if(comments.length)row.file_comments=comments;
  const previous=original??target.value;
+ if(value.scope.lineup_note_id&&source.value.scope.lineup_name&&record(row.scope)&&typeof row.scope.lineup==='string'){
+  value.scope={player_id:value.scope.player_id,lineup_note_id:null,lineup_name:row.scope.lineup};
+  row.scope={...row.scope,lineup_name:value.scope.lineup_name};
+ }
  const previouslySelectable=new Set(previous.utterances.filter(utterance=>!utterance.ignored).map(utterance=>utterance.text));
  if(value.utterances.some(utterance=>!utterance.ignored&&!previouslySelectable.has(utterance.text))){
   value.review_status=row.review_status=null;
@@ -474,9 +482,27 @@ export function writeTemplateDocument(file:TemplateFile,changes:TemplateChange[]
   const event=events.get(value.event_id)?.value;
   if(!event)throw new Error('模板组引用了文件中不存在的事件。');
   value=prepareConditionDraftGroup(value,event,previous?.value);
+  const lineupId=value.scope.lineup_note_id;
+  const boundLineup=lineupId===null?null:lookups.lineups?.find(note=>note.id===lineupId)?.title??file.snapshot.scope_names?.[lineupId]??((fileTemplateScopeName('lineup',lineupId)??lineupId).trim()||null);
+  const contentFields=['name','event_id','scope','expression','conditions','condition_tree','extra_key','priority','explanation',
+   'condition_description','explanation_before','explanation_source','explanation_after','wording_brief','instruction'] as const;
+  const old=previous?.value;
+  const authored=!old||contentFields.some(field=>!sameJson(old[field],value[field]))||
+   !sameJson(old.utterances.map(({id,text})=>[id,text]),value.utterances.map(({id,text})=>[id,text]));
+  const lineupName=value.scope.lineup_name??(authored?boundLineup:null);
+  if(lineupName)value={...value,scope:{player_id:value.scope.player_id,lineup_note_id:null,lineup_name:lineupName}};
+  const previousHold=old?.publication_hold;
+  if(old&&previousHold?.startsWith(missingEditorLineup)){
+   const names=explicitLineupNames(value);
+   const replacement=names.length&&(old.scope.lineup_name!==value.scope.lineup_name||
+    !sameJson([...new Set(names)].sort(),[...new Set(explicitLineupNames(old))].sort()));
+   const remaining=previousHold.slice(missingEditorLineup.length).replace(/^\n/u,'');
+   value={...value,publication_hold:replacement&&!value.conditions_error?remaining||undefined:previousHold};
+  }
   const scope={
    player:value.scope.player_id===null?null:lookups.entities?.find(entity=>entity.id===value.scope.player_id)?.name??file.snapshot.scope_names?.[value.scope.player_id]??((fileTemplateScopeName('player',value.scope.player_id)??value.scope.player_id).trim()||null),
-   lineup:value.scope.lineup_note_id===null?null:lookups.lineups?.find(note=>note.id===value.scope.lineup_note_id)?.title??file.snapshot.scope_names?.[value.scope.lineup_note_id]??((fileTemplateScopeName('lineup',value.scope.lineup_note_id)??value.scope.lineup_note_id).trim()||null),
+   lineup:lineupName??boundLineup,
+   ...(lineupName?{lineup_name:lineupName}:{}),
   };
   const scopeChanged=previous&&(['version','mode'] as const).some(field=>JSON.stringify(previous.value[field])!==JSON.stringify(value[field]));
   const row:JsonObject={...(previous?.row??{id:value.id}),...(mergedIds||scopeChanged?{id:value.id}:{}),
