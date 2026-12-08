@@ -20,7 +20,7 @@ import {fileTriggerChanged,fixedArguments,parameterRole} from './templateAction'
 import {Fragment,useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {useAuth} from './auth';
 import {api} from './model';
-import {EntityChip,ReadingCards,useCards} from './EntityCards';
+import {EntityChip,ReadingCards,TemplateCardCatalog,TemplateCardSeason,useCards} from './EntityCards';
 import TemplateFilterBar,{TemplateEventList} from './TemplateFilters';
 import TemplateEditor,{TemplateDialog,type TemplateEditorScratch} from './TemplateEditor';
 import TemplateGroupCardFrame from './TemplateGroupCardFrame';
@@ -43,7 +43,7 @@ import TemplateTraceDialog from './TemplateTraceDialog';
 import {detailFileName,loadTemplateTrace,type LoadedTrace} from './templateTrace';
 import TemplateBrowsePopup from './TemplateBrowsePopup';
 import TemplateRevisions,{TemplateOfficialDescriptions} from './TemplateRevisions';
-import {assertNoNewGroupErrors,fileDeliveryDocument,fileImportDocument,fixEditedLocalUtterances,parseTemplateFile,pickTemplateDirectory,readTemplateFile,reviewLocalGroup,saveTemplateFile,templateFilesInDirectory,templateGroupSeasons,templateGroupsForView,updateLocalComment,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument,type LocalDirectoryHandle,type LocalFileHandle,type LocalTemplateComment,type OfficialTemplateCatalog,type TemplateFile} from './templateFile';
+import {assertNoNewGroupErrors,fileDeliveryDocument,fileImportDocument,fixEditedLocalUtterances,parseTemplateFile,pickTemplateDirectory,readTemplateFile,reviewLocalGroup,saveTemplateFile,templateFilesInDirectory,templateGroupSeason,templateGroupSeasons,templateGroupsForView,updateLocalComment,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument,type LocalDirectoryHandle,type LocalFileHandle,type LocalTemplateComment,type OfficialTemplateCatalog,type TemplateFile} from './templateFile';
 import {recentTemplateDirectory,recentTemplateFiles,rememberRecentTemplateFile,rememberTemplateDirectory,sameTemplateFile,type RecentTemplateFile} from './templateRecentFiles';
 import {applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateFilterCount,templateGroupVisible,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeValues,templateGameModes,templateSearchTerms,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
 import type {Note,Options} from './types';
@@ -1733,7 +1733,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     group:mergeEditorFields(openedEditor.base,latest,draft),event,resolve_conditions:resolve?snapshot?.revision:undefined,
    })):undefined}/>;
   const groupEditor=editorForm&&!embeddedEditor?createPortal(editorForm,document.body,editorKey):editorForm;
-  return <TemplateGroupCard key={group.id} group={displayed} catalog={snapshot?.condition_catalog} fileMode={fileMode} allowExport={!projected&&!legacyMode} utteranceBindings={ruleChanged?undefined:snapshot?.utterance_bindings?.[group.id]}
+  return <TemplateCardSeason key={group.id} season={templateGroupSeason(displayed,season)}><TemplateGroupCard group={displayed} catalog={snapshot?.condition_catalog} fileMode={fileMode} allowExport={!projected&&!legacyMode} utteranceBindings={ruleChanged?undefined:snapshot?.utterance_bindings?.[group.id]}
    onTrace={fileMode?()=>setTraceGroup(displayed):undefined}
    originalGroup={projected?.newGroup?undefined:original} proposal={projected} proposalControl={rows.length?{
     rows,active,original:showOriginal,temporary:temporaryGroup?.id===group.id,
@@ -1811,7 +1811,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    }}
    onToggleFixed={(fileMode?editable:admin)?utteranceId=>toggleRow(utteranceId,'fixed'):undefined}
    warning={warning} onConfirm={admin&&warning?()=>void confirmWarning(warning):undefined}
-   workflow={projected||legacyMode?undefined:groupActions(group)}/>;
+   workflow={projected||legacyMode?undefined:groupActions(group)}/></TemplateCardSeason>;
  }
  function groupIsIgnored(group:TemplateGroup){
   return pendingIgnores.find(change=>change.groupId===group.id&&!change.utteranceId)?.ignored??!!group.ignored;
@@ -1875,7 +1875,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    {visibleCount<normalRows.length&&<button type="button" onClick={showMore}>显示更多模板（{visibleCount} / {normalRows.length}）</button>}
   </>}
  </div>;
- return <TemplateLineupName.Provider value={byLineup&&selectedLineup!==unscopedLineup?selectedLineup:undefined}><TemplateMetadataChoices.Provider value={metadataChoices}><TemplateUtteranceVisibility.Provider value={filters}><main className="templates-page">
+ return <TemplateCardCatalog><TemplateLineupName.Provider value={byLineup&&selectedLineup!==unscopedLineup?selectedLineup:undefined}><TemplateMetadataChoices.Provider value={metadataChoices}><TemplateUtteranceVisibility.Provider value={filters}><main className="templates-page">
   {fileMode&&opened&&file&&<FloatingDocumentNote key={fileKeys.get(opened.handle)} title={opened.handle.name}
    value={typeof file.document.note==='string'?file.document.note:''} editable={editable} disabled={busy}
    onDirty={changeDocumentNoteDirty} onSave={saveDocumentNote}/>}
@@ -2072,5 +2072,5 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     </footer>
    </div>
   </TemplateDialog>}
- </main></TemplateUtteranceVisibility.Provider></TemplateMetadataChoices.Provider></TemplateLineupName.Provider>;
+ </main></TemplateUtteranceVisibility.Provider></TemplateMetadataChoices.Provider></TemplateLineupName.Provider></TemplateCardCatalog>;
 }

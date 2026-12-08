@@ -6,7 +6,7 @@ import type {ClipboardEvent, ReactNode,ReactElement,RefObject} from 'react';
 import {createPortal} from 'react-dom';
 import {api} from './model';
 import {activeWorkspace,cachedEntry} from './readerCache';
-import {loadCardCatalog,cardPath,cardSeasonPath,cardVersion,checkCardVersion,cardCategories as categoryNames} from './cardCatalog';
+import {loadCardCatalog,cardPath,cardSeasonPath,cardVersion,checkCardVersion,mergeCardCatalogs,cardCategories as categoryNames} from './cardCatalog';
 import type {CardDetail,CardKeyword,CardSummary} from './types';
 import {splitEntities,resolveCandidates,heroVersions,cardIndex} from './entityText';
 import {DockSelection} from './dockSelection';
@@ -14,7 +14,9 @@ import {rankCards} from './cardCompletionSearch';
 import {CardTags,canShowCardTags} from './CardTags';
 import {currentSeason,type Season} from './seasons';
 const noCards:CardSummary[]=[];
-const CardContext=createContext<{cards:CardSummary[];season?:Season}>({cards:noCards}),ReferenceContext=createContext<string[]>([]);
+type CardContextValue={cards:CardSummary[];season?:Season;cardSeasons?:Map<CardSummary,Season>};
+const CardContext=createContext<CardContextValue>({cards:noCards}),ReferenceContext=createContext<string[]>([]);
+const TemplateCardContexts=createContext<Record<Season,CardContextValue>|null>(null);
 const details=new Map<string,Promise<CardDetail>>();
 onSessionReset(()=>details.clear());
 type Dock={wide:boolean;noteTools:boolean;target:HTMLDivElement|null;selection:DockSelection};
@@ -99,11 +101,10 @@ export function ReadingCards({children,noteTools=false,cardSearch=noteTools,alwa
 }
 export {categoryNames};
 export function getCard(id:string,version=cardVersion(),season?:Season){const key=cardPath(id,version,season??currentSeason());if(!details.has(key)){const request=api<CardDetail>(key).catch(e=>{if(details.get(key)===request)details.delete(key);throw e;});details.set(key,request);}return details.get(key)!;}
-export function CardProvider({children,enabled=true,season:requestedSeason}:{children:ReactNode;enabled?:boolean;season?:Season}){
+function useCardCatalog(active:boolean,requestedSeason?:Season){
  const publicMode=useAuth().session.mode==='public';
  const season=requestedSeason??currentSeason();
- const [catalogState,setCatalogState]=useState<{season:Season;cards:CardSummary[]}>(),[active,setActive]=useState(enabled);
- useEffect(()=>{if(enabled)setActive(true);},[enabled]);
+ const [catalogState,setCatalogState]=useState<{season:Season;cards:CardSummary[]}>();
  useEffect(()=>{
   if(!active)return;let alive=true,epoch=0;
   const show=(cards:CardSummary[])=>setCatalogState({season,cards});
@@ -117,13 +118,40 @@ export function CardProvider({children,enabled=true,season:requestedSeason}:{chi
   refresh();window.addEventListener('reader-workspace',refresh);
   return()=>{alive=false;window.removeEventListener('reader-workspace',refresh);window.removeEventListener('cards-catalog',catalog);window.removeEventListener('cards-version-changed',refresh);};
  },[active,publicMode,requestedSeason,season]);
- const cards=catalogState?.season===season?catalogState.cards:noCards;
+ return catalogState?.season===season?catalogState.cards:noCards;
+}
+export function CardProvider({children,enabled=true,season:requestedSeason}:{children:ReactNode;enabled?:boolean;season?:Season}){
+ const [active,setActive]=useState(enabled);
+ useEffect(()=>{if(enabled)setActive(true);},[enabled]);
+ const cards=useCardCatalog(active,requestedSeason);
  const context=useMemo(()=>({cards,season:requestedSeason}),[cards,requestedSeason]);
  return <CardContext.Provider value={context}>{children}</CardContext.Provider>;
 }
+export function TemplateCardCatalog({children}:{children:ReactNode}){
+ const {cards,season:preferred=currentSeason()}=useContext(CardContext);
+ const other=preferred==='S1'?'S2':'S1';
+ const otherCards=useCardCatalog(true,other);
+ const contexts=useMemo(()=>{
+  const cardSeasons=new Map<CardSummary,Season>();
+  for(const card of cards)cardSeasons.set(card,preferred);
+  for(const card of otherCards)cardSeasons.set(card,other);
+  const s1=preferred==='S1'?cards:otherCards,s2=preferred==='S2'?cards:otherCards;
+  return {S1:{cards:mergeCardCatalogs(s1,s2),season:'S1',cardSeasons},
+   S2:{cards:mergeCardCatalogs(s2,s1),season:'S2',cardSeasons}} satisfies Record<Season,CardContextValue>;
+ },[cards,otherCards,preferred,other]);
+ return <TemplateCardContexts.Provider value={contexts}><CardContext.Provider value={contexts[preferred]}>{children}</CardContext.Provider></TemplateCardContexts.Provider>;
+}
+export function TemplateCardSeason({season,children}:{season:Season;children:ReactNode}){
+ const contexts=useContext(TemplateCardContexts);
+ return contexts?<CardContext.Provider value={contexts[season]}>{children}</CardContext.Provider>:children;
+}
 export function EntityScope({references,children}:{references:string[];children:ReactNode}){return <ReferenceContext.Provider value={references}>{children}</ReferenceContext.Provider>;}
 export function useCards(){return useContext(CardContext).cards;}
-export function CardImage({card,large=false}:{card?:CardSummary;large?:boolean}){const {season}=useContext(CardContext);const [bad,setBad]=useState(false);const url=large?card?.image_url||card?.thumb_url:card?.thumb_url||card?.image_url;useEffect(()=>setBad(false),[url]);return url&&!bad?<img className={large?'official-card-image':'official-card-thumb'} src={appUrl(url)} alt={card?.name??'卡牌'} loading="lazy" onError={()=>{setBad(true);const version=card?.catalog_version;if(version)void checkCardVersion(season).then(state=>{if(state.version!==version)window.dispatchEvent(new Event("cards-version-changed"));}).catch(()=>{});}}/>:<span className={large?'card-image-placeholder large':'card-image-placeholder'}>{card?.name??'未配置'}</span>;}
+function useCardSeason(card?:CardSummary){
+ const {season,cardSeasons}=useContext(CardContext);
+ return (card&&cardSeasons?.get(card))??season;
+}
+export function CardImage({card,large=false}:{card?:CardSummary;large?:boolean}){const season=useCardSeason(card);const [bad,setBad]=useState(false);const url=large?card?.image_url||card?.thumb_url:card?.thumb_url||card?.image_url;useEffect(()=>setBad(false),[url]);return url&&!bad?<img className={large?'official-card-image':'official-card-thumb'} src={appUrl(url)} alt={card?.name??'卡牌'} loading="lazy" onError={()=>{setBad(true);const version=card?.catalog_version;if(version)void checkCardVersion(season).then(state=>{if(state.version!==version)window.dispatchEvent(new Event("cards-version-changed"));}).catch(()=>{});}}/>:<span className={large?'card-image-placeholder large':'card-image-placeholder'}>{card?.name??'未配置'}</span>;}
 type EntityPreviewButton={ref:RefObject<HTMLButtonElement|null>;className:string;ariaLabel:string;disabled:boolean;onClick:()=>void};
 export function EntityChip({ids,label,portrait=false,inline=false,mirrorHover,previewButton}:{ids:string[];label?:string;portrait?:boolean;inline?:boolean;mirrorHover?:boolean;previewButton?:EntityPreviewButton}){
  const dock=useContext(DockContext),token=useId();
@@ -161,8 +189,8 @@ export function EntityChip({ids,label,portrait=false,inline=false,mirrorHover,pr
   onClick:activate,
  };
  return <>{previewButton?<button type="button" ref={el=>{setAnchor(el);previewButton.ref.current=el;}}
-  className={previewButton.className} aria-label={previewButton.ariaLabel} disabled={previewButton.disabled} {...anchorEvents}
-  onClick={()=>{clear();if(open)close();previewButton.onClick();}}>{title}</button>:
+  className={previewButton.className} aria-label={previewButton.ariaLabel} aria-disabled={previewButton.disabled||undefined} {...anchorEvents}
+  onClick={()=>{if(previewButton.disabled)return;clear();if(open)close();previewButton.onClick();}}>{title}</button>:
   mirrorHover!==undefined?<span ref={setAnchor} className="condition-mirror-entity">{title}</span>:(inline||dock?.noteTools)&&!portrait?
   <span ref={setAnchor} className="entity-chip entity-inline" role="button" tabIndex={0} {...anchorEvents}
     onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate();}}}>{title}</span>:
@@ -179,7 +207,7 @@ export function CardKeywords({keywords}:{keywords?:CardKeyword[]}){
 }
 function CardVersion({card,heading}:{card?:CardSummary;heading?:string}){
  const dock=useContext(DockContext);
- const {season}=useContext(CardContext);
+ const season=useCardSeason(card);
  const [detail,setDetail]=useState<CardDetail|null>(null),[error,setError]=useState(''),[full,setFull]=useState(false);
  const id=card?.id,version=card?.catalog_version??'';
  useEffect(()=>{if(!id)return;let alive=true;setDetail(null);setError('');void getCard(id,version,season).then(d=>{if(alive)setDetail(d);}).catch(e=>{if(alive)setError(e.message);});return()=>{alive=false;};},[id,version,season]);

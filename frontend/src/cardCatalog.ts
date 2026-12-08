@@ -6,6 +6,13 @@ import type {CardSummary} from './types';
 
 export const cardCategories:Record<string,string>={heroes:'英雄',players:'棋手',equipment:'装备',talents:'天赋','effect-cards':'效果牌','player-skills':'棋手技能',derivatives:'衍生物'};
 
+export function mergeCardCatalogs(primary:CardSummary[],fallback:CardSummary[]){
+ if(!fallback.length)return primary;
+ const nameKey=(card:CardSummary)=>JSON.stringify([card.category,card.name]);
+ const ids=new Set(primary.map(card=>card.id)),names=new Set(primary.map(nameKey));
+ return [...primary,...fallback.filter(card=>!ids.has(card.id)&&!names.has(nameKey(card)))];
+}
+
 const pending=new Map<string,Promise<CardSummary[]>>();
 const versions=new Map<string,string>();
 const statusRequests=new Map<string,Promise<CardStatus>>();

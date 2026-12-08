@@ -14,18 +14,18 @@ export function heroVersions(cards:CardSummary[],ids:string[]){
  if(!first||seeds.some(c=>!c||c.category!=='heroes'||c.name!==first.name))return [];
  return index.heroes.get(first.name)??[];
 }
-const cache=new WeakMap<CardSummary[],{names:Map<string,string[]>;words:Map<string,string[]>;protected:Set<string>;tokens:Map<string,EntityToken[]>}>();
+const cache=new WeakMap<CardSummary[],{names:Map<string,string[]>;words:Map<string,string[]>;tokens:Map<string,EntityToken[]>}>();
 export function splitEntities(text:string,cards:CardSummary[]):EntityToken[]{
  let dict=cache.get(cards);
  if(!dict){const names=new Map<string,string[]>(),protectedNames=new Set(['瑶妹']);for(const c of cards){if(!c.name)continue;names.set(c.name,[...names.get(c.name)??[],c.id]);for(const alias of c.aliases??[])if(alias!==c.name)protectedNames.add(alias);}
   const words=new Map<string,string[]>();for(const word of [...new Set([...names.keys(),...protectedNames])].sort((a,b)=>b.length-a.length)){const list=words.get(word[0])??[];list.push(word);words.set(word[0],list);}
-  dict={names,words,protected:protectedNames,tokens:new Map()};cache.set(cards,dict);}
+  dict={names,words,tokens:new Map()};cache.set(cards,dict);}
  const cached=dict.tokens.get(text);if(cached)return cached;
  const tokens:EntityToken[]=[];let plain='';
  for(let i=0;i<text.length;){const word=dict.words.get(text[i])?.find(w=>text.startsWith(w,i));if(!word){plain+=text[i++];continue;}
   const ids=dict.names.get(word);const following=text[i+word.length]??'',prior=text[i-1]??'';
   const affixed=/[\p{L}\p{N}_]/u.test(word.at(-1)??'')&&/[A-Za-z0-9_]/.test(following)||/[A-Za-z0-9_]/.test(prior)||/[妹哥姐爷仔]/.test(following)&&!dict.names.has(word+following);
-  if(dict.protected.has(word)||!ids||affixed){plain+=word;i+=word.length;continue;}
+  if(!ids||affixed){plain+=word;i+=word.length;continue;}
   if(plain){tokens.push({text:plain});plain='';}tokens.push({text:word,ids});i+=word.length;
  }
  if(plain)tokens.push({text:plain});

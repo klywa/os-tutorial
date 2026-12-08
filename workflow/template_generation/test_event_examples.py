@@ -45,6 +45,19 @@ class EventExamplesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '拍卖预算'):
             event_examples.validate({SECOND: [{'condition': '二拍赵云。', 'utterance': '登场后能回3能量。'}]}, definitions)
 
+    def test_golden_auction_without_budget_must_be_marked_as_partial(self):
+        from workflow.template_generation import event_examples
+
+        row = {'condition': '二拍考虑赵云。', 'utterance': '赵云能扛伤。',
+               'source': {'file': '人工.json', 'group_id': 'g1', 'utterance_id': 'u1'}}
+        with self.assertRaisesRegex(ValueError, '拍卖预算'):
+            event_examples.validate_row(row, SECOND)
+        event_examples.validate_row({**row, 'borrow_only': '可借鉴承伤收益。原句缺少明确预算。'}, SECOND)
+        with self.assertRaises(ValueError):
+            event_examples.validate_row({**row, 'borrow_only': ' '}, SECOND)
+        with self.assertRaises(ValueError):
+            event_examples.validate_row({**row, 'source': {'file': '人工.json'}}, SECOND)
+
     def test_prompt_uses_only_events_with_conditions_for_both_paths(self):
         from workflow.template_generation import event_examples
 
@@ -73,6 +86,26 @@ class EventExamplesTest(unittest.TestCase):
         definitions = nodes._json(nodes.REF / 'events.json')
         event_examples.validate(event_examples.load(), definitions)
         self.assertIn('references/event-examples.json', run.resource_versions())
+
+    def test_prompt_includes_all_matching_examples_and_partial_limits_without_source_ids(self):
+        from workflow.template_generation import event_examples
+
+        partial = {'condition': '还缺承伤前排。', 'utterance': '赵云能帮后排争取输出时间。',
+                   'source': {'file': '人工原稿.json', 'group_id': 'g2', 'utterance_id': 'u2'},
+                   'borrow_only': '可借鉴受益对象。原句缺少明确预算。'}
+        previous = {'enrich': {}, 'events': {'events': [{'id': 'second', 'event': SECOND}]},
+                    'conditions': {'conditions': [{'event_id': 'second'}]},
+                    'seed': {'event_name': SECOND, 'extra_key': '赵云', 'expression': '', 'instruction': '解释竞拍'}}
+        with patch.object(event_examples, 'load', return_value={SECOND: [SECOND_EXAMPLE, partial]}):
+            for prepare in (nodes.prepare, seed_nodes.prepare):
+                with self.subTest(prepare=prepare.__module__):
+                    prompt = prepare('phrases', '', None, previous)
+                    self.assertIn(SECOND_EXAMPLE['utterance'], prompt)
+                    self.assertIn(partial['utterance'], prompt)
+                    self.assertIn(partial['borrow_only'], prompt)
+                    self.assertNotIn(partial['source']['file'], prompt)
+                    self.assertLess(prompt.index(partial['utterance']), prompt.index(SECOND_EXAMPLE['utterance']))
+                    self.assertLess(prompt.index(partial['utterance']), prompt.index('当前知识的事件组'))
 
 
 if __name__ == '__main__':

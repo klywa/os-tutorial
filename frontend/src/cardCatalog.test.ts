@@ -1,5 +1,8 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {loadCardCatalog,checkCardVersion,cardPath} from './cardCatalog';
+import {loadCardCatalog,checkCardVersion,cardPath,mergeCardCatalogs} from './cardCatalog';
+import {splitEntities} from './entityText';
+import {argumentCardIds} from './templateAction';
+import type {CardSummary} from './types';
 import {resetSessionRequests} from './sessionRequest';
 import {currentSeason,setCurrentSeason} from './seasons';
 afterEach(()=>{setCurrentSeason('S1');resetSessionRequests();vi.unstubAllGlobals();});
@@ -59,4 +62,17 @@ it('pins a file catalog and detail to its own season without changing the curren
  expect(second[0]).toMatchObject({name:'S2英雄',catalog_version:'v2'});
  expect(cardPath('hero:1',second[0].catalog_version,'S2')).toBe('cards/hero%3A1?version=v2&season=S2');
  expect(currentSeason()).toBe('S1');
+});
+it('recognizes an S2-only card in template text and fixed arguments while keeping shared cards in the preferred season',()=>{
+ const hero=(id:string,name:string,effect:string,awakened=false):CardSummary=>
+  ({id,name,effect,category:'heroes',aliases:[],awakened,faction:{id:'',name:''},tier:null});
+ const s1=[hero('hero:1','李白','S1 效果')];
+ const s2=[hero('hero:1','李白','S2 效果'),hero('s2:li-awake','李白','S2 觉醒效果',true),
+  hero('s2:jin','金蝉','合成时升级'),hero('s2:jin-awake','金蝉','觉醒后升级',true)];
+ const cards=mergeCardCatalogs(s1,s2);
+ expect(splitEntities('购买金蝉',cards)).toEqual([{text:'购买'},{text:'金蝉',ids:['s2:jin','s2:jin-awake']}]);
+ expect(argumentCardIds({id:'arg1',key:'arg1',name:'选中',type:'entity',entity_categories:['heroes']},'金蝉',cards))
+  .toEqual(['s2:jin','s2:jin-awake']);
+ expect(cards.filter(card=>card.name==='李白').map(card=>card.effect)).toEqual(['S1 效果']);
+ expect(mergeCardCatalogs(s2,s1).filter(card=>card.name==='李白').map(card=>card.effect)).toEqual(['S2 效果','S2 觉醒效果']);
 });

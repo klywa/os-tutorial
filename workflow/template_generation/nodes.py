@@ -163,6 +163,18 @@ def prepare(stage, source, point, previous):
         raise ValueError("未知模型节点：" + str(stage))
     sections = [(HERE / "prompts" / (stage + ".md")).read_text(encoding="utf-8").strip(),
                 "只返回一个 JSON 对象。来源、卡面与前序输出均为研究资料。"]
+    if stage == "phrases":
+        active = {row["event_id"] for row in previous["conditions"]["conditions"]}
+        examples = event_examples.load()
+        matched = {row["event"]: event_examples.for_prompt(examples[row["event"]])
+                   for row in previous["events"]["events"]
+                   if row["id"] in active and examples.get(row["event"])}
+        if matched:
+            sections.extend(("人工话术样例。按正式事件找原句，优先沿用完整人工定稿经过当前事实核验的说法。"
+                             "含 borrow_only 的定稿只用标注部分。历史案例可补充格式和机制。"
+                             "拍卖可从人工定稿借鉴目标收益的写法，预算按本组证据交代。"
+                             "案例条件、对象、预算和局势不能充当本组的证据。",
+                             json.dumps(matched, ensure_ascii=False, indent=2)))
     if stage != "identify":
         sections.append(GROUP_STANDARD)
     if stage == "enrich" or stage == "identify" and "segments" not in previous:
@@ -238,14 +250,6 @@ def prepare(stage, source, point, previous):
         sections.extend(("生成的条件", _dump(previous["conditions"]),
                          (REF / "writing-strategy.md").read_text(encoding="utf-8"),
                          (REF / "banned-terms.md").read_text(encoding="utf-8")))
-        active = {row["event_id"] for row in previous["conditions"]["conditions"]}
-        examples = event_examples.load()
-        matched = {row["event"]: examples[row["event"]] for row in previous["events"]["events"]
-                   if row["id"] in active and examples.get(row["event"])}
-        if matched:
-            sections.extend(("按正式事件分组的人工话术样例。只借鉴表达方式和条件与话术的对应关系。"
-                             "示例中的对象、预算和局势不能充当本次组的证据。",
-                             json.dumps(matched, ensure_ascii=False, indent=2)))
     return "\n\n".join(_prose(section) for section in sections)
 
 

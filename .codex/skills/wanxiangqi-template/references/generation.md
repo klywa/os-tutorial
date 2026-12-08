@@ -37,9 +37,9 @@
 
 先填正式事件与额外信息键，再写条件和构思。把键已锁定的单值事实交给匹配层，禁止在条件中重复。购买英雄的键为 `曹操`，可通过 `动作.选中.已觉醒` 区分形态。键为 `*` 时可按实际收益用名单筛选。只有当键与表达式一起提供骨架要求的事实时才算覆盖。逐项记录动作、键和范围已经保证的事实，以及每项剩余条件的理由和反例。例如选择无限进步后，曹操是否在场与容错不影响天赋结算。分讲经验与满级能量时才需用等级区分。
 
-话术节点以 [template_generation 工作流](../../../../workflow/template_generation/README.md#节点与交接)为准。节点加载本次事件的骨架、条件、[共享写作策略](../../../../workflow/template_generation/references/writing-strategy.md)、[禁用词表](../../../../workflow/template_generation/references/banned-terms.md)和人工样例。人工样例用于参考写法。每句的对象、收益、预算和局面须有本组依据。
+话术节点以 [template_generation 工作流](../../../../workflow/template_generation/README.md#节点与交接)为准。节点加载本次事件的骨架、条件、[共享写作策略](../../../../workflow/template_generation/references/writing-strategy.md)、[禁用词表](../../../../workflow/template_generation/references/banned-terms.md)和该事件全量[人工案例](golden-examples.md)。起草在 `writing.wording` 记录参考的具体写法，独立审读在组 `review` 记录候选和案例的具体差异。仅可借鉴的原句按标注范围使用。每句的对象、收益、预算和局面须有本组依据。
 
-1. [起草请求](../../../../workflow/template_generation/prompts/phrases.md)在每组的 `writing` 交代条件限定和未保证的事实、实际收益与措辞。自动起草一次写 32 条不同候选，每条至多 50 字。
+1. [起草请求](../../../../workflow/template_generation/prompts/phrases.md)在每组的 `writing` 交代条件限定和未保证的事实、实际收益与措辞。普通自动起草每组写 1 至 8 条不同候选，每条至多 50 字。用最接近的人工 case 写第一条，只在有实质区别时追加。正式盲测按评测指令执行。
 2. [独立审读请求](../../../../workflow/template_generation/prompts/phrases-review.md)核对每个命中分支和完整因果，审查术语、对象、随机性和兑现时机。合格短句可直接收录，自然准确的超长句可压缩一轮，沿用初稿 ID。终稿每句至多 30 字，每个双花括号槽位计 4 字，标点计入，空白不计。保留 0 至 6 条，通过的句子和入选 ID 分别记入 `candidates` 和 `selected`，逐句及逐组记录审读理由。零入选时两个数组均为空，保留空组。
 3. 拍卖正文说目标、当下收益和有据预算，省略轮次。所有可命中分支都证明是首张时，才可说「首张」或引用首张专属预算。涉及阶段的断言逐分支核对，当前阶段须不晚于话术所述阶段。
 4. 在项目根目录按工作流说明执行 `start`。补全已有库用 `--base-library`，通道和模型按工作流配置。自动模式归档起草及独立审读的请求和回复。本地审编模式按工作流协议提交审读终稿，可附 `drafts` 记录。交付主库及同名 `-detail.json`，可用 `revise` 和 `resume` 处理需要修订的分支。

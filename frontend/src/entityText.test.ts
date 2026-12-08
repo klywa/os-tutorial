@@ -14,4 +14,8 @@ describe('strict entity text',()=>{
  it('never resolves a shorter name inside a protected longer label',()=>{
   expect(splitEntities('超级瑶妹，使用李信打前排',cards).filter(t=>t.ids).map(t=>t.text)).toEqual(['李信']);
  });
+ it('recognizes an official card name that is also an alias of another card',()=>{
+  const s2=[{id:'equipment',name:'魔涌莲花',aliases:['灵泉项链']},{id:'talent',name:'灵泉项链',aliases:[]}] as CardSummary[];
+  expect(splitEntities('选择灵泉项链',s2)).toEqual([{text:'选择'},{text:'灵泉项链',ids:['talent']}]);
+ });
 });

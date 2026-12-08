@@ -15,6 +15,108 @@
     {
       "condition": "上阵小乔，手中还有可随后打出的带登场效果的英雄，如貂蝉、蒙犽、甄姬或明世隐。",
       "utterance": "先打出小乔，再打登场英雄，以免浪费小乔的效果。"
+    },
+    {
+      "condition": "露娜登场带动整备成长｜动作键 露娜｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "露娜登场提升核心等级，并立即触发两名英雄的整备效果。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_0abd8f5d01d256508054ab4fd7122218",
+        "utterance_id": "u_cf4a102ba548549eb6f3e1f757b04117"
+      }
+    },
+    {
+      "condition": "整备日落海：上阵狂铁｜动作键 狂铁｜生效条件 我方.阵容名称 == \"整备日落海\" and (对局.当前回合数 <= 3)",
+      "utterance": "狂铁是强力过渡英雄，整备效果还能提升核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_7d58add586ed58208c442d288ba8935a",
+        "utterance_id": "u_2fab9dbf784456c38aad073d75f4c99b"
+      }
+    },
+    {
+      "condition": "整备日落海：上阵米莱狄｜动作键 米莱狄｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "让米莱狄上阵，兼顾核心成长和召唤物输出。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_d8effb3275ea5f4eb05b1f54ca86b8fd",
+        "utterance_id": "u_17234f140cd5524d949df3b6ebba1be4"
+      }
+    },
+    {
+      "condition": "整备日落海：上阵太乙真人｜动作键 太乙真人｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "上阵太乙真人，给我们的主力一次复活的机会。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_3d7099a6842950de96f657654a882c09",
+        "utterance_id": "u_04a096c18a645de3a760c66411a96ae6"
+      }
+    },
+    {
+      "condition": "上阵亚连：提供整备成长｜动作键 亚连｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "让亚连上阵，整备效果可提升穿戴装备最多英雄的等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_f847139ecf3e5ab5a013bba8fb2bca89",
+        "utterance_id": "u_1473774c006257dea868b051db072184"
+      }
+    },
+    {
+      "condition": "上阵安琪拉：输出与成长｜动作键 安琪拉｜生效条件 我方.阵容名称 == \"整备日落海\" and (我方.等级<5)",
+      "utterance": "安琪拉输出能力强，可以大幅加强我们当前的战力。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_a9bf3446e3fb536f9bde9f08ec83ea9f",
+        "utterance_id": "u_340c75d956975294924d1b19f2836223"
+      },
+      "borrow_only": "可借鉴用英雄名直接开头。原句的当前战力收益停在概括，须说清实际输出方式或对局用途。"
+    },
+    {
+      "condition": "上阵亚瑟提供核心等级收益｜动作键 亚瑟｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "亚瑟上阵后使用日落海英雄牌就能提升核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_c1b46f7817145befab47ba95359066c2",
+        "utterance_id": "u_1eb824990754574baa1a0cc17a7557b8"
+      }
+    },
+    {
+      "condition": "上阵海诺提供核心额外等级｜动作键 海诺｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "上阵海诺，他能在核心每次提升等级时额外增加1级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_74b23477b2615357b02f18b1ab6d19fa",
+        "utterance_id": "u_2b89300633015a9b859dc79cc7383c31"
+      }
+    },
+    {
+      "condition": "解释为何上阵露娜｜动作键 露娜｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.天赋列表, .名称 == \"能量改造\"))",
+      "utterance": "能量改造能频繁触发露娜的登场，每次还能再触发2个英雄的整备！",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_36f5f9a0-2ef2-49af-9ef7-1e15871f0040",
+        "utterance_id": "utterance_0fa60b1b-e2b2-4b06-8959-64f61519659b"
+      },
+      "borrow_only": "可借鉴联动关系，按现行用词写全触发的效果。"
+    },
+    {
+      "condition": "解释为何上阵韩信｜动作键 韩信｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.天赋列表, .名称 == \"能量改造\"))",
+      "utterance": "能量改造可以频繁触发整备，能和韩信效果联动等级飞涨。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_961c9a4e-9aad-436e-a495-60508de3985f",
+        "utterance_id": "utterance_e0ed05ca-47a6-49c9-a344-bae957c49fd5"
+      },
+      "borrow_only": "可借鉴联动关系，按现行用词写全触发的效果。"
+    },
+    {
+      "condition": "解释为何上阵安琪拉｜动作键 安琪拉｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "安琪拉上阵能造成范围伤害，整备还能提升阿科米亚核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_f2082f55-6c0b-41a2-ae24-5fca678d73b1",
+        "utterance_id": "utterance_a294578f-0495-4ef6-a4b8-2d289b33f21d"
+      }
     }
   ],
   "解释为何从战场出售英雄": [
@@ -54,6 +156,24 @@
     {
       "condition": "使用无目标的5阶英雄兑换券，当前是明先生的古币花木兰路线，仍需要花木兰、武则天或用于补重复的露娜，这几张是五阶候选，开券只提供随机候选。",
       "utterance": "碰碰运气，看能否找到花木兰、武则天和露娜。"
+    },
+    {
+      "condition": "整备阵容使用整备高手｜动作键 整备高手｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "我们的阵容整备英雄较多，整备高手有较大概率拿到我们需要的牌。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_bb4de36b83f450b2bbae4a6582b364bd",
+        "utterance_id": "u_00f501e1d70b5c7fbdec0d19a1e288e8"
+      }
+    },
+    {
+      "condition": "日落海整备使用征召令｜动作键 日落海征召令｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "我们的阵容日落海英雄较多，有较大概率拿到需要的牌。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_d0a5e1c0edf6598ab28eac72a1004c3d",
+        "utterance_id": "u_d9626f5c8c2857c59eab825c9867bc09"
+      }
     }
   ],
   "解释为何使用棋手技能": [
@@ -126,6 +246,16 @@
     {
       "condition": "白歌将手中露娜打出与场上露娜合成，本次完成觉醒，觉醒露娜可回手并再次打出，以续上场上的整备循环。",
       "utterance": "打出露娜，觉醒回手后再次打出，倒转循环直接起飞！"
+    },
+    {
+      "condition": "狂铁觉醒的整备提升｜动作键 狂铁｜生效条件 我方.阵容名称 == \"整备日落海\" and (动作.英雄.觉醒进度 == 2)",
+      "utterance": "狂铁觉醒后，整备时核心能比之前多获得2级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_c620d54df56f556dae267496cad98b72",
+        "utterance_id": "u_3cfa14e25383561daa2f325deda3b632"
+      },
+      "borrow_only": "可借鉴觉醒后的增量和整备兑现时点；原条件缺少现行觉醒判定项。"
     }
   ],
   "解释为何场上留打出位": [],
@@ -167,10 +297,111 @@
     {
       "condition": "常小娥由4升5，里程碑已经选取，场上能继续过渡且有余力继续升6级。升至5级可领里程碑的能量和装备箱。",
       "utterance": "升到5级能触发里程碑拿能量和装备箱，不要停留，继续冲击6级！"
+    },
+    {
+      "condition": "整备日落海：棋手升级 · 升到2级｜动作键 2｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "2级商店解锁亚连和米莱狄，商店和派对泡泡都有可能刷到哦。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_a8e619524dc855d6a8fc95148fb9895c",
+        "utterance_id": "u_4e7a875f523d5e88aa01e6a9a2bbe834"
+      }
+    },
+    {
+      "condition": "整备日落海：棋手升级 · 升到3级｜动作键 3｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "3级商店解锁的朵莉亚、亚瑟、安琪拉非常适配我们的阵容。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_924d9e6a51695692925bb3e2e5dc2c07",
+        "utterance_id": "u_f0109b17a73a51a2bdeeffd3d7d58697"
+      }
+    },
+    {
+      "condition": "整备日落海：棋手升级 · 升到3级｜动作键 3｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "3级解锁一个上阵名额，可以利用这个名额加快核心成长。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_924d9e6a51695692925bb3e2e5dc2c07",
+        "utterance_id": "u_946c7e4012045e5ba798236dfff5a3a2"
+      }
+    },
+    {
+      "condition": "整备日落海：棋手升级 · 升到4级｜动作键 4｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "先不花能量刷新商店，争取加速升到5级找海诺。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_14d1d51c00c2575ea32cfb7aaca2f4b8",
+        "utterance_id": "u_296d80d6d8735209bb4e43516e35f57a"
+      }
+    },
+    {
+      "condition": "整备日落海：棋手升级 · 升到4级｜动作键 4｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "靠免费刷新和派对泡泡找牌，升5级找海诺增强核心成长。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_14d1d51c00c2575ea32cfb7aaca2f4b8",
+        "utterance_id": "u_cad7e2a8c68a5f6fad40f43c44c51be8"
+      }
+    },
+    {
+      "condition": "整备日落海：棋手升级 · 升到5级｜动作键 5｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "5级商店解锁海诺，他能加快阿科米亚核心的成长。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_3d5d4858f8f85f68b528cb32296f759f",
+        "utterance_id": "u_91c10c84d4eb5962b0b7d13c3ec02179"
+      }
+    },
+    {
+      "condition": "整备日落海：棋手升级 · 升到5级｜动作键 5｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "5级新增一个上阵名额，还能解锁海诺和露娜。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_3d5d4858f8f85f68b528cb32296f759f",
+        "utterance_id": "utterance_167c952b-5507-4bfb-af0a-c8199446142e"
+      }
+    },
+    {
+      "condition": "整备日落海：棋手升级 · 升到6级｜动作键 6｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "升6级可以选择日落海专属天赋，进一步增强战力。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_ce649548e84f552e8f58452166a2581c",
+        "utterance_id": "u_cca6217d5ad851d18ac0185e885a277b"
+      }
+    },
+    {
+      "condition": "整备日落海：升至4级后用人才搜寻找雅典娜｜动作键 4｜生效条件 我方.阵容名称 == \"整备日落海\" and any(我方.手牌列表, .名称 == \"人才搜寻\") and none(我方.手牌列表, .名称 == \"雅典娜\") and none(我方.场上英雄列表, .名称 == \"雅典娜\")",
+      "utterance": "升至4级后，人才搜寻的三选一有机会找到雅典娜。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_ffcb3569bf7153b7b5558d5040e8b9f1",
+        "utterance_id": "u_9e2fdb40930e5277a6866269b482e622"
+      }
+    },
+    {
+      "condition": "解释为何棋手升到5级｜动作键 5｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.天赋列表, .名称 == \"能量改造\"))",
+      "utterance": "升5级商店解锁露娜，她是我们能量改造玩法的关键组件。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_7a71bc14-5435-4e6f-88aa-cb705c71c6d6",
+        "utterance_id": "utterance_b78d8095-88ee-47ec-8f9d-1265471f7d63"
+      }
     }
   ],
   "解释为何移动主C和主T": [],
-  "解释为何移动前后排": [],
+  "解释为何移动前后排": [
+    {
+      "condition": "调位应对闪现，仅本轮对手·当前对手｜动作键 *｜生效条件 ((\"法师\" in 动作.英雄.标签 or \"射手\" in 动作.英雄.标签) and 动作.原位置.排区 == \"后排\" and 动作.目标位置.排区 == \"前排\") and (对手 != nil and (any(对手.场上英雄列表, \"闪现\" in .关键词 and .等级 >= 50)))",
+      "utterance": "对手有闪现英雄，将后排英雄移动到前排，防止被切。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_4001437f967b56839b4ef3854ab30e6a",
+        "utterance_id": "u_3ad47e9d5fa659bc93dc5317804e25cb"
+      },
+      "borrow_only": "可借鉴闪现威胁与前移的关系；前移只能降低被切风险。"
+    }
+  ],
   "解释为何穿戴装备": [
     {
       "condition": "苏烈是在场且等级明显领先的过渡战力。给苏烈穿戴分身镜，战斗开始时产生复制体，复制体不带卡牌效果且更易被击败。",
@@ -247,11 +478,700 @@
     {
       "condition": "白歌三分登场场景，给承担法术输出的貂蝉穿戴噬神之书。她造成法术伤害时才能兑现吸血收益。",
       "utterance": "噬神之书提升法术攻击和法术吸血，让貂蝉输出回血两不误。"
+    },
+    {
+      "condition": "海月·名刀·司命·当前对手·25｜动作键 *-名刀·司命｜生效条件 (我方.最高等级英雄 != nil and 动作.目标英雄.名称 == 我方.最高等级英雄.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"海月\" and .等级 >= 50)))",
+      "utterance": "名刀能帮{{动作.目标英雄.名称}}挡下海月牺牲的高额伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_d0728c36dfe351e8babfd4db20c3a451",
+        "utterance_id": "u_2cfc584393ee50578d0b49c55f44a2bb"
+      }
+    },
+    {
+      "condition": "海月·磐石之心·当前对手·26｜动作键 *-磐石之心｜生效条件 (我方.最高等级英雄 != nil and 动作.目标英雄.名称 == 我方.最高等级英雄.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"海月\" and .等级 >= 50)))",
+      "utterance": "磐石之心能限制海月牺牲造成的单次真伤。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_a8aebf8e30a95ff3b022ee80b39194c4",
+        "utterance_id": "u_f182551b86a559e3899fec7d61267d2b"
+      }
+    },
+    {
+      "condition": "海月·磐石之心·本局对手·26｜动作键 *-磐石之心｜生效条件 (我方.最高等级英雄 != nil and 动作.目标英雄.名称 == 我方.最高等级英雄.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"海月\" and .等级 >= 100))))",
+      "utterance": "有对手的海月突破百级，磐石之心能限制她牺牲造成的单次真伤。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_b8448280debd56b5940e11d08c5b8f8c",
+        "utterance_id": "u_8b56705cd9215cbf9ed98b4223b51010"
+      }
+    },
+    {
+      "condition": "诸葛亮·磐石之心·当前对手·86｜动作键 *-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"诸葛亮\" and .等级 >= 50)))",
+      "utterance": "磐石之心能限制诸葛亮元气弹的单次爆发。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_bbb2bc85291d57fb9414de01602273f2",
+        "utterance_id": "u_0374c7fd63b85c57b64118e5a89f0cba"
+      }
+    },
+    {
+      "condition": "诸葛亮·磐石之心·本局对手·86｜动作键 *-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"诸葛亮\" and .等级 >= 100))))",
+      "utterance": "有对手的诸葛亮突破百级，磐石之心能限制他元气弹的单次爆发。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_e71b4d69ed45528ea3490037fc252269",
+        "utterance_id": "u_e764806fd0dc5636a9930eb0a2ca4c4b"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·当前对手·91｜动作键 *-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100)))",
+      "utterance": "凝渊叠满后能提速，帮主力追上的艾琳。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_1228e7a5174b5c0cb3fb9862cdfc68b7",
+        "utterance_id": "u_e6be753762b15feda4ee73737455ffb7"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·当前对手·91｜动作键 *-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100)))",
+      "utterance": "凝渊叠满后能提速，配合极寒风暴可以控住艾琳并追上输出。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_1228e7a5174b5c0cb3fb9862cdfc68b7",
+        "utterance_id": "utterance_1445af07-0f02-4588-a83b-299c4fa69a28"
+      }
+    },
+    {
+      "condition": "艾琳·极寒风暴·当前对手·92｜动作键 *-极寒风暴｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100 and not any(.装备列表, .名称 in [\"纯净苍穹\", \"炽热支配者\", \"机器头\"]))))",
+      "utterance": "极寒风暴有机会冻住艾琳，制造击杀机会。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_c281617fcb8e5a4ca80d8b7c68dc1e21",
+        "utterance_id": "u_c3c3a83edd0b5c65a3fe95cb4f1d443b"
+      }
+    },
+    {
+      "condition": "艾琳·极寒风暴·本局对手·92｜动作键 *-极寒风暴｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100 and not any(.装备列表, .名称 in [\"纯净苍穹\", \"炽热支配者\", \"机器头\"])))))",
+      "utterance": "对手有艾琳突破百级，装备极寒风暴能进行反制。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_67e8c52117295e46a3b8a1d0e9f886e8",
+        "utterance_id": "u_b51af2b8ed205584aeb12c80b020bc30"
+      }
+    },
+    {
+      "condition": "韩信·磐石之心·当前对手·97｜动作键 *-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"韩信\" and .等级 >= 50)))",
+      "utterance": "磐石之心能限制韩信造成的单次高额伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_fc3b83a0b8da52b49a56650cdae33b52",
+        "utterance_id": "u_1a9302a647b855f6a61df12acc329d05"
+      }
+    },
+    {
+      "condition": "韩信·磐石之心·本局对手·97｜动作键 *-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"韩信\" and .等级 >= 100))))",
+      "utterance": "有对手的韩信突破百级，磐石之心能限制他造成的单次高额伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_192b13ec692d550e89e55447abbcbe7f",
+        "utterance_id": "u_8c60b64620cc5a52bcf49436281edd7d"
+      }
+    },
+    {
+      "condition": "韩信·炽热支配者·当前对手·98｜动作键 *-炽热支配者｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"韩信\" and .等级 >= 50)))",
+      "utterance": "对手韩信能打出高频控制，穿戴炽热支配者来进行反制！",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_5c7ea67abf1e534286d22c388535b3a6",
+        "utterance_id": "u_04d3654a617e5b81b6250fa838879907"
+      }
+    },
+    {
+      "condition": "韩信·炽热支配者·本局对手·98｜动作键 *-炽热支配者｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"韩信\" and .等级 >= 100))))",
+      "utterance": "本场有韩信突破百级，给主C穿戴炽热支配者避免被控到死。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_ac3a7d4c9a125e7e9b453264a0ebfab3",
+        "utterance_id": "u_2db9ccc7d75150d0a60ce64f07b51cb6"
+      }
+    },
+    {
+      "condition": "百里守约·磐石之心·当前对手·109｜动作键 *-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"百里守约\" and .等级 >= 50)))",
+      "utterance": "磐石之心能帮主力限制百里守约的单发伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_381104cea0d357da96cb20fbe2618c78",
+        "utterance_id": "u_61c38a039c7156ffa380f9bdc296539a"
+      }
+    },
+    {
+      "condition": "百里守约·磐石之心·本局对手·109｜动作键 *-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"百里守约\" and .等级 >= 100))))",
+      "utterance": "有对手的百里守约突破百级，磐石之心能限制他的单发伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_a2dda39ef44651518510795066939207",
+        "utterance_id": "u_f96da9135a585c7c80f9c5faeb962839"
+      }
+    },
+    {
+      "condition": "静谧之铃·纯净苍穹·当前对手·197｜动作键 *-纯净苍穹｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"频繁施法\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, any(.装备列表, .名称 == \"静谧之铃\"))))",
+      "utterance": "纯净苍穹能周期性清除静谧之铃施加的禁止回蓝debuff。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_0e780187a54a54d49e23539b6b9d42a3",
+        "utterance_id": "u_0669a762d2665685a8908eb2d8caff35"
+      }
+    },
+    {
+      "condition": "反伤重甲·征服之剑·当前对手·201｜动作键 *-征服之剑｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and (\"法师\" in 动作.目标英雄.标签 or \"射手\" in 动作.目标英雄.标签 )) and (对手 != nil and (any(对手.场上英雄列表, any(.装备列表, .名称 == \"反伤重甲\"))))",
+      "utterance": "给主C装备征服之剑，能反制对方的反伤重甲。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_daec587aac2c537688503b2a6e2cb108",
+        "utterance_id": "u_61ec35d42b4858dd923c7ecb957b098b"
+      }
+    },
+    {
+      "condition": "反伤重甲·征服之剑·本局对手·201｜动作键 *-征服之剑｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and (\"法师\" in 动作.目标英雄.标签 or \"射手\" in 动作.目标英雄.标签 )) and (对手 != nil and (any(对手.场上英雄列表, any(.装备列表, .名称 == \"反伤重甲\"))))",
+      "utterance": "给主C装备征服之剑，能反制对方的反伤重甲。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_a83bf5d42d3c5a2a9903158c46da9181",
+        "utterance_id": "u_08eefbc05706564daad45adc5424ed0d"
+      }
+    },
+    {
+      "condition": "艾琳·反伤重甲·当前对手·237｜动作键 *-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 50)))",
+      "utterance": "前排装备反伤重甲，可以消耗敌方艾琳。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_d3e5184468ef5364a971653c1fa26b6b",
+        "utterance_id": "u_f05bebbf3e9957878f033bb31c1e9114"
+      }
+    },
+    {
+      "condition": "艾琳·反伤重甲·当前对手·237｜动作键 *-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 50)))",
+      "utterance": "前排装备反伤重甲，可以针对敌方艾琳。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_d3e5184468ef5364a971653c1fa26b6b",
+        "utterance_id": "utterance_416b408a-cc0e-4913-ae80-60ef370daf8c"
+      }
+    },
+    {
+      "condition": "艾琳·反伤重甲·本局对手·237｜动作键 *-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100))))",
+      "utterance": "本局有高等级艾琳，前排装备反伤重甲可以进行针对。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_a6a8ec9eb05a5e208c37ee17004f353f",
+        "utterance_id": "u_0d6c670dbb8a5a4d9e8896430730d26f"
+      },
+      "borrow_only": "可借鉴先点出对手及其等级。原句没有讲清应对效果；当前证据须能解释装备怎样影响这项威胁。"
+    },
+    {
+      "condition": "韩信·机器头·当前对手·239｜动作键 *-机器头｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"韩信\" and .等级 >= 50)))",
+      "utterance": "为主C装备机器头，避免被韩信无限挑飞。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_7ab417cb864c5d629c001033fff960e6",
+        "utterance_id": "u_cc53526f73405434b6f8c48fdb285b04"
+      }
+    },
+    {
+      "condition": "韩信·机器头·本局对手·239｜动作键 *-机器头｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"韩信\" and .等级 >= 100))))",
+      "utterance": "有对手韩信突破百级，为主C装备机器头能避免被韩信无限挑飞。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_c8bfba68bd6e5faf9e7a15846c3ff6e1",
+        "utterance_id": "u_2f3f5d02b5ff5166b752869b08823a6a"
+      }
+    },
+    {
+      "condition": "反伤重甲·噬神之书·当前对手·238｜动作键 *-噬神之书｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and 动作.目标英雄.名称 in [\"艾琳\", \"嬴政\", \"安琪拉\"]) and (对手 != nil and (any(对手.场上英雄列表, any(.装备列表, .名称 == \"反伤重甲\"))))",
+      "utterance": "给{{动作.目标英雄.名称}}装备噬神之书，能反制对手的反伤重甲。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_89e8961f6f775deda38f272c5b114ae0",
+        "utterance_id": "u_f041dffb86095d6e9ad3af74876f7ebd"
+      }
+    },
+    {
+      "condition": "反伤重甲·噬神之书·本局对手·238｜动作键 *-噬神之书｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and 动作.目标英雄.名称 in [\"艾琳\", \"嬴政\", \"安琪拉\"]) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, any(.装备列表, .名称 == \"反伤重甲\")))))",
+      "utterance": "有对手出了反伤重甲，给{{动作.目标英雄.名称}}装备噬神之书进行反制。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_325512f8fc445febaa80a5ae6c1eb85f",
+        "utterance_id": "u_26eeeb50f16d5f9bb0bbaab0c4dfb1cf"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·当前对手·240｜动作键 *-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签 and any(我方.场上英雄列表, any(.装备列表, .名称 == \"极寒风暴\"))) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100 and not any(.装备列表, .名称 in [\"纯净苍穹\", \"炽热支配者\", \"机器头\"]))))",
+      "utterance": "极寒风暴能冻住艾琳，再靠凝渊提供的移速追上进行击杀。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_a345388aeccb5157804d51183cd6aefc",
+        "utterance_id": "u_44c1cb7f117c541381f041eb94b0b841"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·本局对手·240｜动作键 *-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签 and any(我方.场上英雄列表, any(.装备列表, .名称 == \"极寒风暴\"))) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100 and not any(.装备列表, .名称 in [\"纯净苍穹\", \"炽热支配者\", \"机器头\"]))))",
+      "utterance": "极寒风暴能冻住艾琳，再靠凝渊提供的移速追上进行击杀。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_e719180a5247533db2331cbb96b5c521",
+        "utterance_id": "u_4eabbfc2a24e5b768a691370489eea4e"
+      }
+    },
+    {
+      "condition": "嬴政·反伤重甲·当前对手·241｜动作键 *-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"嬴政\" and .等级 >= 50)))",
+      "utterance": "前排穿戴反伤重甲可以反弹嬴政的多段飞剑，持续消耗他。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_2e93d405e454521b864fee9d5b0b7b90",
+        "utterance_id": "u_a2407981dc6456348f1a449460b58b3c"
+      }
+    },
+    {
+      "condition": "嬴政·反伤重甲·本局对手·241｜动作键 *-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"嬴政\" and .等级 >= 100))))",
+      "utterance": "本局有高等级嬴政，前排穿戴反伤重甲可以进行针对。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_afd8bd29cc675b2d94fbab16d9525b83",
+        "utterance_id": "u_57568b7e4cb4521ca65929ca309fc8bc"
+      },
+      "borrow_only": "可借鉴先点出对手及其等级。原句没有讲清应对效果；当前证据须能解释装备怎样影响这项威胁。"
+    },
+    {
+      "condition": "命运图腾对局中将日渊穿给非关键远程英雄｜动作键 *-日渊｜生效条件 对手 != nil and any(对手.场上衍生物列表, .名称 == \"命运图腾\") and 我方.主C != nil and 动作.目标英雄.名称 != 我方.主C.名称 and \"远程\" in 动作.目标英雄.标签",
+      "utterance": "非主C英雄穿戴日渊，有机会率先击败敌方命运图腾，避免主C暴毙。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_27ee30783152501aa2153fc5f47a687e",
+        "utterance_id": "u_23b47c295a5b5eb28e4f967ea483ba1c"
+      },
+      "borrow_only": "可借鉴因果组织，终稿须压到30字内。"
+    },
+    {
+      "condition": "命运图腾对局中将日渊穿给非关键远程英雄｜动作键 *-日渊｜生效条件 对手 != nil and any(对手.场上衍生物列表, .名称 == \"命运图腾\") and 我方.主C != nil and 动作.目标英雄.名称 != 我方.主C.名称 and \"远程\" in 动作.目标英雄.标签",
+      "utterance": "让{{动作.目标英雄.名称}}穿戴日渊，替主C分摊击败命运图腾的风险。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_27ee30783152501aa2153fc5f47a687e",
+        "utterance_id": "u_095d4c00e48156cb8b318d83a84022a1"
+      }
+    },
+    {
+      "condition": "为已确认适用的远程主力穿戴日渊｜动作键 *-日渊｜生效条件 动作.目标英雄.名称 in [\"公孙离\", \"敖隐\"]",
+      "utterance": "把日渊转给{{动作.目标英雄.名称}}，普攻可额外攻击两名敌人。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_b3390c60a5605e8789850e2e9fca33f2",
+        "utterance_id": "utterance_40e2adf3-d162-4ec1-9cc3-21fa3c3ee7f2"
+      },
+      "borrow_only": "可借鉴穿戴收益，原句动作与本事件不同。"
+    },
+    {
+      "condition": "驱雷针对猪八戒·当前对手｜动作键 *-驱雷｜生效条件 对手 != nil and (any(对手.场上英雄列表, .名称 == \"猪八戒\" and .等级 >= 50))",
+      "utterance": "驱雷按最大生命值百分比造成伤害，克制猪八戒这类高血量英雄。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_c16725820e725b9daa61695259ceb115",
+        "utterance_id": "u_454f8d54be38538fa0293cc686e1672d"
+      }
+    },
+    {
+      "condition": "驱雷针对猪八戒·本局对手｜动作键 *-驱雷｜生效条件 any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"猪八戒\" and .等级 >= 100)))",
+      "utterance": "有对手养出了百级猪八戒，可以用驱雷进行针对。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_7afc0d49edef5aeaa6106e6eadfc6d0c",
+        "utterance_id": "u_337e304601615476b262ef36b1de54d8"
+      },
+      "borrow_only": "可借鉴先点出对手及其等级。原句没有讲清应对效果；当前证据须能解释装备怎样影响这项威胁。"
+    },
+    {
+      "condition": "瑶穿戴名刀·司命·首件普通装备｜动作键 瑶-名刀·司命｜生效条件 len(动作.目标英雄.装备列表) == 0 and any(我方.场上英雄列表, .名称 == 动作.目标英雄.名称) and any(我方.场上英雄列表, .名称 != 动作.目标英雄.名称)",
+      "utterance": "瑶能能将名刀·司命分享给3名队友。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_97acca4d8a605190a8149dc983a0bc4c",
+        "utterance_id": "u_c567b082d3275d2b831d16fd8f8ad07c"
+      }
+    },
+    {
+      "condition": "瑶穿戴破茧之衣·首件普通装备｜动作键 瑶-破茧之衣｜生效条件 len(动作.目标英雄.装备列表) == 0 and any(我方.场上英雄列表, .名称 == 动作.目标英雄.名称) and any(我方.场上英雄列表, .名称 != 动作.目标英雄.名称)",
+      "utterance": "瑶能能将破茧之衣分享给3名队友，开战时能控住更多敌人。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_f11c90e7bf92511990c1c205f4a8d728",
+        "utterance_id": "u_cc0c2b404176531a959b19077feeeb6f"
+      }
+    },
+    {
+      "condition": "瑶穿戴炽热支配者·首件普通装备｜动作键 瑶-炽热支配者｜生效条件 len(动作.目标英雄.装备列表) == 0 and any(我方.场上英雄列表, .名称 == 动作.目标英雄.名称) and any(我方.场上英雄列表, .名称 != 动作.目标英雄.名称)",
+      "utterance": "瑶能分享炽热支配者，让额外3名队友获得免控效果。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_830bb85b31675f449e82bc3b02d34566",
+        "utterance_id": "u_2c10f1a9b09a5f1e83f7baf6ce981685"
+      }
+    },
+    {
+      "condition": "坦克戴银莲庇佑接过怒莲的伤害｜动作键 *-银莲庇佑｜生效条件 动作.目标英雄.名称 in [\"蒙恬\",\"猪八戒\",\"刘禅\"] and any(我方.场上英雄列表, .名称 == 动作.目标英雄.名称) and (我方.主C != nil and any(我方.场上英雄列表, .名称 == 我方.主C.名称)) and (我方.主C != nil and not 动作.目标英雄.名称 == 我方.主C.名称) and (我方.主C != nil and any(我方.主C.装备列表, .名称 == \"怒莲之刺\"))",
+      "utterance": "给{{动作.目标英雄.名称}}戴上银莲庇佑，替主C承伤。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "group_04e4cf4c1b94564fb66a4ff12373599c",
+        "utterance_id": "utterances_f966d8e8b4c644988bae1ccafd9afe47"
+      }
+    },
+    {
+      "condition": "干将莫邪回蓝带动诸葛亮施法｜动作键 干将莫邪-法源之杯｜生效条件 any(我方.场上英雄列表, .名称 == \"诸葛亮\")",
+      "utterance": "法源之杯让干将莫邪更快施法，频繁触发诸葛亮的回蓝效果。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "group_fba33a22c164439a982d6dcc31d07c11",
+        "utterance_id": "utterances_26b3c0a7477b4274965ea40fca75c618"
+      }
+    },
+    {
+      "condition": "安琪拉或海诺穿戴虚无法杖｜动作键 *-虚无法杖｜生效条件 我方.阵容名称 == \"整备日落海\" and (动作.目标英雄.名称 in [\"安琪拉\", \"海诺\"])",
+      "utterance": "虚无法杖提供的法穿，让{{动作.目标英雄.名称}}的技能伤害更有效。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_7c4e3393b0025582a01ef2b1b6581f1d",
+        "utterance_id": "u_ff8e6b26418c540f8782041dca7090ce"
+      }
+    },
+    {
+      "condition": "为指定英雄穿戴名刀｜动作键 *-名刀·司命｜生效条件 我方.阵容名称 == \"整备日落海\" and (动作.目标英雄.名称 in [\"安琪拉\", \"露娜\", \"艾琳\"])",
+      "utterance": "名刀·司命让{{动作.目标英雄.名称}}首次受致命伤时无敌，有机会继续输出。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_6d94a47272f55394a44c78951ff8b5e8",
+        "utterance_id": "u_d7020234189e5c2facee29c7453b3b4b"
+      }
+    },
+    {
+      "condition": "整备日落海：穿戴装备 · 朵莉亚-法源之杯｜动作键 朵莉亚-法源之杯｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "法源之杯每秒回蓝让朵莉亚频繁开大，帮队友回血回蓝。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_7a63104b4e6a3000f7ab0d4b5689d93c",
+        "utterance_id": "u_a11cb25e0109823f5a1a5a913a25c80f"
+      }
+    },
+    {
+      "condition": "整备日落海：穿戴装备 · 朵莉亚-魔律之刃｜动作键 朵莉亚-魔律之刃｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "魔律之刃概率触发双重施法，让朵莉亚连续提供治疗与回蓝。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_dba86d2049cbe1006ffe0ae423f75d14",
+        "utterance_id": "u_cd29d198253f1e7e8cd48292cb3cad29"
+      }
+    },
+    {
+      "condition": "整备日落海：穿戴装备 · 安琪拉-魔律之刃｜动作键 安琪拉-魔律之刃｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "魔律之刃让安琪拉有概率连续施法两次，加快清场速度。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_ac26f7325a5dc45accf119960c635c3a",
+        "utterance_id": "u_26a627755dca5340aa300299e3e960f3"
+      }
+    },
+    {
+      "condition": "整备日落海：穿戴装备 · 安琪拉-贤者之书｜动作键 安琪拉-贤者之书｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "贤者之书减少法力上限，让安琪拉更快开大。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_b111178e8a61d124b2f132ef284d341f",
+        "utterance_id": "u_20b54248ddadb7c765d910766d209711"
+      }
+    },
+    {
+      "condition": "整备日落海：穿戴装备 · 安琪拉-炽热支配者｜动作键 安琪拉-炽热支配者｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "炽热支配者提供免控，防止安琪拉大招被打断。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_e511bdffa1fbeeeece849842e01eb4d1",
+        "utterance_id": "u_d99223b7aa90e5c5d818e199ddcecfa3"
+      }
+    },
+    {
+      "condition": "整备日落海：穿戴装备 · 雅典娜-不死鸟之眼｜动作键 雅典娜-不死鸟之眼｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.场上英雄列表, .名称 == \"朵莉亚\"))",
+      "utterance": "不死鸟之眼放大雅典娜护盾并增强朵莉亚水域回血。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_a42f101c9e0e9cab51a1dabbbca58352",
+        "utterance_id": "u_0313a6b22a15b3fd7ed04b6766a930f5"
+      }
+    },
+    {
+      "condition": "整备日落海：穿戴装备 · 雅典娜-不死鸟之眼｜动作键 雅典娜-不死鸟之眼｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "不死鸟之眼强化雅典娜护盾效果与生命恢复。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_00cdde6486933c0dd63481ddfeeda40e",
+        "utterance_id": "u_4011706994d23d1011cda975d1f4dcf1"
+      }
+    },
+    {
+      "condition": "整备日落海：穿戴装备 · 安琪拉-霸者重铠｜动作键 安琪拉-霸者重铠｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "霸者重铠提供的高血量减伤能让安琪拉防止被刺客秒杀。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_cfb8fe476317fa7df8d03e8960b1de25",
+        "utterance_id": "u_50903a9d2d0f958c28d523164cc59b08"
+      },
+      "borrow_only": "可借鉴耐久装备降低被突进秒杀的风险；原条件未证明能防止秒杀。"
+    },
+    {
+      "condition": "整备日落海：穿戴装备 · 雅典娜-霸者重铠｜动作键 雅典娜-霸者重铠｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "霸者重铠的高血量减伤让有护盾的雅典娜在前排抗伤更稳。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_26f04c9387b96aecdc10731f1b933e26",
+        "utterance_id": "u_d728ed26d7405f9362a74ea058975c6f"
+      }
     }
   ],
-  "解释为何竞拍目标效果牌（第3次拍卖）": [],
-  "解释为何竞拍目标英雄（第1次拍卖）": [],
-  "解释为何竞拍目标英雄（第2次拍卖）": [],
+  "解释为何竞拍目标效果牌（第3次拍卖）": [
+    {
+      "condition": "解释为何竞拍天籁琴音（第3次拍卖）｜动作键 天籁琴音｜生效条件 我方.阵容名称 == \"整备日落海\" and count(我方.场上英雄列表, .阵营 == \"日落海\") > 2 and any(我方.场上英雄列表, .名称 in [\"朵莉亚\", \"海诺\", \"安琪拉\"] and not .已觉醒)",
+      "utterance": "天籁琴音提供的妙音能让指定英雄的觉醒进度+1，增强战力。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_864895a3-c78f-4e9a-8be8-a2776581337e",
+        "utterance_id": "utterance_97ff9135-359a-4f17-85f1-4ec27bd5e7d5"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "解释为何竞拍展翅腾飞（第3次拍卖）· 缺核心｜动作键 展翅腾飞｜生效条件 我方.阵容名称 == \"整备日落海\" and count(我方.场上英雄列表, .阵营 == \"日落海\") > 2 and (none(我方.场上英雄列表, .名称 == \"朵莉亚\") or none(我方.场上英雄列表, .名称 == \"海诺\") or none(我方.场上英雄列表, .名称 == \"安琪拉\"))",
+      "utterance": "展翅腾飞能让我们在使用回合刷新零消耗，缺牌赶紧抢下它。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_59f4e00b-8c9d-4f40-a427-829e5ad8ab9d",
+        "utterance_id": "utterance_a27330ea-2c5d-472f-9909-b64744201757"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "解释为何竞拍展翅腾飞（第3次拍卖）· 核心未觉醒｜动作键 展翅腾飞｜生效条件 我方.阵容名称 == \"整备日落海\" and count(我方.场上英雄列表, .阵营 == \"日落海\") > 2 and any(我方.场上英雄列表, .名称 in [\"朵莉亚\", \"海诺\", \"安琪拉\"] and not .已觉醒)",
+      "utterance": "展翅腾飞能让我们在使用回合刷新零消耗，要补觉醒赶紧抢下它。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_a14e7942-b15f-463f-8edb-c9e76771f48e",
+        "utterance_id": "utterance_549b2c76-251a-43ce-8b15-c7fdfecd2cc9"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达，可借鉴收益，原句含禁用表达「补觉醒」。"
+    },
+    {
+      "condition": "解释为何竞拍神兵天降（第3次拍卖）· 补海诺觉醒｜动作键 神兵天降｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.场上英雄列表, .名称 == \"海诺\" and not .已觉醒) or any(我方.手牌列表, .卡牌类型 == \"英雄\" and .名称 == \"海诺\" and not .已觉醒))",
+      "utterance": "神兵天降提供的兑换券有机会刷出我们需要的海诺。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_7fd1bc07-d093-4afe-82be-b95f8db8d535",
+        "utterance_id": "utterance_2f228eb3-b03e-4bf4-8b20-ef99da808d3a"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "解释为何竞拍神兵天降（第3次拍卖）· 补露娜觉醒｜动作键 神兵天降｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.天赋列表, .名称 == \"能量改造\") and (any(我方.场上英雄列表, .名称 == \"露娜\" and not .已觉醒) or any(我方.手牌列表, .卡牌类型 == \"英雄\" and .名称 == \"露娜\" and not .已觉醒)))",
+      "utterance": "神兵天降提供的兑换券有机会刷出我们需要的露娜。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_2bd52f4f-8b9a-4983-9758-4a50bda5e590",
+        "utterance_id": "utterance_6cb45a1a-22b4-4b46-b246-f63e9e659b46"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    }
+  ],
+  "解释为何竞拍目标英雄（第1次拍卖）": [
+    {
+      "condition": "整备日落海：竞拍英雄（第1次拍卖） · 安琪拉｜动作键 安琪拉｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "安琪拉技能持续攻击路径上的敌人，是阵容的强力群体输出。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_003554769d0b5d74a22404c01137c046",
+        "utterance_id": "utterance_a1afc470-dd19-4015-a793-b1e87d755b3c"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "整备日落海：竞拍英雄（第1次拍卖） · 安琪拉｜动作键 安琪拉｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "安琪拉可以作为阵容的主力输出，其整备效果还能为核心提供成长。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_003554769d0b5d74a22404c01137c046",
+        "utterance_id": "utterance_22824b85-cd29-405f-9805-97ba2691494f"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "整备日落海：竞拍英雄（第1次拍卖） · 朵莉亚｜动作键 朵莉亚｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "朵莉亚能让队友触发整备效果时提升英雄和核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_0affc98a904f5642a82ef7d037afa0af",
+        "utterance_id": "utterance_b794bff8-7a5e-4540-a8a5-68f68a479ddd"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "整备日落海：竞拍英雄（第1次拍卖） · 朵莉亚｜动作键 朵莉亚｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "朵莉亚技能可以为其他友军回蓝，帮助他们快速释放技能。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_0affc98a904f5642a82ef7d037afa0af",
+        "utterance_id": "utterance_400c9dba-9bff-4ebe-98c3-ac9bc18bc2ee"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "整备日落海：竞拍英雄（第1次拍卖） · 亚连｜动作键 亚连｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "亚连的整备能提升装备最多的己方英雄等级，加快主C成长。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_641d9fff19c25a40a5b45d9c80ba4c07",
+        "utterance_id": "utterance_3f006190-a0a9-4d49-a557-ad79840d6083"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "整备日落海：竞拍英雄（第1次拍卖） · 亚连｜动作键 亚连｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "前排亚连的整备效果可以提升核心等级，提升战力。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_641d9fff19c25a40a5b45d9c80ba4c07",
+        "utterance_id": "utterance_33fa4cfb-0ff7-427d-aaac-966783c426a8"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "整备日落海：竞拍英雄（第1次拍卖） · 亚瑟｜动作键 亚瑟｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "亚瑟上场后，只要使用日落海英雄牌就能提升核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_82e15202a3dc50f3916e375a9c3c5fba",
+        "utterance_id": "utterance_6314656d-b168-4c0b-abce-58e86dcc7066"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "整备日落海：竞拍米莱狄（第1次拍卖）｜动作键 米莱狄｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "米莱狄在面对清场弱的对手时很有用，整备还能提升核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_41d2bf3066a7525cb1de95a725f46350",
+        "utterance_id": "utterance_42986326-8dc7-4025-9233-7197569e1e4e"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "解释为何竞拍马可波罗（第1次拍卖）｜动作键 马可波罗｜生效条件 我方.阵容名称 == \"整备日落海\" and (我方.当前人口 < 我方.人口上限 and 对局.当前回合数 < 8)",
+      "utterance": "马可战力强，登场还能给核心升级，非常适合过渡使用。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_dd0ce02b-0739-4df2-af7c-80327c9060b8",
+        "utterance_id": "utterance_208ca097-ef88-400f-8308-48119fcb2177"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    }
+  ],
+  "解释为何竞拍目标英雄（第2次拍卖）": [
+    {
+      "condition": "整备日落海：竞拍英雄（第2次拍卖） · 海诺｜动作键 海诺｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "海诺可加速核心等级成长，培养后还能担任法术主C。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_27db8c15e2d95d07952b3d9783e4e419",
+        "utterance_id": "utterance_4fb93904-33be-4e32-9a23-18da3dd0fbc1"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "整备日落海：竞拍英雄（第2次拍卖） · 海诺｜动作键 海诺｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "海诺能让核心每次提升等级时额外再升一级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_27db8c15e2d95d07952b3d9783e4e419",
+        "utterance_id": "utterance_d7d49644-b17d-4927-9b7c-a11655ec90f0"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "整备日落海：竞拍英雄（第2次拍卖） · 雅典娜｜动作键 雅典娜｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "雅典娜能凭护盾站场，是很强力的前排。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_f8c34a95a48259239ab4dfb7855af757",
+        "utterance_id": "utterance_78db745f-250d-43c5-af82-3dd7b4621fee"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "整备日落海：竞拍英雄（第2次拍卖） · 露娜｜动作键 露娜｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "露娜登场提升核心等级，还能触发场上英雄的整备效果。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_17f198641d795707bfc0a95df9d47817",
+        "utterance_id": "utterance_93b76212-37fa-4cfa-92b2-3420172d1062"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "整备日落海：竞拍英雄（第2次拍卖） · 露娜｜动作键 露娜｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "露娜有闪现对后排威胁大，在遇到强力后排时可以考虑当主C。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_17f198641d795707bfc0a95df9d47817",
+        "utterance_id": "utterance_196fb54a-634c-472d-9d59-16fbfbf9cec2"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "解释为何竞拍露娜（第2次拍卖）｜动作键 露娜｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.天赋列表, .名称 == \"能量改造\"))",
+      "utterance": "能量改造能频繁触发露娜登场，每次登场还能触发2个英雄的整备！",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_9502a2fc-7a42-4c24-8c4a-3e3452fe76b5",
+        "utterance_id": "utterance_112c585d-2b0a-4497-9e85-6aaf5aa1fde8"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达，可借鉴联动关系，按现行用词写全触发的效果。"
+    },
+    {
+      "condition": "解释为何竞拍韩信（第2次拍卖）｜动作键 韩信｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.天赋列表, .名称 == \"能量改造\"))",
+      "utterance": "能量改造能频繁触发整备，可以和韩信效果联动快速升级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_8615be0a4ec451bf8603b290c4e56ada",
+        "utterance_id": "utterance_a472a91f-d499-4f77-9908-20a5cdd2ffda"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达，可借鉴联动关系，按现行用词写全触发的效果。"
+    },
+    {
+      "condition": "整备日落海：竞拍太乙真人（第2次拍卖）｜动作键 太乙真人｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "太乙真人无阵营，不分核心等级，还能给主C提供复生。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_f815a249a19c510981f3f45dc873ec36",
+        "utterance_id": "utterance_f9fdb496-3a6e-47f2-bdd4-fe328f5e0fab"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    },
+    {
+      "condition": "解释为何竞拍艾琳（第2次拍卖）｜动作键 艾琳｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "艾琳100级后能绕场攻击，风筝能力强，非常克制近战主C阵容。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_dad6f193-8fcd-476c-9a6f-c7c1ae796f30",
+        "utterance_id": "utterance_cdb3e780-638c-42ac-b7e1-1e90880d1bd2"
+      },
+      "borrow_only": "原句无数字预算，只借鉴收益表达。"
+    }
+  ],
   "解释为何购买效果牌": [
     {
       "condition": "花木兰已在场并可接受古币。商店有古币多多且买得起，购买后将所得古币交给花木兰，既提升等级，也推进本回合古币累计使用次数。",
@@ -260,6 +1180,78 @@
     {
       "condition": "购买武装重构时，干将莫邪至少已有一张在场上或手牌。随后须让干将莫邪在场并保有双剑·雄，再对他使用武装重构，将雄剑一并换成基础装备。",
       "utterance": "干将自带的雄剑也可以被武装重构摧毁，额外获得1件装备。"
+    },
+    {
+      "condition": "整备阵容购买整备高手｜动作键 整备高手｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "整备高手有较大概率让我们找到需要的日落海整备英雄。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_f0738563d9f65f01a909f230e94903dd",
+        "utterance_id": "u_e9cf6290464b52d39d7a32987307c88f"
+      }
+    },
+    {
+      "condition": "日落海整备购买征召令｜动作键 日落海征召令｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "日落海征召令有较大概率让我们获得需要的英雄牌。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_9a746070e2725abfae0c05b4826f36ab",
+        "utterance_id": "u_91dcb4eab61f5a1190b99e6d599fce2c"
+      }
+    },
+    {
+      "condition": "解释为何购买临阵磨枪｜动作键 临阵磨枪｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "阵容的整备英雄与联动较多，临阵磨枪非常合适。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_ed4c8e8b-4fc0-43ac-93af-63ccc45a49cb",
+        "utterance_id": "utterance_ce2d0d0d-4776-43e9-b1d9-f4525cbfda80"
+      }
+    },
+    {
+      "condition": "解释为何购买全军动员｜动作键 全军动员｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "全军动员能立即触发所有整备效果，非常适合我们的打法。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_1b5a25a8-3aa7-4034-85f7-020d46f3ed77",
+        "utterance_id": "utterance_f6cebe64-b60f-4ca1-8058-0978b096eb5c"
+      }
+    },
+    {
+      "condition": "解释为何购买唤醒｜动作键 唤醒｜生效条件 我方.阵容名称 == \"整备日落海\" and ((any(我方.场上英雄列表, .名称 == \"露娜\") or any(我方.手牌列表, .卡牌类型 == \"英雄\" and .名称 == \"露娜\")))",
+      "utterance": "唤醒可以触发露娜的效果，从而触发2个英雄的整备效果。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_8512c825-cb49-43f7-aaf0-e3ae714fbf08",
+        "utterance_id": "utterance_1af0a036-481f-4d29-9e89-c6e44deded5d"
+      }
+    },
+    {
+      "condition": "解释为何购买集体唤醒｜动作键 集体唤醒｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "集体唤醒能触发场上所有英雄登场效果，可以配合露娜打出联动。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_2d799fb1-0e02-4ad2-9362-fb5d90044f80",
+        "utterance_id": "utterance_c247aa2b-2799-4ca4-8e63-2984568ed195"
+      }
+    },
+    {
+      "condition": "解释为何购买助力核心｜动作键 助力核心｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "助力核心可以快速提升阿克米亚核心等级，配合海诺还能加更多。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_970a4936-a678-4571-80d1-8802c70ef3fd",
+        "utterance_id": "utterance_f75ac25a-ee98-43bf-b07b-49e6476e5373"
+      }
+    },
+    {
+      "condition": "解释为何购买远洋宝藏｜动作键 远洋宝藏｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "远洋宝藏可以提供一件强力日落海专属装备，非常适合当前阵容。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_be2d91a2-8344-4de4-bc1d-8e2248a7f066",
+        "utterance_id": "utterance_193d5006-1ba1-4fae-b11f-3dcb858ca5e1"
+      }
     }
   ],
   "解释为何购买英雄": [
@@ -314,6 +1306,269 @@
     {
       "condition": "比赛前期，场上已有未觉醒的狂铁，当前购买同名牌可推进觉醒。觉醒后的狂铁增加阿科米亚核心获得的等级。",
       "utterance": "狂铁觉醒后能更快提升阿科米亚核心等级，越早觉醒越好。"
+    },
+    {
+      "condition": "购买海月·当前对手｜动作键 海月｜生效条件 对手 != nil and (对手.最高等级英雄 != nil and 对手.最高等级英雄.等级 >= 100 and 对手.主C != nil and 对手.主C.名称 == 对手.最高等级英雄.名称)",
+      "utterance": "海月牺牲困住敌方主C四秒，若能趁机清理杂兵，可以形成集火。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_0df4ac598b49572f9ec59b2206df213b",
+        "utterance_id": "u_84eae850e5ce5fa993c2b319329af6af"
+      }
+    },
+    {
+      "condition": "购买海月·本局对手｜动作键 海月｜生效条件 any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (.最高等级英雄 != nil and .最高等级英雄.等级 >= 100 and .主C != nil and .主C.名称 == .最高等级英雄.名称))",
+      "utterance": "海月牺牲困住敌方主C四秒，若能趁机清理杂兵，可以形成集火。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_57a0814fa3c35b3da5cc69a5a92b895c",
+        "utterance_id": "u_e5a6cdd3b7e35756b59b204811d46fb7"
+      }
+    },
+    {
+      "condition": "购买刘禅配合场上频繁施法英雄｜动作键 刘禅｜生效条件 any(我方.场上英雄列表, .名称 in [\"大乔\", \"杨玉环\",\"干将\"])",
+      "utterance": "刘禅可以联动高频施法的英雄，增加他们的临时等级。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_d72f0dd8c1a053bc82424554f261122c",
+        "utterance_id": "u_c0026748be2a50b1b28661fba1bc2fd9"
+      }
+    },
+    {
+      "condition": "开局买孙膑靠自身施法成长｜动作键 孙膑｜生效条件 我方.棋手名称 == \"常小娥\" and 我方.阵容名称 == \"常小娥灵活4人组\" and (对局.当前回合数 <= 3 and len(我方.场上英雄列表) == 0)",
+      "utterance": "孙膑可以通过施法提升自身等级，可以担任前期单挂英雄。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "group_382ef0c7b8e55b0d97f0769c28d96fb8",
+        "utterance_id": "utterances_931094d9dd274f25942446a735402bcc"
+      }
+    },
+    {
+      "condition": "买海月针对当前对手的百级主力｜动作键 海月｜生效条件 对手 != nil and 对手.主C != nil and 对手.主C.等级 >= 100 and (对手 != nil and 对手.主C != nil and 对手.最高等级英雄 != nil and 对手.主C.名称 == 对手.最高等级英雄.名称)",
+      "utterance": "海月的牺牲效果可以控制对方高等级主C并造成伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "group_514c83a59caf49b9a7d7e5869a4ae3ff",
+        "utterance_id": "utterances_fb821092f9d344c8bb5539b58fc025ff"
+      }
+    },
+    {
+      "condition": "手握武装重构时买干将莫邪｜动作键 干将莫邪｜生效条件 any(我方.手牌列表, .名称 == \"武装重构\")",
+      "utterance": "武装重构对干将使用可以多获得1件装备哦~",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "group_611c2daf36624a90a36d37cddf31caea",
+        "utterance_id": "utterances_4d72a26486b3469681cf3d7377b9d28c"
+      }
+    },
+    {
+      "condition": "手握武装重构时买干将莫邪｜动作键 干将莫邪｜生效条件 any(我方.手牌列表, .名称 == \"武装重构\")",
+      "utterance": "干将自带一件武器，对他用武装重构能多获得1件装备。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "group_611c2daf36624a90a36d37cddf31caea",
+        "utterance_id": "utterances_74ffe0372448439c87d6e19b094e50e7"
+      }
+    },
+    {
+      "condition": "买露娜帮花木兰争取复生｜动作键 露娜｜生效条件 我方.阵容名称 == \"河洛花木兰\" and (any(我方.场上英雄列表, .名称 == \"上官婉儿\") and any(我方.场上英雄列表, .名称 == \"花木兰\"))",
+      "utterance": "露娜登场触发上官婉儿整备效果，为花木兰叠加复生次数。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "group_ed2050f9a06d4f12bb83a4d47ea9dd1d",
+        "utterance_id": "utterances_dffc419e33074fc2a61ebc1bcf2e0636"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 安琪拉｜动作键 安琪拉｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "安琪拉技能持续攻击路径上的敌人，是阵容的强力群体输出。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_cdaa83eb047a58fda6ef46037126267f",
+        "utterance_id": "u_3c179f13a78c56b2a52ca15de842719a"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 安琪拉｜动作键 安琪拉｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "安琪拉可以作为阵容的主力输出，其整备效果还能为核心提供成长。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_cdaa83eb047a58fda6ef46037126267f",
+        "utterance_id": "u_1f6b371900fb58e4921ff0285d138c35"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 朵莉亚｜动作键 朵莉亚｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "朵莉亚能让队友触发整备效果时提升英雄和核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_f09203a1df57589bbffedcf342cd2d37",
+        "utterance_id": "u_112b1cb7b9ea557b8069a3022ea8eeb6"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 朵莉亚｜动作键 朵莉亚｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "朵莉亚技能可以为其他友军回蓝，帮助他们快速释放技能。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_f09203a1df57589bbffedcf342cd2d37",
+        "utterance_id": "u_15132b0a82d653869fa20d349a897a33"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 亚连｜动作键 亚连｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "亚连的整备能提升装备最多的己方英雄等级，加快主C成长。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_7e108274173a584a8e939709407eb38a",
+        "utterance_id": "u_30b09687a64456538ee2ea9efac62efd"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 亚连｜动作键 亚连｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "前排亚连的整备效果可以提升核心等级，提升战力。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_7e108274173a584a8e939709407eb38a",
+        "utterance_id": "u_0bac5ebbc0aa52e5ad01c4f0a6f06ec6"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 海诺｜动作键 海诺｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "海诺可加速核心等级成长，培养后还能担任法术主C。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_efd99bc1e7cb516bbd03836a9aaea1a4",
+        "utterance_id": "u_c5a6d58feacc5fa1b9b7f79a5bdd8957"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 海诺｜动作键 海诺｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "海诺能让核心每次提升等级时额外再升一级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_efd99bc1e7cb516bbd03836a9aaea1a4",
+        "utterance_id": "u_de981d15f99a5e3db3d9c20460b26b2b"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 亚瑟｜动作键 亚瑟｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "亚瑟上场后，只要使用日落海英雄牌就能提升核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_152ffd5a0a015910bd7e18be8d40fa5d",
+        "utterance_id": "u_1c431e30403f5ba484db2ea3b5ed0812"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 狂铁｜动作键 狂铁｜生效条件 我方.阵容名称 == \"整备日落海\" and (对局.当前回合数 <= 3)",
+      "utterance": "狂铁前期战斗力强，整备还能提升核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_b740a0a993775d6fb6bbeed9ad384df8",
+        "utterance_id": "u_b6b8b448e1d35a6eae44c4f6d00588e0"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 牛魔｜动作键 牛魔｜生效条件 我方.阵容名称 == \"整备日落海\" and (对局.当前回合数 <= 3)",
+      "utterance": "牛魔可作为过渡前排，取胜还能获得1点能量。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_4c20d3d4672c5e6c8315933ff2a8df39",
+        "utterance_id": "u_5a673d77360d5e5792a440a139db59d1"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 弈星｜动作键 弈星｜生效条件 我方.阵容名称 == \"整备日落海\" and (对局.当前回合数 <= 3)",
+      "utterance": "棋手升级时弈星能提供额外经验，非常适合我们快速升级的打法。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_6746efc582e5516991b9d89a2ba5a19b",
+        "utterance_id": "u_e06da54b9047513a9d97281235006904"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 雅典娜｜动作键 雅典娜｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "雅典娜能凭护盾站场，是很强力的前排。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_8b7530c10c4b54fb8fd5123ce88d377d",
+        "utterance_id": "u_4ed4bf3661eb58909c6583c48f64b752"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 露娜｜动作键 露娜｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "露娜登场提升核心等级，还能触发场上英雄的整备效果。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_7aab68eafb395d58b43c64c4a9cad809",
+        "utterance_id": "u_13e9c82f2abe5afd8823734be77e3b21"
+      }
+    },
+    {
+      "condition": "整备日落海：购买英雄 · 露娜｜动作键 露娜｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "露娜有闪现对后排威胁大，在遇到强力后排时可以考虑当主C。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_7aab68eafb395d58b43c64c4a9cad809",
+        "utterance_id": "u_c1f3ed0e8f85588c8b86b88e7d9936c9"
+      }
+    },
+    {
+      "condition": "解释为何购买露娜｜动作键 露娜｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.天赋列表, .名称 == \"能量改造\"))",
+      "utterance": "能量改造能频繁触发露娜登场，每次登场还能触发2个英雄的整备！",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_14c852f6-fee5-4336-b604-86c2b042cb9f",
+        "utterance_id": "utterance_6cfc0a57-9478-4b04-b0fa-4d3bc5d0d52a"
+      },
+      "borrow_only": "可借鉴联动关系，按现行用词写全触发的效果。"
+    },
+    {
+      "condition": "整备日落海：购买米莱狄｜动作键 米莱狄｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "米莱狄在面对清场弱的对手时很有用，整备还能提升核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_38c61c6a05815f3584c44d173fb87458",
+        "utterance_id": "u_cf0124e5c47f5058b7ce995227ce6352"
+      }
+    },
+    {
+      "condition": "整备日落海：购买太乙真人｜动作键 太乙真人｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "太乙真人无阵营，不分核心等级，还能给主C提供复生。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_79d34061a6785b07a07d10a52559aafc",
+        "utterance_id": "u_8789b1a8c9745672845e730b599e9797"
+      }
+    },
+    {
+      "condition": "解释为何购买韩信｜动作键 韩信｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.天赋列表, .名称 == \"能量改造\"))",
+      "utterance": "能量改造能频繁触发整备，可以和韩信效果联动快速升级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_48ee5e2e-25e3-4fce-8c97-a965d75c929a",
+        "utterance_id": "utterance_98dee16f-d403-4967-bd21-7da2b416bac3"
+      },
+      "borrow_only": "可借鉴联动关系，按现行用词写全触发的效果。"
+    },
+    {
+      "condition": "解释为何购买艾琳｜动作键 艾琳｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "艾琳100级后能绕场攻击，风筝能力强，非常克制近战主C阵容。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_f889c72e-c8bc-4c79-9dbf-aeb5bc0798d1",
+        "utterance_id": "utterance_2a8eb806-6e57-4c62-adf9-8dd9848ffd17"
+      }
+    },
+    {
+      "condition": "解释为何购买马可波罗｜动作键 马可波罗｜生效条件 我方.阵容名称 == \"整备日落海\" and (我方.当前人口 < 我方.人口上限 and 对局.当前回合数 < 8)",
+      "utterance": "马可战力强，登场还能给核心升级，非常适合过渡使用。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_ef141a0f-00ff-4b14-9fff-4a89bba1682a",
+        "utterance_id": "utterance_ce52fcf8-a3b6-40f7-a3cf-c4e342ba0e2b"
+      }
     }
   ],
   "解释为何转移装备": [
@@ -348,6 +1603,429 @@
     {
       "condition": "司空震持有驱雷并且仍在场，把驱雷转给另一名也在场的队友。驱雷排除新的持有者，司空震此后才可能被击中并快速普攻。",
       "utterance": "驱雷不会击中持有者，转给队友才可能触发司空震的快速普攻。"
+    },
+    {
+      "condition": "海月·名刀·司命·当前对手·25｜动作键 *-*-名刀·司命｜生效条件 (我方.最高等级英雄 != nil and 动作.目标英雄.名称 == 我方.最高等级英雄.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"海月\" and .等级 >= 50)))",
+      "utterance": "名刀能帮{{动作.目标英雄.名称}}挡下海月牺牲的高额伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_bad7a7b8362751ce936bbfd46b1ac7b8",
+        "utterance_id": "u_ba06a0e152555faf874c328a6425bc4a"
+      }
+    },
+    {
+      "condition": "海月·磐石之心·当前对手·26｜动作键 *-*-磐石之心｜生效条件 (我方.最高等级英雄 != nil and 动作.目标英雄.名称 == 我方.最高等级英雄.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"海月\" and .等级 >= 50)))",
+      "utterance": "磐石之心能限制海月牺牲造成的单次真伤。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_eea36f7719b5588482c3877e37946c8d",
+        "utterance_id": "u_0d8fc0d659f95dfa936723b92c2ab769"
+      }
+    },
+    {
+      "condition": "海月·磐石之心·本局对手·26｜动作键 *-*-磐石之心｜生效条件 (我方.最高等级英雄 != nil and 动作.目标英雄.名称 == 我方.最高等级英雄.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"海月\" and .等级 >= 100))))",
+      "utterance": "有对手的海月突破百级，磐石之心能限制她牺牲造成的单次真伤。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_335ee9d50d0e5fe9aa8f29b465237727",
+        "utterance_id": "u_5c1b7397d1805d07b50164420f819a49"
+      }
+    },
+    {
+      "condition": "诸葛亮·磐石之心·当前对手·86｜动作键 *-*-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"诸葛亮\" and .等级 >= 50)))",
+      "utterance": "磐石之心能限制诸葛亮元气弹的单次爆发。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_a9ebc188d56f5315a090641a776598c2",
+        "utterance_id": "u_3bba11d26cdf5ec8a63e890524ae4380"
+      }
+    },
+    {
+      "condition": "诸葛亮·磐石之心·本局对手·86｜动作键 *-*-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"诸葛亮\" and .等级 >= 100))))",
+      "utterance": "有对手的诸葛亮突破百级，磐石之心能限制他元气弹的单次爆发。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_6100af5baed95f819648e31a2b49bb88",
+        "utterance_id": "u_51a182b84cc95b6c81c1d742a30a5daa"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·当前对手·91｜动作键 *-*-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100)))",
+      "utterance": "凝渊叠满后能提速，帮主力追上的艾琳。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_6fc47a2b8efc51fd9217ec5d9a08cb41",
+        "utterance_id": "u_48ff9933e3e65bdeaf7e8ecf0d421d15"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·当前对手·91｜动作键 *-*-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100)))",
+      "utterance": "凝渊叠满后能提速，配合极寒风暴可以控住艾琳并追上输出。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_6fc47a2b8efc51fd9217ec5d9a08cb41",
+        "utterance_id": "utterance_a2b437be-0045-4819-85ca-9ebc0aa98183"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·本局对手·91｜动作键 *-*-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100))))",
+      "utterance": "对手有艾琳突破百级，为主C装备凝渊，让其有机会追上艾琳。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_b82808ee8c3f59c796536cc79dc00bd4",
+        "utterance_id": "u_65a4c0cdab7f5cef81d5ca755c31f7b9"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·本局对手·91｜动作键 *-*-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100))))",
+      "utterance": "对手有艾琳突破百级，可以用凝渊加极寒风暴的组合进行针对。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_b82808ee8c3f59c796536cc79dc00bd4",
+        "utterance_id": "utterance_4209f87a-863a-4ac4-9002-f0db2ef16bb0"
+      },
+      "borrow_only": "可借鉴高等级敌方目标与装备的对应关系。原句未讲具体应对效果，极寒风暴也需要当前证据。"
+    },
+    {
+      "condition": "艾琳·极寒风暴·当前对手·92｜动作键 *-*-极寒风暴｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100 and not any(.装备列表, .名称 in [\"纯净苍穹\", \"炽热支配者\", \"机器头\"]))))",
+      "utterance": "极寒风暴有机会冻住艾琳，制造击杀机会。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_15c70b786da05698a0e499284f4f8e95",
+        "utterance_id": "u_8bd065f5239d5976804564f994554198"
+      }
+    },
+    {
+      "condition": "艾琳·极寒风暴·本局对手·92｜动作键 *-*-极寒风暴｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100 and not any(.装备列表, .名称 in [\"纯净苍穹\", \"炽热支配者\", \"机器头\"])))))",
+      "utterance": "对手有艾琳突破百级，装备极寒风暴能进行反制。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_bebd63537daf5cc3a409ef595bd063ab",
+        "utterance_id": "u_eee4858faabd55f39be51cd77458f267"
+      }
+    },
+    {
+      "condition": "韩信·磐石之心·当前对手·97｜动作键 *-*-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"韩信\" and .等级 >= 50)))",
+      "utterance": "磐石之心能限制韩信造成的单次高额伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_3d4d8a80c4805568838bc346793b64ea",
+        "utterance_id": "u_4858dcecfd315baa89ecd62e3e70b1b6"
+      }
+    },
+    {
+      "condition": "韩信·磐石之心·本局对手·97｜动作键 *-*-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"韩信\" and .等级 >= 100))))",
+      "utterance": "有对手的韩信突破百级，磐石之心能限制他造成的单次高额伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_dc8ea4b2cfbd5c079ee680baf3189c2a",
+        "utterance_id": "u_3a0a7a125def59ec84ef8c886a658397"
+      }
+    },
+    {
+      "condition": "韩信·炽热支配者·当前对手·98｜动作键 *-*-炽热支配者｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"韩信\" and .等级 >= 50)))",
+      "utterance": "对手韩信能打出高频控制，穿戴炽热支配者来进行反制！",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_c4af236324e256e0b6f04e154da636bd",
+        "utterance_id": "u_90d4c57ef68a5343a17bed7d1b1f52e3"
+      },
+      "borrow_only": "可借鉴穿戴收益，原句动作与本事件不同。"
+    },
+    {
+      "condition": "韩信·炽热支配者·本局对手·98｜动作键 *-*-炽热支配者｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"韩信\" and .等级 >= 100))))",
+      "utterance": "本场有韩信突破百级，给主C穿戴炽热支配者避免被控到死。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_6db60f3f7b335c31b60ed2f90314f3ec",
+        "utterance_id": "u_6c8e9db171bd584ea2c931d893c55ffd"
+      },
+      "borrow_only": "可借鉴穿戴收益，原句动作与本事件不同。"
+    },
+    {
+      "condition": "百里守约·磐石之心·当前对手·109｜动作键 *-*-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"百里守约\" and .等级 >= 50)))",
+      "utterance": "磐石之心能限制百里守约的单发伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_0186da2052dd5240b4399caad34fb2f1",
+        "utterance_id": "u_a73648f845f1555b8eff57f2c44b15b7"
+      }
+    },
+    {
+      "condition": "百里守约·磐石之心·本局对手·109｜动作键 *-*-磐石之心｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"百里守约\" and .等级 >= 100))))",
+      "utterance": "有对手的守约突破百级，磐石之心能限制他的单发狙击伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_b3da12b06fad5e74bfab3d00756f5591",
+        "utterance_id": "u_c6e741ae4048561b9d512da77b87b98b"
+      }
+    },
+    {
+      "condition": "静谧之铃·纯净苍穹·当前对手·197｜动作键 *-*-纯净苍穹｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"频繁施法\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, any(.装备列表, .名称 == \"静谧之铃\"))))",
+      "utterance": "纯净苍穹能周期性清除静谧之铃施加的禁止回蓝debuff。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_ed2fa0ceb0ba5f1cb62e8b502ed1e84d",
+        "utterance_id": "u_4b8045426d97566fbd9402e8cb5ffceb"
+      }
+    },
+    {
+      "condition": "静谧之铃·纯净苍穹·本局对手·197｜动作键 *-*-纯净苍穹｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"频繁施法\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, any(.装备列表, .名称 == \"静谧之铃\")))))",
+      "utterance": "有对手出了静谧之铃，穿戴纯净苍穹以进行反制。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_b9699bfcf4ef52d9abe2989b06077355",
+        "utterance_id": "u_16657466912053f9afc1e98db0b95b69"
+      },
+      "borrow_only": "可借鉴穿戴收益，原句动作与本事件不同。"
+    },
+    {
+      "condition": "反伤重甲·征服之剑·当前对手·201｜动作键 *-*-征服之剑｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and (\"法师\" in 动作.目标英雄.标签 or \"射手\" in 动作.目标英雄.标签 )) and (对手 != nil and (any(对手.场上英雄列表, any(.装备列表, .名称 == \"反伤重甲\"))))",
+      "utterance": "给主C装备征服之剑，能反制对方的反伤重甲。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_678e78bdffe55c07950a42d4dcd232ab",
+        "utterance_id": "u_271703dc58a050ddbf51e07e3f8910c2"
+      }
+    },
+    {
+      "condition": "艾琳·反伤重甲·当前对手·237｜动作键 *-*-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 50)))",
+      "utterance": "前排装备反伤重甲，可以消耗敌方艾琳。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_d6b1e751164653f7a4f5ad64823db7a5",
+        "utterance_id": "u_cb68be6081df5291892021c0e64b481f"
+      }
+    },
+    {
+      "condition": "艾琳·反伤重甲·当前对手·237｜动作键 *-*-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 50)))",
+      "utterance": "前排装备反伤重甲，可以针对敌方艾琳。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_d6b1e751164653f7a4f5ad64823db7a5",
+        "utterance_id": "utterance_a091479c-a9ec-4101-bf8c-66f6591bdb78"
+      }
+    },
+    {
+      "condition": "艾琳·反伤重甲·本局对手·237｜动作键 *-*-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100))))",
+      "utterance": "本局有高等级艾琳，前排装备反伤重甲可以进行针对。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_0b29b6717637573aa93fbd144bdd29e6",
+        "utterance_id": "u_b410c7935d2d513cb3b174421760ad0b"
+      },
+      "borrow_only": "可借鉴先点出高等级对手和己方前排。原句用穿戴解释本事件且未说明实际应对效果。"
+    },
+    {
+      "condition": "韩信·机器头·当前对手·239｜动作键 *-*-机器头｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"韩信\" and .等级 >= 50)))",
+      "utterance": "为主C装备机器头，避免被韩信无限挑飞。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_5f919864ba515cba8acfd6d2f947f299",
+        "utterance_id": "u_fae572832c2a5d9e8502f553673d6f5b"
+      }
+    },
+    {
+      "condition": "韩信·机器头·本局对手·239｜动作键 *-*-机器头｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"韩信\" and .等级 >= 100))))",
+      "utterance": "有对手韩信突破百级，为主C装备机器头能避免被韩信无限挑飞。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_36651377a19151df98729574120cadd7",
+        "utterance_id": "u_9b5c2ff6ed82563a8cc9ed52cae62f95"
+      }
+    },
+    {
+      "condition": "反伤重甲·噬神之书·当前对手·238｜动作键 *-*-噬神之书｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and 动作.目标英雄.名称 in [\"艾琳\", \"嬴政\", \"安琪拉\"]) and (对手 != nil and (any(对手.场上英雄列表, any(.装备列表, .名称 == \"反伤重甲\"))))",
+      "utterance": "给{{动作.目标英雄.名称}}装备噬神之书，能反制对手的反伤重甲。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_561c2202bde95fffac79143d29ce838e",
+        "utterance_id": "u_2e76ab76030d5c23a3171b8aea6371bb"
+      }
+    },
+    {
+      "condition": "反伤重甲·噬神之书·本局对手·238｜动作键 *-*-噬神之书｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and 动作.目标英雄.名称 in [\"艾琳\", \"嬴政\", \"安琪拉\"]) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, any(.装备列表, .名称 == \"反伤重甲\")))))",
+      "utterance": "有对手出了反伤重甲，给{{动作.目标英雄.名称}}装备噬神之书进行反制。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_ae683db389175c8d9964030b83b262ce",
+        "utterance_id": "u_b33a62954f715163a86ea55abecd1c47"
+      }
+    },
+    {
+      "condition": "嬴政·反伤重甲·当前对手·241｜动作键 *-*-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"嬴政\" and .等级 >= 50)))",
+      "utterance": "前排穿戴反伤重甲可以反弹嬴政的多段飞剑，持续消耗他。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_889eca8bc11f5256a6714f2777d22589",
+        "utterance_id": "u_8e92c30de7f1516c83e3c9cbabb97c11"
+      }
+    },
+    {
+      "condition": "嬴政·反伤重甲·本局对手·241｜动作键 *-*-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"嬴政\" and .等级 >= 100))))",
+      "utterance": "本局有高等级嬴政，前排穿戴反伤重甲可以进行针对。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_ba7b265509965afa9c8b4c12a10300a6",
+        "utterance_id": "u_422d9117f6065c20893206bc04156d6e"
+      },
+      "borrow_only": "可借鉴先点出高等级对手和己方前排。原句用穿戴解释本事件且未说明实际应对效果。"
+    },
+    {
+      "condition": "命运图腾对局中将日渊转给非关键远程英雄｜动作键 *-*-日渊｜生效条件 对手 != nil and any(对手.场上衍生物列表, .名称 == \"命运图腾\") and 我方.主C != nil and 动作.原英雄.名称 == 我方.主C.名称 and 动作.目标英雄.名称 != 我方.主C.名称 and \"远程\" in 动作.目标英雄.标签",
+      "utterance": "非主C英雄穿戴日渊，有机会率先击败敌方命运图腾，避免主C暴毙。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_662bbae9a84b5ac285eeb4ded604be94",
+        "utterance_id": "u_4be771cc839d56bfacacb3d7953be9bb"
+      },
+      "borrow_only": "可借鉴因果组织，终稿须压到30字内。"
+    },
+    {
+      "condition": "命运图腾对局中将日渊转给非关键远程英雄｜动作键 *-*-日渊｜生效条件 对手 != nil and any(对手.场上衍生物列表, .名称 == \"命运图腾\") and 我方.主C != nil and 动作.原英雄.名称 == 我方.主C.名称 and 动作.目标英雄.名称 != 我方.主C.名称 and \"远程\" in 动作.目标英雄.标签",
+      "utterance": "让{{动作.目标英雄.名称}}穿戴日渊，替主C分摊击败命运图腾的风险。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_662bbae9a84b5ac285eeb4ded604be94",
+        "utterance_id": "u_64e371444398569d8787584f613bd686"
+      }
+    },
+    {
+      "condition": "把日渊转给已确认适用的远程主力｜动作键 *-*-日渊｜生效条件 动作.目标英雄.名称 in [\"公孙离\", \"敖隐\"]",
+      "utterance": "把日渊转给{{动作.目标英雄.名称}}，普攻可额外攻击两名敌人。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_cc2ecf57ae995848bb6ab756563eac46",
+        "utterance_id": "u_c0b75eaeaa135afb9222496181623341"
+      }
+    },
+    {
+      "condition": "驱雷针对猪八戒·当前对手｜动作键 *-*-驱雷｜生效条件 对手 != nil and (any(对手.场上英雄列表, .名称 == \"猪八戒\" and .等级 >= 50))",
+      "utterance": "驱雷按最大生命值百分比造成伤害，克制猪八戒这类高血量英雄。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_fce767058b605c35ab27fb6ed19f48cb",
+        "utterance_id": "u_7e1be55920e3582299ca325bfbc30d1d"
+      }
+    },
+    {
+      "condition": "驱雷针对猪八戒·本局对手｜动作键 *-*-驱雷｜生效条件 any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"猪八戒\" and .等级 >= 100)))",
+      "utterance": "有对手养出了百级猪八戒，可以用驱雷进行针对。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_01bbdf5323c45218b33853b2ffeb6201",
+        "utterance_id": "u_df692ba74e30582d889735e3e7b3fb2a"
+      },
+      "borrow_only": "可借鉴先点出对手及其等级。原句没有讲清应对效果；当前证据须能解释装备怎样影响这项威胁。"
+    },
+    {
+      "condition": "向米莱狄转移法源之杯｜动作键 米莱狄-*-法源之杯｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "把法源之杯转给米莱狄，持续回蓝有助于她召唤机械仆从。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_77af02af0a2f5a91b5c36bf203c0a07f",
+        "utterance_id": "u_8950d307e26a53348484ac177eba5aab"
+      }
+    },
+    {
+      "condition": "法源之杯转给朵莉亚｜动作键 朵莉亚-*-法源之杯｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "法源之杯每秒回蓝让朵莉亚频繁开大，帮队友回血回蓝。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_aa4fc54b34665483984114ac76a48393",
+        "utterance_id": "utterance_2c6ad680-10e4-4657-bbd3-c89a7c149101"
+      }
+    },
+    {
+      "condition": "法源之杯转给安琪拉｜动作键 安琪拉-*-法源之杯｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "法源之杯转给安琪拉，持续回蓝能加快她释放范围技能。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_bf604ea0f51f562487ebceba98ea4a1a",
+        "utterance_id": "u_dc144a433cb75564983c11c51b385523"
+      }
+    },
+    {
+      "condition": "将虚无法杖转给安琪拉或海诺｜动作键 *-*-虚无法杖｜生效条件 我方.阵容名称 == \"整备日落海\" and (动作.目标英雄.名称 in [\"安琪拉\", \"海诺\"])",
+      "utterance": "虚无法杖提供的法穿，让{{动作.目标英雄.名称}}的技能伤害更有效。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_10601529ad2c57bcbf3f5141b6af6446",
+        "utterance_id": "utterance_27d9594b-94f0-4e54-950a-2064678134df"
+      }
+    },
+    {
+      "condition": "把名刀·司命转给指定英雄｜动作键 *-*-名刀·司命｜生效条件 我方.阵容名称 == \"整备日落海\" and (动作.目标英雄.名称 in [\"安琪拉\", \"露娜\", \"艾琳\"])",
+      "utterance": "名刀·司命让{{动作.目标英雄.名称}}首次受致命伤时无敌，有机会继续输出。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_8e6e95b6-cb06-4ed0-a07e-db74cc1f56d9",
+        "utterance_id": "utterance_e91b409c-8317-4dc3-9a57-f9a4e4b29aa7"
+      }
+    },
+    {
+      "condition": "整备日落海：转移装备 · 朵莉亚-魔律之刃｜动作键 朵莉亚-*-魔律之刃｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "魔律之刃概率触发双重施法，让朵莉亚连续提供治疗与回蓝。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_dfdee093-3ac0-4483-b0b8-92805b136d6f",
+        "utterance_id": "utterance_4c3fdfee-e19b-44eb-94c9-35895f563f09"
+      }
+    },
+    {
+      "condition": "整备日落海：转移装备 · 安琪拉-魔律之刃｜动作键 安琪拉-*-魔律之刃｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "魔律之刃让安琪拉有概率连续施法两次，加快清场速度。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_d296b295-a88f-459f-b59a-d4c7d963c906",
+        "utterance_id": "utterance_8d5110fb-f1fe-4d13-9f9b-7d67104f2aa5"
+      }
+    },
+    {
+      "condition": "整备日落海：转移装备 · 安琪拉-贤者之书｜动作键 安琪拉-*-贤者之书｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "贤者之书减少法力上限，让安琪拉更快开大。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_bc155f92-3684-45f4-8808-5a2e63f3cd3f",
+        "utterance_id": "utterance_0fbfb6e8-6af1-4dc0-97c4-47f980625895"
+      }
+    },
+    {
+      "condition": "整备日落海：转移装备 · 安琪拉-炽热支配者｜动作键 安琪拉-*-炽热支配者｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "炽热支配者提供免控，防止安琪拉大招被打断。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_0acbcdab-ec38-4859-ab85-2f108b6bc43f",
+        "utterance_id": "utterance_a8ae0b40-0a6a-4e72-8567-17d01fc051c1"
+      }
+    },
+    {
+      "condition": "整备日落海：转移装备 · 雅典娜-不死鸟之眼｜动作键 雅典娜-*-不死鸟之眼｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "不死鸟之眼强化雅典娜护盾效果与生命恢复。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_321642f9-fd18-41be-a910-70b6ccfb1d89",
+        "utterance_id": "utterance_bcf7d4c0-f124-4257-97fb-20a5ca57662e"
+      }
+    },
+    {
+      "condition": "整备日落海：转移装备 · 安琪拉-霸者重铠｜动作键 安琪拉-*-霸者重铠｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "霸者重铠提供的高血量减伤能让安琪拉防止被刺客秒杀。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_596579fa-05eb-4f83-bf20-b1c3c1c782e8",
+        "utterance_id": "utterance_46eb9563-9900-496d-b27b-62bf092091f7"
+      },
+      "borrow_only": "可借鉴耐久装备降低被突进秒杀的风险；原条件未证明能防止秒杀。"
+    },
+    {
+      "condition": "整备日落海：转移装备 · 雅典娜-霸者重铠｜动作键 雅典娜-*-霸者重铠｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "霸者重铠的高血量减伤让有护盾的雅典娜在前排抗伤更稳。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_561de023-4dc6-4fbe-87d9-43ddad4723d5",
+        "utterance_id": "utterance_50a04d4f-315c-4141-9e9d-8bf7b5800444"
+      }
     }
   ],
   "解释为何选择天赋": [
@@ -374,6 +2052,154 @@
     {
       "condition": "常小娥走灵活四人组，选择绝对领域。还未升6级，当前计划运营至6级，已有阵容尚须保血，棋手减伤有助于争取启动时间。",
       "utterance": "绝对领域可以帮咱们提高容错、稳住血线，平安到6级启动！"
+    },
+    {
+      "condition": "选择命运图腾针对司空震·当前对手｜动作键 命运图腾｜生效条件 (count(我方.场上英雄列表, .阵营 == \"大河流域\") >= 2) and (对手 != nil and (对手.主C != nil and 对手.主C.名称 == \"司空震\" and 对手.主C.等级 >= 100))",
+      "utterance": "司空震的开局全场伤害若击败命运图腾，会被直接消灭。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_cb76df4270b55ac3a39ac4b60015ad9b",
+        "utterance_id": "u_9a33a45b29345ad0b00955d57fe0f776"
+      }
+    },
+    {
+      "condition": "选择命运图腾针对司空震·本局对手｜动作键 命运图腾｜生效条件 (count(我方.场上英雄列表, .阵营 == \"大河流域\") >= 2) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (.主C != nil and .主C.名称 == \"司空震\" and .主C.等级 >= 100)))",
+      "utterance": "有对手在培养司空震,选择命运图腾能进行有效针对。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_9d8831a1d5a35e8c81f36793b8208acc",
+        "utterance_id": "u_5118b52298de53a3a3e19db0eaceede5"
+      }
+    },
+    {
+      "condition": "反伤重甲·微弱优势,强者恒强·本局对手·202｜动作键 *｜生效条件 (我方.主C != nil and 动作.选中.名称 in [\"微弱优势\", \"强者恒强\"]) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, any(.装备列表, .名称 == \"反伤重甲\")))))",
+      "utterance": "有对手出了反伤重甲，可以选择{{动作.选中.名称}}进行反制。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_9fa6b44f2d7c5cb7aeabe8e392749239",
+        "utterance_id": "u_7c934251cd06539da2aaea002c8de13c"
+      }
+    },
+    {
+      "condition": "解释为何选择微弱优势｜动作键 微弱优势｜源组未另设条件",
+      "utterance": "选择微弱优势为主C提供吸血，提升续航并应对反伤。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "group_676b7734-7eb7-48bb-b317-40f160f70fc5",
+        "utterance_id": "utterance_f03edd75-97aa-48ad-85da-850154f8ecd1"
+      }
+    },
+    {
+      "condition": "解释为何选择强者恒强｜动作键 强者恒强｜源组未另设条件",
+      "utterance": "选择强者恒强为主C提供吸血，提升续航并应对反伤。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "group_f7302330-1f76-4975-8813-b9cde5640b8a",
+        "utterance_id": "utterance_a85f0597-870d-479e-9e0a-3b30e386ba0c"
+      }
+    },
+    {
+      "condition": "整备日落海：选择天赋 · 定向传输｜动作键 定向传输｜生效条件 我方.阵容名称 == \"整备日落海\" and none(我方.天赋列表, .名称 == \"能量改造\")",
+      "utterance": "给日落海主C最多的装备，定向传输能让他高优获得核心的临时等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_ee0aae2b5cef5a55bdf332a57a8ab12a",
+        "utterance_id": "u_ff9e67759ce95d65bfaba671f02f20da"
+      },
+      "borrow_only": "可借鉴因果组织，终稿须压到30字内。"
+    },
+    {
+      "condition": "整备日落海：选择天赋 · 能量汲取｜动作键 能量汲取｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "能量汲取能让核心获得出售的场上英雄等级，可以更放心的变阵。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_9c0a2c779a4d5e27b54cda0086a26bcf",
+        "utterance_id": "u_ba184f975cfb57479cfee9a131973aa6"
+      }
+    },
+    {
+      "condition": "整备日落海：选择天赋 · 能量汲取｜动作键 能量汲取｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "能量汲取能让核心获得出售的场上英雄等级，打出位的英雄放心卖。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_9c0a2c779a4d5e27b54cda0086a26bcf",
+        "utterance_id": "u_84a113f482755433999eb1e50c66a625"
+      }
+    },
+    {
+      "condition": "整备日落海：选择能量改造｜动作键 能量改造｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "能量改造将核心等级转换为触发登场整备次数，结合高收益的登场整备效果能飞速提升战力！",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_3d2114cfb65252f2ab5efd187108528a",
+        "utterance_id": "u_8cc9a9eb559a50efa9476277c75d728a"
+      },
+      "borrow_only": "可借鉴因果组织，终稿须压到30字内，可借鉴联动关系，按现行用词写全触发的效果。"
+    },
+    {
+      "condition": "场上米莱狄与升格｜动作键 升格｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.场上英雄列表, .名称 == \"米莱狄\"))",
+      "utterance": "升格让机械仆从存活8秒后变成米莱狄，从而形成召唤循环。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_d654a9ebb6f45ddc9bcc2cd3f1a875e7",
+        "utterance_id": "u_56f419cda056549f95799bfa5ab01a58"
+      }
+    },
+    {
+      "condition": "整备日落海选择智能装甲｜动作键 智能装甲｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "智能装甲提供的日落海专属装备非常强，还能额外触发装备者整备。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_b407951b6eac536c905b67ed6ea30732",
+        "utterance_id": "u_0ba047f4df7f562ca0e8b71ac2657859"
+      }
+    },
+    {
+      "condition": "整备日落海选择积极整备｜动作键 积极整备｜生效条件 我方.阵容名称 == \"整备日落海\" and count(我方.场上英雄列表, \"整备\" in .关键词) >= 3",
+      "utterance": "我们的整备英雄多，很容易获得积极整备提供的强力日落海专属装备。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_a01ce346839c5426afffe62793be87a7",
+        "utterance_id": "u_6772951952ef5d41b9ec8caf88b0b7b6"
+      },
+      "borrow_only": "可借鉴因果组织，终稿须压到30字内。"
+    },
+    {
+      "condition": "整备日落海：选择扩编高峰｜动作键 扩编高峰｜生效条件 我方.阵容名称 == \"整备日落海\" and count(我方.场上英雄列表, .阵营 == \"日落海\") >= 3 and none(我方.天赋列表, .名称 == \"能量改造\")",
+      "utterance": "扩编高峰可花能量买位置，能多上提升核心等级的英雄。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_586c90a841305de6ba5f37317d179ec0",
+        "utterance_id": "u_76ea723c9fa6520b8192999c8669dcb7"
+      }
+    },
+    {
+      "condition": "整备日落海：选择人才市场 · 缺朵莉亚或安琪拉｜动作键 人才市场｜生效条件 我方.阵容名称 == \"整备日落海\" and 我方.等级 == 3 and (none(我方.场上英雄列表, .名称 == \"朵莉亚\") or none(我方.场上英雄列表, .名称 == \"安琪拉\")) and count(我方.场上英雄列表, .阵营 == \"日落海\") >= 3",
+      "utterance": "人才市场提供3次最高品阶英雄三选一的机会，能让阵容快速成型。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_9125e61ca8065ea783c7de30d34db2df",
+        "utterance_id": "u_4b927ea738ba51f49348cf469bdb6269"
+      }
+    },
+    {
+      "condition": "整备日落海：选择人才市场 · 缺海诺｜动作键 人才市场｜生效条件 我方.阵容名称 == \"整备日落海\" and none(我方.场上英雄列表, .名称 == \"海诺\") and count(我方.场上英雄列表, .阵营 == \"日落海\") >= 3",
+      "utterance": "人才市场提供3次最高品阶英雄三选一的机会，能让阵容快速成型。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_3ccdcca2-be1b-46f4-aa30-00a2506b896d",
+        "utterance_id": "utterance_6266d723-d1f0-445d-996f-12cff2a7babd"
+      }
+    },
+    {
+      "condition": "解释为何选择能量改造｜动作键 能量改造｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.场上英雄列表, .名称 == \"韩信\") or any(我方.手牌列表, .名称 == \"韩信\"))",
+      "utterance": "能量改造可以高频触发整备，从而和韩信效果联动让他飞速升级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_5be848a6-8182-4a54-8633-222eb697c7ad",
+        "utterance_id": "utterance_a0254e22-9c91-4ba0-8883-a842f0c79054"
+      },
+      "borrow_only": "可借鉴联动关系，按现行用词写全触发的效果。"
     }
   ],
   "解释为何选择效果牌": [
@@ -396,6 +2222,79 @@
     {
       "condition": "选择精密协作时场上只有1名英雄。之后对该英雄使用且当时仍为单人场，指定和随机的两次加级才都给他。",
       "utterance": "场上只有1名英雄时，精密协作可以对TA生效两次！"
+    },
+    {
+      "condition": "整备阵容选择整备高手｜动作键 整备高手｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "整备高手有较大概率让我们找到需要的日落海整备英雄。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_4aa94add048955648b9bd2625338c303",
+        "utterance_id": "u_244b41ba76f35f1789b2d293d7621d3a"
+      }
+    },
+    {
+      "condition": "日落海整备选择征召令｜动作键 日落海征召令｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "选择日落海征召令有较大概率获得我们需要的英雄牌。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_ff8e6dc439cf52f79700a35fb48f6d71",
+        "utterance_id": "u_a33e21accb985b4ba0976672f590e203"
+      }
+    },
+    {
+      "condition": "解释为何选择临阵磨枪｜动作键 临阵磨枪｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "阵容的整备英雄与联动较多，临阵磨枪非常合适。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_7e4afd08-8b94-457c-8efd-4f9767899f38",
+        "utterance_id": "utterance_4799cf60-1a31-4c5b-8d79-1d781150e2eb"
+      }
+    },
+    {
+      "condition": "解释为何选择全军动员｜动作键 全军动员｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "全军动员能立即触发所有整备效果，非常适合我们的打法。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_7d221680-7134-447a-898d-d52c01c9bb54",
+        "utterance_id": "utterance_3a62b4b8-0929-4090-8960-a9e6882f7173"
+      }
+    },
+    {
+      "condition": "解释为何选择唤醒｜动作键 唤醒｜生效条件 我方.阵容名称 == \"整备日落海\" and ((any(我方.场上英雄列表, .名称 == \"露娜\") or any(我方.手牌列表, .卡牌类型 == \"英雄\" and .名称 == \"露娜\")))",
+      "utterance": "唤醒可以触发露娜的效果，从而触发2个英雄的整备效果。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_70977237-a90e-40a6-ae63-b88c55e52afa",
+        "utterance_id": "utterance_6c1d3226-9283-4067-8fc5-4cb83a4766ea"
+      }
+    },
+    {
+      "condition": "解释为何选择集体唤醒｜动作键 集体唤醒｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "集体唤醒能触发场上所有英雄登场效果，可以配合露娜打出联动。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_7bffe8cf-3a9e-4c1f-8b0c-648bce92935d",
+        "utterance_id": "utterance_d3c844f3-56bf-40fe-9593-adbb17a8b359"
+      }
+    },
+    {
+      "condition": "解释为何选择远洋宝藏｜动作键 远洋宝藏｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "远洋宝藏可以提供一件强力日落海专属装备，非常适合阵容。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_dd2e27c9-b959-448f-90cf-7e6a6ed7ca55",
+        "utterance_id": "utterance_b0327ec5-c978-4b7a-befb-132b9a814881"
+      }
+    },
+    {
+      "condition": "解释为何选择效果牌｜动作键 *｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.天赋列表, .名称 == \"能量改造\"))",
+      "utterance": "韩信能联动能量改造频繁触发整备飞速升级，传承可以把韩信等级分给队友，提高阵容整体强度。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_6627b2e9-06bc-49db-b92d-f84d14e05e9b",
+        "utterance_id": "utterance_66a0d488-b7e7-4a43-b311-56674c81490e"
+      },
+      "borrow_only": "可借鉴因果组织，终稿须压到30字内，可借鉴联动关系，按现行用词写全触发的效果。"
     }
   ],
   "解释为何选择棋手技能": [
@@ -412,6 +2311,197 @@
     {
       "condition": "三分登场阵容在英雄候选中选择貂蝉，可补法系输出并为三分队友提供登场加级。",
       "utterance": "貂蝉是阵容的法系输出，登场还能为队友提升等级。"
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 安琪拉｜动作键 安琪拉｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "安琪拉技能持续攻击路径上的敌人，是阵容的强力群体输出。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_0e29d517433e5102873d125e8fe994ef",
+        "utterance_id": "utterance_0f9ebe20-b243-4a8b-9910-04fdc1567d3d"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 安琪拉｜动作键 安琪拉｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "安琪拉可以作为阵容的主力输出，其整备效果还能为核心提供成长。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_0e29d517433e5102873d125e8fe994ef",
+        "utterance_id": "utterance_36cc2394-279d-461a-ac8d-fed1a3e4ab26"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 朵莉亚｜动作键 朵莉亚｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "朵莉亚能让队友触发整备效果时提升英雄和核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_e6e0ab9b86585ee28928379d173e93c3",
+        "utterance_id": "utterance_e958c915-afba-4703-8a6d-27ab6b4ba8ae"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 朵莉亚｜动作键 朵莉亚｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "朵莉亚技能可以为其他友军回蓝，帮助他们快速释放技能。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_e6e0ab9b86585ee28928379d173e93c3",
+        "utterance_id": "utterance_43130746-cb3d-4f77-9588-8e1444fa1843"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 亚连｜动作键 亚连｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "亚连的整备能提升装备最多的己方英雄等级，加快主C成长。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_06ba3d1c3cb851968acef655d8cf0538",
+        "utterance_id": "utterance_33cdb472-5e61-4183-9a90-d62177710b0f"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 亚连｜动作键 亚连｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "前排亚连的整备效果可以提升核心等级，提升战力。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_06ba3d1c3cb851968acef655d8cf0538",
+        "utterance_id": "utterance_0e0fdf43-0a4a-4cc0-8222-d51bc89c6f9f"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 海诺｜动作键 海诺｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "海诺可加速核心等级成长，培养后还能担任法术主C。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_161fec5e7b9f50ebb7d801aa0898aca8",
+        "utterance_id": "utterance_7d5a5f96-92b8-4813-ab32-393a237ff65a"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 海诺｜动作键 海诺｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "海诺能让核心每次提升等级时额外再升一级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_161fec5e7b9f50ebb7d801aa0898aca8",
+        "utterance_id": "utterance_f78b12a0-1045-4c20-8d43-aa650c0de7e7"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 亚瑟｜动作键 亚瑟｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "亚瑟上场后，只要使用日落海英雄牌就能提升核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_b7faee9ed36751c5b9ee4a02b3275bcc",
+        "utterance_id": "utterance_a5ec481f-2f34-4ee5-9f7f-00addb8ea8a4"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 狂铁｜动作键 狂铁｜生效条件 我方.阵容名称 == \"整备日落海\" and (对局.当前回合数 <= 3)",
+      "utterance": "狂铁前期战斗力强，整备还能提升核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_5a9f64af421354ea816054af347d3692",
+        "utterance_id": "utterance_b6819a20-50e6-47ef-8c28-0c1bcf7e6cdf"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 牛魔｜动作键 牛魔｜生效条件 我方.阵容名称 == \"整备日落海\" and (对局.当前回合数 <= 3)",
+      "utterance": "牛魔可作为过渡前排，取胜还能获得1点能量。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_c52c9fe80583578c90f245b6c0325a85",
+        "utterance_id": "utterance_65826ca9-6031-41e5-8a11-7f8c71d2a204"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 弈星｜动作键 弈星｜生效条件 我方.阵容名称 == \"整备日落海\" and (对局.当前回合数 <= 3)",
+      "utterance": "棋手升级时弈星能提供额外经验，非常适合我们快速升级的打法。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_c0261b11b94d5ad28f04b514b38e8369",
+        "utterance_id": "utterance_8db61795-47b1-4267-8383-53f269327cdb"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 雅典娜｜动作键 雅典娜｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "雅典娜能凭护盾站场，是很强力的前排。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_a5f1c99673035c98bef54089b8b65bc1",
+        "utterance_id": "utterance_6299cf39-506e-4705-a012-63e334bc42a8"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 露娜｜动作键 露娜｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "露娜登场提升核心等级，还能触发场上英雄的整备效果。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_3808f5055548589f810ed5ff91d3df00",
+        "utterance_id": "utterance_3a47ab12-07f5-463b-8f20-d7ecdc9eaa8a"
+      }
+    },
+    {
+      "condition": "整备日落海：选择英雄 · 露娜｜动作键 露娜｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "露娜有闪现对后排威胁大，在遇到强力后排时可以考虑当主C。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_3808f5055548589f810ed5ff91d3df00",
+        "utterance_id": "utterance_e84ada77-5cdc-48c3-9eec-37b899bc7875"
+      }
+    },
+    {
+      "condition": "解释为何选择露娜｜动作键 露娜｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.天赋列表, .名称 == \"能量改造\"))",
+      "utterance": "能量改造能频繁触发露娜登场，每次登场还能触发2个英雄的整备！",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_808ef11d-897e-4d40-a6d4-8290703c8dfc",
+        "utterance_id": "utterance_8106f42e-f701-479b-ae1b-8e118fb77589"
+      },
+      "borrow_only": "可借鉴联动关系，按现行用词写全触发的效果。"
+    },
+    {
+      "condition": "整备日落海：选择米莱狄｜动作键 米莱狄｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "米莱狄在面对清场弱的对手时很有用，整备还能提升核心等级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_6a1d0f73657052148d1f96708ede5ab2",
+        "utterance_id": "utterance_d2a49ff3-1811-496b-ab05-22df321daa12"
+      }
+    },
+    {
+      "condition": "解释为何选择韩信｜动作键 韩信｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.天赋列表, .名称 == \"能量改造\"))",
+      "utterance": "能量改造能频繁触发整备，可以和韩信效果联动快速升级。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_3fd4ac2b-ca11-4534-9d24-112073e65550",
+        "utterance_id": "utterance_c22aeabd-54ff-4db9-b3a1-2ba1bceee9e6"
+      },
+      "borrow_only": "可借鉴联动关系，按现行用词写全触发的效果。"
+    },
+    {
+      "condition": "整备日落海：选择太乙真人｜动作键 太乙真人｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "太乙真人无阵营，不分核心等级，还能给主C提供复生。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_a652de02edda5f9d88473626ad9dee18",
+        "utterance_id": "utterance_149dc485-04c8-427e-bb00-b25210910bab"
+      }
+    },
+    {
+      "condition": "解释为何选择艾琳｜动作键 艾琳｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "艾琳100级后能绕场攻击，风筝能力强，非常克制近战主C阵容。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_83bd4c71-ba4f-4ce9-a8f0-59aee9400d72",
+        "utterance_id": "utterance_905a4987-3f1d-45e9-b13f-d9563b7d2e2a"
+      }
+    },
+    {
+      "condition": "解释为何选择马可波罗｜动作键 马可波罗｜生效条件 我方.阵容名称 == \"整备日落海\" and (我方.当前人口 < 我方.人口上限 and 对局.当前回合数 < 8)",
+      "utterance": "马可战力强，登场还能给核心升级，非常适合过渡使用。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_0703fd39-45a7-4c47-ba93-ac943c18257b",
+        "utterance_id": "utterance_481796d2-8df5-4b26-b7d1-e4ea74106f0d"
+      }
     }
   ],
   "解释为何铸造装备": [
@@ -430,6 +2520,283 @@
     {
       "condition": "苏烈已上阵并在前排承担伤害，为他铸造凝渊。受击才累积额外暴击率，无需假设已经叠满。",
       "utterance": "凝渊让穿戴者在受击时提升暴击率，很适合苏烈这种抗伤英雄。"
+    },
+    {
+      "condition": "海月·名刀·司命·当前对手·25｜动作键 *-*-名刀·司命｜生效条件 (我方.最高等级英雄 != nil and 动作.目标英雄.名称 == 我方.最高等级英雄.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"海月\" and .等级 >= 50)))",
+      "utterance": "名刀能帮{{动作.目标英雄.名称}}挡下海月牺牲的高额伤害。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_3035a04a12d65b01a51e7516ec73509b",
+        "utterance_id": "u_2b0fb85c6b805e9786f7b56d9087d271"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·当前对手·91｜动作键 *-*-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100)))",
+      "utterance": "凝渊叠满后能提速，帮主力追上的艾琳。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_20d5fb66a6e05a068d3f4ccb05a3c6c6",
+        "utterance_id": "u_d0f6c9f7a63a57b797ad8ee51cdbd9c0"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·当前对手·91｜动作键 *-*-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100)))",
+      "utterance": "凝渊叠满后能提速，配合极寒风暴可以控住艾琳并追上输出。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_20d5fb66a6e05a068d3f4ccb05a3c6c6",
+        "utterance_id": "utterance_d9078d18-eb0c-41f5-b8a0-3e2600e9aa36"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·本局对手·91｜动作键 *-*-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100))))",
+      "utterance": "对手有艾琳突破百级，为主C装备凝渊，让其有机会追上艾琳。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_cb78fbbe0e65519da647d6c4bf6dbc6c",
+        "utterance_id": "u_08dac9eb6c1858cabbe5e8b22081a6df"
+      }
+    },
+    {
+      "condition": "艾琳·凝渊·本局对手·91｜动作键 *-*-凝渊｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"近战\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100))))",
+      "utterance": "对手有艾琳突破百级，可以用凝渊加极寒风暴的组合进行针对。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_cb78fbbe0e65519da647d6c4bf6dbc6c",
+        "utterance_id": "utterance_5ded03e7-0287-4832-a748-d7b62b0ba41a"
+      },
+      "borrow_only": "可借鉴高等级敌方目标与装备的对应关系。原句未讲具体应对效果，极寒风暴也需要当前证据。"
+    },
+    {
+      "condition": "艾琳·极寒风暴·当前对手·92｜动作键 *-*-极寒风暴｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100 and not any(.装备列表, .名称 in [\"纯净苍穹\", \"炽热支配者\", \"机器头\"]))))",
+      "utterance": "极寒风暴有机会冻住艾琳，制造击杀机会。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_5d7f25879d54571bbcf13359f3d9149a",
+        "utterance_id": "u_0e3a165710ba5f31b406a68c44def5d9"
+      }
+    },
+    {
+      "condition": "艾琳·极寒风暴·本局对手·92｜动作键 *-*-极寒风暴｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100 and not any(.装备列表, .名称 in [\"纯净苍穹\", \"炽热支配者\", \"机器头\"])))))",
+      "utterance": "对手有艾琳突破百级，装备极寒风暴能进行反制。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_5afdd5eb5bef56fdb328147d6ba6c57e",
+        "utterance_id": "u_43ae4644dcb156a18ac0b52a590331bc"
+      }
+    },
+    {
+      "condition": "韩信·炽热支配者·当前对手·98｜动作键 *-*-炽热支配者｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"韩信\" and .等级 >= 50)))",
+      "utterance": "对手韩信能打出高频控制，穿戴炽热支配者来进行反制！",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_0cde7d55612e59878317ed7dc33c6232",
+        "utterance_id": "u_3c86ece82e2154a685a588464ea5606a"
+      },
+      "borrow_only": "可借鉴穿戴收益，原句动作与本事件不同。"
+    },
+    {
+      "condition": "韩信·炽热支配者·本局对手·98｜动作键 *-*-炽热支配者｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"韩信\" and .等级 >= 100))))",
+      "utterance": "本场有韩信突破百级，给主C穿戴炽热支配者避免被控到死。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_a43d6282e90a56a181e78dbee828e657",
+        "utterance_id": "u_a359de6fb39d570dad256ae6becb111c"
+      },
+      "borrow_only": "可借鉴穿戴收益，原句动作与本事件不同。"
+    },
+    {
+      "condition": "静谧之铃·纯净苍穹·当前对手·197｜动作键 *-*-纯净苍穹｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"频繁施法\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, any(.装备列表, .名称 == \"静谧之铃\"))))",
+      "utterance": "纯净苍穹能周期性清除静谧之铃施加的禁止回蓝debuff。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_914dc6d80ed159b7a1c2c5a0037914a3",
+        "utterance_id": "u_847e37a76a1354aa91fb8ce72e55734a"
+      }
+    },
+    {
+      "condition": "静谧之铃·纯净苍穹·本局对手·197｜动作键 *-*-纯净苍穹｜生效条件 (我方.主C != nil and 动作.目标英雄.名称 == 我方.主C.名称 and \"频繁施法\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, any(.装备列表, .名称 == \"静谧之铃\")))))",
+      "utterance": "有对手出了静谧之铃，穿戴纯净苍穹以进行反制。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_842e993ec3155e4b80687932875e143a",
+        "utterance_id": "u_1ae310d3a8ab5b298dfaa134069a51fa"
+      },
+      "borrow_only": "可借鉴穿戴收益，原句动作与本事件不同。"
+    },
+    {
+      "condition": "艾琳·反伤重甲·当前对手·237｜动作键 *-*-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 50)))",
+      "utterance": "前排装备反伤重甲，可以消耗敌方艾琳。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_cae8d1bde91f5c96b53ef23014fb3097",
+        "utterance_id": "u_273213dee59e5cc7922986d58478f9e3"
+      }
+    },
+    {
+      "condition": "艾琳·反伤重甲·当前对手·237｜动作键 *-*-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 50)))",
+      "utterance": "前排装备反伤重甲，可以针对敌方艾琳。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_cae8d1bde91f5c96b53ef23014fb3097",
+        "utterance_id": "utterance_1fe490f6-808b-42a8-9d7a-17907058215c"
+      }
+    },
+    {
+      "condition": "艾琳·反伤重甲·本局对手·237｜动作键 *-*-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"艾琳\" and .等级 >= 100))))",
+      "utterance": "本局有高等级艾琳，前排装备反伤重甲可以进行针对。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_e89ab5c7c46a5e509bd552dac9d8973f",
+        "utterance_id": "u_f79fbbaae2335e7f94f93c6d212420b7"
+      },
+      "borrow_only": "可借鉴先点出高等级对手和己方前排。原句用穿戴解释本事件且未说明实际应对效果。"
+    },
+    {
+      "condition": "嬴政·反伤重甲·当前对手·241｜动作键 *-*-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (对手 != nil and (any(对手.场上英雄列表, .名称 == \"嬴政\" and .等级 >= 50)))",
+      "utterance": "前排穿戴反伤重甲可以反弹嬴政的多段飞剑，持续消耗他。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_2b64d34e38a85a5a8d485ae33254246f",
+        "utterance_id": "u_4e30320d8ee656e78b767ed2aa473873"
+      }
+    },
+    {
+      "condition": "嬴政·反伤重甲·本局对手·241｜动作键 *-*-反伤重甲｜生效条件 (\"前排\" in 动作.目标英雄.标签) and (any(对局.玩家列表, .是否存活 and .排名 != 我方.排名 and (any(.场上英雄列表, .名称 == \"嬴政\" and .等级 >= 100))))",
+      "utterance": "本局有高等级嬴政，前排穿戴反伤重甲可以进行针对。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_f5c65fcddd17523a9e1978121a6fe104",
+        "utterance_id": "u_5ff117d1b592569aabd6ff1ac3fa5a8e"
+      },
+      "borrow_only": "可借鉴先点出高等级对手和己方前排。原句用穿戴解释本事件且未说明实际应对效果。"
+    },
+    {
+      "condition": "命运图腾对局中为非关键远程英雄铸成日渊｜动作键 *-*-日渊｜生效条件 对手 != nil and any(对手.场上衍生物列表, .名称 == \"命运图腾\") and 我方.主C != nil and 动作.目标英雄.名称 != 我方.主C.名称 and \"远程\" in 动作.目标英雄.标签",
+      "utterance": "为{{动作.目标英雄.名称}}铸造日渊，有机会率先击败命运图腾，防止主C暴毙。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_5389224f23525595b1368beeae07493d",
+        "utterance_id": "u_55a6d45fb8b3508abc3ef34fbb92d2cf"
+      }
+    },
+    {
+      "condition": "为已确认适用的远程主力铸造日渊｜动作键 *-*-日渊｜生效条件 动作.目标英雄.名称 in [\"公孙离\", \"敖隐\"]",
+      "utterance": "把日渊转给{{动作.目标英雄.名称}}，普攻可额外攻击两名敌人。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_7324e2af3b2d5b5c941e061db3ebfd05",
+        "utterance_id": "utterance_28a266e1-17bf-43d5-9cbb-cdea5726599b"
+      },
+      "borrow_only": "可借鉴穿戴收益，原句动作与本事件不同。"
+    },
+    {
+      "condition": "为米莱狄铸造法源之杯｜动作键 米莱狄-*-法源之杯｜生效条件 我方.阵容名称 == \"整备日落海\" and (动作.原装备.名称 != \"\")",
+      "utterance": "为米莱狄铸造法源之杯，持续回蓝有助于她召唤机械仆从。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_e686af62ad3852128b2d0fd566faa05a",
+        "utterance_id": "u_f44ff8349e4e50718ce00969afef3d72"
+      }
+    },
+    {
+      "condition": "日落海整备为朵莉亚铸造魔律之刃｜动作键 朵莉亚-*-魔律之刃｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "魔律之刃概率触发双重施法，让朵莉亚连续提供治疗与回蓝。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_201dd9859fec531bb44841bb5d928e37",
+        "utterance_id": "utterance_4a7a6523-3de3-4b73-a724-90cdc5015e58"
+      }
+    },
+    {
+      "condition": "日落海整备为安琪拉铸造魔律之刃｜动作键 安琪拉-*-魔律之刃｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "魔律之刃让安琪拉有概率连续施法两次，加快清场速度。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_6dd2b8a402b15fa593cc8385da4d22a7",
+        "utterance_id": "utterance_607de92a-1d1b-4a95-b886-e8762a88a2ab"
+      }
+    },
+    {
+      "condition": "为安琪拉或海诺铸造虚无法杖｜动作键 *-*-虚无法杖｜生效条件 我方.阵容名称 == \"整备日落海\" and (动作.目标英雄.名称 in [\"安琪拉\", \"海诺\"])",
+      "utterance": "虚无法杖提供的法穿，让{{动作.目标英雄.名称}}的技能伤害更有效。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "g_51568555fb02593197510f0130532a58",
+        "utterance_id": "utterance_2d8de718-adb4-4427-ae51-d1a2d041a17c"
+      }
+    },
+    {
+      "condition": "为指定英雄铸造名刀｜动作键 *-*-名刀·司命｜生效条件 我方.阵容名称 == \"整备日落海\" and (动作.目标英雄.名称 in [\"安琪拉\", \"露娜\", \"艾琳\"])",
+      "utterance": "名刀·司命让{{动作.目标英雄.名称}}首次受致命伤时无敌，有机会继续输出。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_785ebae3-9ed5-4cc0-a2b4-9f82af94c31b",
+        "utterance_id": "utterance_1b1cc750-27c5-4bce-a789-5d1c70d2e31d"
+      }
+    },
+    {
+      "condition": "整备日落海：铸造装备 · 朵莉亚-法源之杯｜动作键 朵莉亚-*-法源之杯｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "法源之杯每秒回蓝让朵莉亚频繁开大，帮队友回血回蓝。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_1f9d7d54-6848-4428-a219-511d30ca0269",
+        "utterance_id": "utterance_66a1a0ab-c5f3-4e4b-b249-dc31b6306a38"
+      }
+    },
+    {
+      "condition": "整备日落海：铸造装备 · 安琪拉-贤者之书｜动作键 安琪拉-*-贤者之书｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "贤者之书减少法力上限，让安琪拉更快开大。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_d303e7f1-ca80-45da-bd01-d4ef33177950",
+        "utterance_id": "utterance_716a330c-9fb6-4375-965e-92e750b476e2"
+      }
+    },
+    {
+      "condition": "整备日落海：铸造装备 · 安琪拉-炽热支配者｜动作键 安琪拉-*-炽热支配者｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "炽热支配者提供免控，防止安琪拉大招被打断。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_294ad46c-8937-4040-81f7-cb084800f3b3",
+        "utterance_id": "utterance_ac9c3b97-1ce3-49d8-bd43-6e2a6c6aba36"
+      }
+    },
+    {
+      "condition": "整备日落海：铸造装备 · 雅典娜-不死鸟之眼｜动作键 雅典娜-*-不死鸟之眼｜生效条件 我方.阵容名称 == \"整备日落海\" and (any(我方.场上英雄列表, .名称 == \"朵莉亚\"))",
+      "utterance": "不死鸟之眼放大雅典娜护盾并增强朵莉亚水域回血。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_370f0650-11e7-43e1-abca-eb0add502f6f",
+        "utterance_id": "utterance_1687ba37-561c-4ef2-8976-a2e23f3087fb"
+      }
+    },
+    {
+      "condition": "整备日落海：铸造装备 · 雅典娜-不死鸟之眼｜动作键 雅典娜-*-不死鸟之眼｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "不死鸟之眼强化雅典娜护盾效果与生命恢复。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_ecdeb3e2-58a7-4230-9a10-908d72d41d07",
+        "utterance_id": "utterance_828fa3f3-754c-4af7-aec8-14130bc480da"
+      }
+    },
+    {
+      "condition": "整备日落海：铸造装备 · 安琪拉-霸者重铠｜动作键 安琪拉-*-霸者重铠｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "霸者重铠提供的高血量减伤能让安琪拉防止被刺客秒杀。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_3917a27b-837c-4ffb-a2e6-b51470adaa0a",
+        "utterance_id": "utterance_cffc349f-cf21-4dda-b860-ee72d6292a3a"
+      }
+    },
+    {
+      "condition": "整备日落海：铸造装备 · 雅典娜-霸者重铠｜动作键 雅典娜-*-霸者重铠｜生效条件 我方.阵容名称 == \"整备日落海\"",
+      "utterance": "霸者重铠的高血量减伤让有护盾的雅典娜在前排抗伤更稳。",
+      "source": {
+        "file": "整备日落海-闹闹-人工-v5-reviewed.json",
+        "group_id": "group_e27afb9f-060a-47e4-9c38-9ed80cd059ff",
+        "utterance_id": "utterance_89289d2a-8640-4773-9913-48fa3368719e"
+      }
     }
   ],
   "解释为何锁定商店": [
@@ -450,5 +2817,16 @@
       "utterance": "图腾仪式有机会开出少司缘，她能联动虞姬进一步提升全员等级。"
     }
   ],
-  "解释阵容成型后的提升方向": []
+  "解释阵容成型后的提升方向": [],
+  "解释为何选择装备": [
+    {
+      "condition": "选择静谧之铃针对海月·当前对手｜动作键 静谧之铃｜生效条件 对手 != nil and (对手.最高等级英雄 != nil and 对手.最高等级英雄.等级 >= 50 and \"频繁施法\" in 对手.最高等级英雄.标签)",
+      "utterance": "有对手在培养{{对手.最高等级英雄.名称}}，选择静谧之铃可以限制其施法频率。",
+      "source": {
+        "file": "针对性技巧模板库.json",
+        "group_id": "g_57a9febc433457289cd047cda7f0b433",
+        "utterance_id": "u_bb079e355a85536db77cf34f8f0e5cb6"
+      }
+    }
+  ]
 }

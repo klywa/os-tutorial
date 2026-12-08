@@ -84,9 +84,9 @@ description: 用于按 v0.6 话术构建规范，从万象棋笔记、文字稿�
 
 ### 5. 撰写并审核实际会播的句子
 
-条件定稿后按工作流[起草](../../../workflow/template_generation/prompts/phrases.md)和[独立审读](../../../workflow/template_generation/prompts/phrases-review.md)。自动起草每组一次写 32 条不同候选，每条至多 50 字。审读逐句核对事实、条件与听感，合格短句可原样收录，准确自然但超长的句子允许压缩一轮，压缩后复核并沿用初稿 ID。终稿至多 30 字，每组收录 0 至 6 条。无合格句时保留空组。
+条件定稿后按工作流[起草](../../../workflow/template_generation/prompts/phrases.md)和[独立审读](../../../workflow/template_generation/prompts/phrases-review.md)。普通起草每组写 1 至 8 条不同候选，先学人工定稿的视角、动词和语序，再挑最自然的一句。每条至多 50 字，正式盲测按评测指令执行。审读逐句核对事实、条件与听感，合格短句可原样收录，准确自然但超长的句子允许压缩一轮，压缩后复核并沿用初稿 ID。终稿至多 30 字，每组收录 0 至 6 条。无合格句时保留空组。
 
-使用工作流的[共用话术策略及已审批动宾词表](../../../workflow/template_generation/references/writing-strategy.md#按对象选词)、[用词辨析](../../../workflow/template_generation/references/banned-terms.md)及对应事件骨架审读。人工样例只用于参考表达，相关事实须由本组证据和条件证明。按盲测规程隔离参考答案。推荐事件须交代推荐目标。
+有贴近的[同事件人工案例](references/golden-examples.md)时，从最相近的人工原句起草。原句完全适用时优先沿用，条件或对象不同时只改有差异的部分，尽量保留人工原句的语序、动词和省略。起草在 `writing.wording` 留下选中的原句，终审把成句与原句并排核对。仅可借鉴的原句按标注范围使用。事实由本组证据和条件独立证明，终稿只保留播报。按盲测规程隔离案例和参考答案。用[共用话术策略及已审批动宾词表](../../../workflow/template_generation/references/writing-strategy.md#按对象选词)、[用词辨析](../../../workflow/template_generation/references/banned-terms.md)及对应事件骨架校验成句。推荐事件须交代推荐目标。
 
 - 从必要对象或具体收益开始，说清效果如何发生、谁得到什么。保留必要的英雄、装备、卡牌及受益者全名。已知的购买、买下、上阵、使用、转移、刷新商店、结束回合、准备战斗等命令及同义命令均可省去。仅在多个操作容易混淆，或后续步骤、使用条件决定收益能否成立时说明动作。
 - 用自然的主谓、动宾和清楚的并列关系。多个实体并列时交代位置关系，明确修饰语作用于哪些对象；跨句切换来源方与受益方时重申主语。普通同义词、合理省略和无害语气词可保留；普通连接词仅在多余或造成歧义时删去。
