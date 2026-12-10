@@ -78,9 +78,11 @@ describe('browser note files',()=>{
   expect(result.body.nodes[1]).toMatchObject({id:'original',extension:'保留',value:'新正文'});
   expect(result.body).toHaveProperty('extension.keep',true);
   expect(result.metadata).toMatchObject({title:'新标题',seasons:['S2'],other_data:{keep:'原样',score:1}});
-  expect(workspace.files.get(metaPath)).toContain('1.0');
+  expect(workspace.files.get('other/新标题.meta.json')).toContain('1.0');
+  expect(workspace.files.has(path)).toBe(false);
+  expect(workspace.files.has(metaPath)).toBe(false);
   expect(result.body.nodes[0]).toMatchObject({id:'title',title:'新标题'});
-  expect(repo.entries[0]).toMatchObject({revision:result.metadata.revision,extension:'保留'});
+  expect(repo.entries[0]).toMatchObject({id:'example',path:'knowledge/other/新标题.json',revision:result.metadata.revision,extension:'保留'});
   expect(JSON.parse(workspace.files.get('index.meta.json')!)).toMatchObject({extension:[1],aliases:{old:'example'}});
  });
  it('reclassifies edited and new notes content without reusing old evidence or changing unaffected annotations',async()=>{
@@ -126,13 +128,61 @@ describe('browser note files',()=>{
  });
  it('recovers interrupted writes and refuses to replay over subsequent external changes',async()=>{
   const workspace=fixture();const repo=await workspace.open();const note=await repo.load('example');
-  workspace.interrupt(metaPath);
+  workspace.interrupt('other/新标题.meta.json');
   await expect(repo.save(note,{document:note.body,title:'新标题',seasons:['S1']})).rejects.toThrow('interrupted');
   const reopened=await workspace.open();expect(reopened.hasPending).toBe(true);
   const previous=workspace.files.get(metaPath)!;workspace.files.set(metaPath,previous+'\n');workspace.interrupt('');
   await expect(reopened.recover()).rejects.toThrow('外部');
   workspace.files.set(metaPath,previous);await reopened.recover();expect(reopened.hasPending).toBe(false);
   expect((await reopened.load('example')).metadata.title).toBe('新标题');
+  expect(workspace.files.has(path)).toBe(false);
+ });
+ it('reuses only the empty destination the rename journal was creating when interrupted',async()=>{
+  const workspace=fixture();
+  const repo=await workspace.open();const note=await repo.load('example');
+  const target='other/新标题.json',targetMeta='other/新标题.meta.json';
+  workspace.interrupt(target);
+  await expect(repo.save(note,{document:note.body,title:'新标题',seasons:['S1']})).rejects.toThrow('interrupted');
+  const reopened=await workspace.open();
+  workspace.interrupt('');
+  workspace.files.set(target,'');
+  workspace.files.set(targetMeta,'');
+  await expect(reopened.recover()).rejects.toThrow('外部');
+  expect(workspace.files.get(path)).toBe(note.files[0]);
+  workspace.files.delete(targetMeta);
+  await reopened.recover();
+  expect((await reopened.load('example')).metadata.path).toBe('knowledge/'+target);
+  expect(workspace.files.has(path)).toBe(false);
+ });
+ it('rejects an overlapping title in the current index even if the target filename is different',async()=>{
+  const workspace=fixture();
+  const index=JSON.parse(workspace.files.get('index.meta.json')!);
+  index.notes.push({...row,id:'another',title:'已用名称',path:'knowledge/other/不同路径.json',seasons:['S2']});
+  workspace.files.set('index.meta.json',JSON.stringify(index));
+  const repo=await workspace.open();const original=await repo.load('example');
+  await expect(repo.save(original,{document:original.body,title:'已用名称',seasons:['S2']})).rejects.toThrow('同名');
+  expect(workspace.files.get(path)).toBe(original.files[0]);
+  expect(workspace.files.has(notesJournal)).toBe(false);
+ });
+ it('uses an alternate filename when a disjoint-season note owns the normal filename',async()=>{
+  const workspace=fixture();
+  const index=JSON.parse(workspace.files.get('index.meta.json')!);
+  index.notes.push({...row,id:'another',title:'已用名称',path:'knowledge/other/已用名称.json',seasons:['S2']});
+  workspace.files.set('index.meta.json',JSON.stringify(index));
+  workspace.files.set('other/已用名称.json','已有正文');
+  const repo=await workspace.open();const original=await repo.load('example');
+  const saved=await repo.save(original,{document:original.body,title:'已用名称',seasons:['S1']});
+  expect(saved.metadata.path).toMatch(/^knowledge\/other\/已用名称-S1-[a-f0-9]{8}\.json$/);
+  expect(workspace.files.get('other/已用名称.json')).toBe('已有正文');
+  expect((await repo.load('example')).metadata.path).toBe(saved.metadata.path);
+ });
+ it.each(['other/新标题.json','other/新标题.meta.json'])('refuses to overwrite unindexed %s',async(target)=>{
+  const workspace=fixture();const repo=await workspace.open();const original=await repo.load('example');
+  workspace.files.set(target,'外部文件');
+  await expect(repo.save(original,{document:original.body,title:'新标题',seasons:['S1']})).rejects.toThrow('文件名');
+  expect(workspace.files.get(target)).toBe('外部文件');
+  expect(workspace.files.get(path)).toBe(original.files[0]);
+  expect(workspace.files.has(notesJournal)).toBe(false);
  });
  it('clears an interrupted journal creation without changing the note',async()=>{
   const workspace=fixture();const repo=await workspace.open();const note=await repo.load('example');

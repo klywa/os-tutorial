@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {KnowledgeNoteBundle,knowledgeNodeTrace,knowledgeOverviewTrace,readKnowledgeDirectoryFile,type KnowledgeBundleHandle} from './knowledgeNoteBundle';
+import {KnowledgeNoteBundle,knowledgeNodeTrace,knowledgeOverviewTrace,readKnowledgeDirectoryFile,type KnowledgeBundleDirectory,type KnowledgeBundleHandle} from './knowledgeNoteBundle';
 
 const note=(id:string,value:string,revision?:string)=>({
  metadata:{id,title:id,type:'other',...(revision?{revision}:{}),extension:{keep:true}},
@@ -8,7 +8,116 @@ const note=(id:string,value:string,revision?:string)=>({
 const source=()=>JSON.stringify({notes:[note('第一篇','原正文','base'),note('新笔记','新知识')],extra:'保留'});
 const detail={schema_version:1,run_id:'run',notes:{'第一篇':{nodes:{entry:{stage_ids:['generate'],generated_value:'原正文'}}}},stages:{generate:{label:'知识更新',input:'输入',output:'原正文',prompt:'折叠提示词'}}};
 
+function workflowFolder(files:Map<string,string>,interrupt?:()=>string){
+ const getFileHandle=async(name:string,options?:{create?:boolean}):Promise<KnowledgeBundleHandle>=>{
+  if(!files.has(name)){
+   if(!options?.create)throw new DOMException(name,'NotFoundError');
+   files.set(name,'');
+  }
+  return {name,async getFile(){return {text:async()=>files.get(name)!};},async createWritable(){
+   let pending='';return {async write(text){pending=text;},async close(){files.set(name,pending);},async abort(){}};
+  }};
+ };
+ const directory:KnowledgeBundleDirectory={name:'笔记',getFileHandle,async *values(){for(const name of [...files.keys()])yield await getFileHandle(name);},async removeEntry(name){if(interrupt?.()===name)throw Error('interrupted');files.delete(name);}};
+ return directory;
+}
+
 describe('workflow note files',()=>{
+ it('renames a single-note workflow file and its matching trace and exposes the replacement handle',async()=>{
+  const raw=JSON.stringify({notes:[note('第一篇','原正文','base')]});
+  const trace=JSON.stringify(detail);
+  const files=new Map([['输出.json',raw],['输出-detail.json',trace]]);
+  const directory=workflowFolder(files);
+  const bundle=KnowledgeNoteBundle.open('输出.json',raw,await directory.getFileHandle('输出.json'),directory);
+  const original=bundle.load('第一篇').body;
+  await expect(bundle.save('第一篇',{document:original,title:'新标题',seasons:['S2']},()=>{throw Error('unexpected download');})).resolves.toBe('saved');
+  expect(bundle.name).toBe('新标题.json');
+  expect(bundle.fileHandle?.name).toBe('新标题.json');
+  expect([...files.keys()]).toEqual(['新标题.json','新标题-detail.json']);
+  expect(files.get('新标题-detail.json')).toBe(trace);
+  const reopened=KnowledgeNoteBundle.open('新标题.json',files.get('新标题.json')!);
+  await reopened.loadDirectoryDetail(directory);
+  expect(reopened.load('第一篇')).toMatchObject({body:{nodes:[{id:'title',title:'新标题'},{id:'entry'}]},metadata:{id:'第一篇',title:'新标题',revision:'base'}});
+ });
+ it('checks titles in other files in the current workflow directory',async()=>{
+  const raw=JSON.stringify({notes:[note('第一篇','原正文')]});
+  const files=new Map([['输出.json',raw],['其他文件.json',JSON.stringify({notes:[{...note('新标题','另一篇'),metadata:{id:'另一篇',type:'other',title:'新标题',seasons:['S2']}}]})]]);
+  const directory=workflowFolder(files);
+  const bundle=KnowledgeNoteBundle.open('输出.json',raw,await directory.getFileHandle('输出.json'),directory);
+  await expect(bundle.save('第一篇',{document:bundle.load('第一篇').body,title:'新标题',seasons:['S2']},()=>{})).rejects.toThrow('同名');
+  expect(files.get('输出.json')).toBe(raw);
+  expect(bundle.name).toBe('输出.json');
+ });
+ it('uses an alternate filename when a valid disjoint-season workflow already owns the desired name',async()=>{
+  const raw=JSON.stringify({notes:[note('第一篇','原正文')]});
+  const existing=note('新标题','另一篇');
+  const peer=JSON.stringify({notes:[{...existing,metadata:{...existing.metadata,id:'另一篇',seasons:['S1']}}]});
+  const trace=JSON.stringify(detail);
+  const files=new Map([['输出.json',raw],['输出-detail.json',trace],['新标题.json',peer],['新标题-detail.json','原有溯源']]);
+  const directory=workflowFolder(files);
+  const bundle=KnowledgeNoteBundle.open('输出.json',raw,await directory.getFileHandle('输出.json'),directory);
+  await expect(bundle.save('第一篇',{document:bundle.load('第一篇').body,title:'新标题',seasons:['S2']},()=>{})).resolves.toBe('saved');
+  expect(bundle.name).toMatch(/^新标题-S2-[a-f0-9]{8}\.json$/);
+  expect(files.get('新标题.json')).toBe(peer);
+  expect(files.get('新标题-detail.json')).toBe('原有溯源');
+  expect(files.get(bundle.name.replace('.json','-detail.json'))).toBe(trace);
+  expect(files.has('输出.json')).toBe(false);
+ });
+ it('rejects a desired filename occupied by an unrecognized JSON file',async()=>{
+  const raw=JSON.stringify({notes:[note('第一篇','原正文')]});
+  const files=new Map([['输出.json',raw],['新标题.json','{"notes":[{}]}']]);
+  const directory=workflowFolder(files);
+  const bundle=KnowledgeNoteBundle.open('输出.json',raw,await directory.getFileHandle('输出.json'),directory);
+  await expect(bundle.save('第一篇',{document:bundle.load('第一篇').body,title:'新标题',seasons:['S2']},()=>{})).rejects.toThrow('文件名');
+  expect([...files.keys()]).toEqual(['输出.json','新标题.json']);
+  expect(files.get('输出.json')).toBe(raw);
+  expect(files.get('新标题.json')).toBe('{"notes":[{}]}');
+ });
+ it('uses a distinct path for case-only title changes on case-insensitive directories',async()=>{
+  const raw=JSON.stringify({notes:[note('First','原正文')]});
+  const files=new Map([['First.json',raw]]);
+  const directory=workflowFolder(files);
+  const bundle=KnowledgeNoteBundle.open('First.json',raw,await directory.getFileHandle('First.json'),directory);
+  await expect(bundle.save('First',{document:bundle.load('First').body,title:'FIRST',seasons:['S2']},()=>{})).resolves.toBe('saved');
+  expect(bundle.name).toMatch(/^FIRST-S2-[a-f0-9]{8}\.json$/);
+  expect([...files.keys()]).toEqual([bundle.name]);
+ });
+ it('preserves both original workflow files if the browser cannot remove the old sidecar',async()=>{
+  const raw=JSON.stringify({notes:[note('第一篇','原正文')]});
+  const trace=JSON.stringify(detail);
+  const files=new Map([['输出.json',raw],['输出-detail.json',trace]]);
+  let blocked='输出-detail.json';
+  const directory=workflowFolder(files,()=>blocked);
+  const bundle=KnowledgeNoteBundle.open('输出.json',raw,await directory.getFileHandle('输出.json'),directory);
+  const draft={document:bundle.load('第一篇').body,title:'新标题',seasons:['S2' as const]};
+  await expect(bundle.save('第一篇',draft,()=>{})).rejects.toThrow('interrupted');
+  expect(files).toEqual(new Map([['输出.json',raw],['输出-detail.json',trace]]));
+  expect(bundle.load('第一篇').metadata.title).toBe('第一篇');
+  blocked='';
+  await expect(bundle.save('第一篇',draft,()=>{})).resolves.toBe('saved');
+ });
+ it('refuses to rename if an attached directory sidecar was deleted externally',async()=>{
+  const raw=JSON.stringify({notes:[note('第一篇','原正文')]});
+  const files=new Map([['输出.json',raw],['输出-detail.json',JSON.stringify(detail)]]);
+  const directory=workflowFolder(files);
+  const bundle=KnowledgeNoteBundle.open('输出.json',raw,await directory.getFileHandle('输出.json'),directory);
+  await bundle.loadDirectoryDetail(directory);
+  files.delete('输出-detail.json');
+  await expect(bundle.save('第一篇',{document:bundle.load('第一篇').body,title:'新标题',seasons:['S2']},()=>{})).rejects.toThrow('外部');
+  expect([...files.keys()]).toEqual(['输出.json']);
+  expect(files.get('输出.json')).toBe(raw);
+ });
+ it('keeps the outer filename for multi-note edits while checking conflicts inside the bundle',async()=>{
+  const raw=source();
+  const files=new Map([['输出.json',raw]]);
+  const directory=workflowFolder(files);
+  const bundle=KnowledgeNoteBundle.open('输出.json',raw,await directory.getFileHandle('输出.json'),directory);
+  const document=bundle.load('第一篇').body;
+  await expect(bundle.save('第一篇',{document,title:'新笔记',seasons:['S1']},()=>{})).rejects.toThrow('同名');
+  await expect(bundle.save('第一篇',{document,title:'新笔记',seasons:['S2']},()=>{})).resolves.toBe('saved');
+  expect([...files.keys()]).toEqual(['输出.json']);
+  expect(bundle.load('第一篇').metadata.title).toBe('新笔记');
+ });
  it('keeps overview evidence distinct from paragraph evidence and checks its stage references',async()=>{
   const bundle=KnowledgeNoteBundle.open('输出.json',source());
   const notes={'第一篇':{...detail.notes['第一篇'],overview_stage_ids:['overview']}};
@@ -107,6 +216,7 @@ describe('workflow note files',()=>{
   expect(JSON.parse(downloads['输出-编辑.json'])).toMatchObject({notes:[{metadata:{revision:'base',seasons:['S2']}},note('新笔记','新知识')],extra:'保留'});
   expect(JSON.parse(downloads['输出-编辑-detail.json'])).toEqual(detail);
   const submitted=JSON.parse(bundle.submissionJson());
+  expect(submitted.allow_missing_sources).toBe(true);
   expect(submitted.document.notes[0].body.nodes[1]).toMatchObject({value:'用户改稿'});
   expect(submitted.detail).toEqual(detail);
   expect(knowledgeNodeTrace(bundle.detail,'第一篇','entry','用户改稿')).toMatchObject({edited:true,stages:[{prompt:'折叠提示词'}]});

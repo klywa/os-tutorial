@@ -17,6 +17,33 @@ import server
 
 
 class PublicRoleHttpTests(fixtures.PublicHttpTests):
+    def test_admin_can_rename_a_note_with_the_normal_put_and_sync(self):
+        import json_store
+
+        record, = json_store.save(self.root, [{
+            'body':{'schema_version':6,'nodes':[
+                {'id':'heading','type':'heading','level':1,'title':'旧资料'},
+                {'id':'entry','type':'entry','key':'说明','show_key':True,'value':'原文'},
+            ]},
+            'metadata':{'id':'rename-note','type':'other','title':'旧资料','path':'knowledge/other/旧资料.json'},
+        }], partial=True)
+        note = record['metadata']
+        path = '/os-tutorial/api/notes/' + note['id']
+        self.http.sync = SimpleNamespace(status=lambda **kw:{'state':'synced'}, enqueue=lambda:{'state':'pending'})
+        self.login()
+        self.assertEqual(self.switch('annotator')[0], 200)
+        lease = self.acquire(note['id'], {'kind':'entry','id':'entry'})
+        self.assertEqual(self.call(path, 'PUT', {'revision':note['revision'], 'title':'新资料'})[0], 403)
+        self.assertEqual(self.switch('admin')[0], 200)
+        status, saved, _ = self.call(path, 'PUT', {'revision':note['revision'], 'title':'新资料'})
+        self.assertEqual(status, 200, saved)
+        self.assertEqual((saved['id'], saved['title'], saved['path'], saved['sync']['state']),
+                         (note['id'], '新资料', 'knowledge/other/新资料.json', 'pending'))
+        self.assertEqual(self.call(path)[1]['title'], '新资料')
+        self.assertEqual(self.call(path, 'PUT', {'revision':note['revision'], 'title':'过期资料'})[0], 409)
+        presence = self.call('/os-tutorial/api/edit-locks?note_id=rename-note&client_id=http-test-tab')[1]
+        self.assertIn({'id':lease['id'], 'resource':lease['resource'], 'reason':'admin_takeover'}, presence['revoked'])
+
     def test_entry_save_waits_for_brief_background_lock(self):
         import json_store,time
         from website_sync import sync_lock

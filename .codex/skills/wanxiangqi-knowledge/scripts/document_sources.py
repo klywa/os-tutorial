@@ -45,18 +45,25 @@ def register(root,path):
         registry['documents'].append(row);wxq.atomic_json(root/REGISTRY,registry)
         return row
 
-def validate_evidence(root,evidence):
+def validate_evidence(root,evidence,*,allow_missing=False):
     root=Path(root);sid=evidence.get('source','')
     if not re.fullmatch(r'doc-[a-f0-9]{64}',sid):raise ValueError('Invalid document source')
+    start=evidence.get('paragraph_start');end=evidence.get('paragraph_end')
+    if type(start) is not int or type(end) is not int or not 1<=start<=end:raise ValueError('Invalid document paragraph range')
+    if any(k in evidence for k in ('start','end','frame')):raise ValueError('Document evidence cannot use video timestamps or frames')
     row=next((r for r in wxq.read_json(root/REGISTRY,{'documents':[]})['documents'] if r['id']==sid),None)
-    if not row:raise ValueError('Unknown document source: '+sid)
+    if not row:
+        if allow_missing:return
+        raise ValueError('Unknown document source: '+sid)
     paths={}
     for key in ('artifact','paragraphs'):
         path=(root/row[key]).resolve()
-        if not path.is_relative_to((root/'raw/documents'/sid).resolve()) or not path.is_file():raise ValueError('Missing document artifact: '+sid)
+        if not path.is_relative_to((root/'raw/documents'/sid).resolve()):raise ValueError('Invalid document artifact path: '+sid)
+        if not path.is_file():
+            if allow_missing:continue
+            raise ValueError('Missing document artifact: '+sid)
         stat=path.stat();paths[key]=(str(path),(stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size))
+    if len(paths)<2:return
     rows=_verified_snapshot(paths['artifact'][0],row['sha256'],paths['artifact'][1],paths['paragraphs'][0],row['paragraph_sha256'],paths['paragraphs'][1])
-    start=evidence.get('paragraph_start');end=evidence.get('paragraph_end')
-    if type(start) is not int or type(end) is not int or not 1<=start<=end<=len(rows):raise ValueError('Invalid document paragraph range')
+    if end>len(rows):raise ValueError('Invalid document paragraph range')
     if not any(p['text'].strip() for p in rows[start-1:end]):raise ValueError('Empty document evidence')
-    if any(k in evidence for k in ('start','end','frame')):raise ValueError('Document evidence cannot use video timestamps or frames')

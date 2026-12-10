@@ -6,6 +6,30 @@ from frontend import local_workflow_notes as notes
 
 
 class LocalWorkflowNotesTests(unittest.TestCase):
+    def test_renames_single_note_with_sidecar_and_refuses_existing_target(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / 'personal/knowledge'
+            folder.mkdir(parents=True)
+            original = folder / '输出.json'
+            detail = folder / '输出-detail.json'
+            original.write_text('{"notes":[{"metadata":{"id":"same","title":"原名","type":"other"}}]}', encoding='utf-8')
+            detail.write_text('{"extension":true}', encoding='utf-8')
+            payload = {'name': '新名.json', 'revision': notes.read(work, original.name)['revision'],
+                       'text': '{"notes":[{"metadata":{"id":"same","title":"新名","type":"other"}}]}',
+                       'detail_revision': notes.read(work, detail.name)['revision']}
+            existing = folder / '新名-detail.json'
+            existing.write_text('占用', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, '文件名'):
+                notes.save(work, original.name, payload)
+            self.assertEqual(existing.read_text(encoding='utf-8'), '占用')
+            self.assertTrue(original.exists())
+            existing.unlink()
+            notes.save(work, original.name, payload)
+            self.assertFalse(original.exists())
+            self.assertFalse(detail.exists())
+            self.assertEqual((folder / '新名.json').read_text(encoding='utf-8'), payload['text'])
+            self.assertEqual(existing.read_text(encoding='utf-8'), '{"extension":true}')
+
     def test_lists_existing_files_and_rejects_paths_outside_directory(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)

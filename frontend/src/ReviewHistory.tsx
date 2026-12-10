@@ -3,6 +3,8 @@ import type {KnowledgeDocument,Note} from './types';
 import {api} from './model';
 import {createHistoryDraft,displayValue,reviewFields,type ReviewField} from './noteReviewModel';
 import {DiffText,ValueEditor} from './ReviewFields';
+import {fileNoteCardSeason} from './fileNoteReading';
+import {currentSeason,pathForSeason} from './seasons';
 
 type Version={id:string;at:string;origin:string;body_sha256:string};
 const HistoryFieldEditor=memo(function HistoryFieldEditor({field,busy,onChange,onValidity}:{field:ReviewField;busy:boolean;onChange:(field:ReviewField,value:unknown)=>void;onValidity:(id:string,valid:boolean)=>void}){
@@ -15,6 +17,8 @@ const HistoryFieldEditor=memo(function HistoryFieldEditor({field,busy,onChange,o
 });
 export default function ReviewHistory({note,onDirty,onSaved,onClose,readOnly=false}:{readOnly?:boolean;note:Note;onDirty:(v:boolean)=>void;onSaved:(n:Note)=>void;onClose:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),[base]=useState(()=>note);
+ const historyPath='notes/'+encodeURIComponent(base.id)+'/versions';
+ const season=fileNoteCardSeason(base,currentSeason());
  const [versions,setVersions]=useState<Version[]>([]),[selected,setSelected]=useState(''),[old,setOld]=useState<KnowledgeDocument|null>(null);
  const [changed,setChanged]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false),[invalid,setInvalid]=useState<Record<string,boolean>>({});
  const dirty=changed||Object.values(invalid).some(Boolean);
@@ -22,9 +26,9 @@ export default function ReviewHistory({note,onDirty,onSaved,onClose,readOnly=fal
  const update=useCallback((field:ReviewField,value:unknown)=>{draft?.set(field,value);setChanged(draft?.changed??false);},[draft]);
  const validity=useCallback((id:string,valid:boolean)=>setInvalid(prev=>(prev[id]??false)===!valid?prev:{...prev,[id]:!valid}),[]);
  useEffect(()=>{onDirty(dirty);},[dirty]);
- useEffect(()=>{dialog.current?.showModal();void api<Version[]>('notes/'+encodeURIComponent(base.id)+'/versions').then(setVersions).catch(e=>setError(e.message));},[]);
+ useEffect(()=>{dialog.current?.showModal();void api<Version[]>(pathForSeason(historyPath,season)).then(setVersions).catch(e=>setError(e.message));},[]);
  const fields=useMemo(()=>old?reviewFields(old,base.document!):[],[old,base]);
- async function select(id:string){if(dirty){setError('修改未保存，请保存或取消');return;}setSelected(id);setOld(null);setError('');setBusy(true);try{const row=await api<{record:{body:KnowledgeDocument}}>('notes/'+encodeURIComponent(base.id)+'/versions/'+id);setOld(row.record.body);setChanged(false);setInvalid({});}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+ async function select(id:string){if(dirty){setError('修改未保存，请保存或取消');return;}setSelected(id);setOld(null);setError('');setBusy(true);try{const row=await api<{record:{body:KnowledgeDocument}}>(pathForSeason(historyPath+'/'+encodeURIComponent(id),season));setOld(row.record.body);setChanged(false);setInvalid({});}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  async function save(){if(!draft)return;if(readOnly){setError('请先确认最新版本，合并草稿已保留');return;}setBusy(true);setError('');try{const document=draft.build();onSaved(await api<Note>('notes/'+encodeURIComponent(base.id),'PUT',{revision:base.revision,document,restore_version:selected}));}catch(e){setError((e as Error).message+'；合并草稿已保留。');}finally{setBusy(false);}}
  function close(){if(dirty||Object.values(invalid).some(Boolean)){setError('修改未保存，请保存或取消');return;}onClose();}
  return <dialog className="review-dialog history-dialog" ref={dialog} onCancel={e=>{e.preventDefault();close();}}>

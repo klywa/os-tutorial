@@ -1,5 +1,26 @@
 import {matches,lineupHeroes} from './model';
-import type {Entity,Note} from './types';
+import {seasons,type Season} from './seasons';
+import type {Entity,Note,NoteMode} from './types';
+export type NoteSeasonFilter=Season|'all';
+export type NoteModeFilter=NoteMode|'';
+export const noteModes=['万象大赛','万象速决'] as const satisfies readonly NoteMode[];
+type LibraryEntry=Pick<Note,'id'|'type'|'seasons'|'modes'>;
+export function filterLibraryNotes<T extends LibraryEntry>(notes:readonly T[],season:NoteSeasonFilter,mode:NoteModeFilter){
+ return notes.filter(note=>{
+  if(season!=='all'&&!(note.seasons??['S1']).includes(season))return false;
+  if(!mode||note.type!=='lineup')return true;
+  const tags=Array.isArray(note.modes)?note.modes.filter(tag=>noteModes.includes(tag)):[];
+  return !tags.length||tags.includes(mode);
+ });
+}
+export function mergeLibraryRows<T>(scopedRows:readonly (readonly T[])[],key:(row:T)=>string){
+ const merged=new Map<string,T>();
+ for(const rows of scopedRows)for(const row of rows){const id=key(row);if(!merged.has(id))merged.set(id,row);}
+ return [...merged.values()];
+}
+export function librarySeasons(scope:NoteSeasonFilter,current:Season){
+ return scope==='all'?[current,...seasons.filter(season=>season!==current)]:[scope];
+}
 export type DirectoryFilters={query:string;player:string;hero:string;type:string};
 export function normalizeDirectoryType(type:string){return type==='lineup'||type==='player'?'tactics':type;}
 export function filterNotes(notes:Note[],filter:DirectoryFilters,entities:Entity[]){

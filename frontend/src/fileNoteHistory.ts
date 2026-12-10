@@ -82,3 +82,12 @@ export const rememberNoteDirectory=(key:string,directory:NoteDirectorySource)=>
  update(key,current=>({...current,directory}));
 export const rememberOpenedNote=(key:string,note:OpenedNote)=>
  update(key,async current=>({...current,history:await addOpenedNote(current.history,note)}));
+export const renameOpenedNote=(key:string,previousName:string,note:OpenedNote)=>
+ update(key,async current=>{
+  const matches=await Promise.all(current.history.map(async row=>row.name===previousName&&
+   row.noteId===note.noteId&&await sameDirectory(row.directory,note.directory)));
+  const previous=current.history[matches.indexOf(true)];
+  const history=await addOpenedNote(current.history.filter((_,index)=>!matches[index]),
+   {...note,id:previous?.id??note.id});
+  return {...current,history};
+ });

@@ -32,7 +32,7 @@ def proposal_item(note, batch, nodes, kind, node_id, base, proposed, section, le
                         'left_section':_section(nodes,left),'right_section':_section(nodes,right)}}
 
 
-def changes(store, record, document, batch, *, preserve_ids=False, issues=None):
+def changes(store, record, document, batch, *, preserve_ids=False, issues=None, allow_missing_sources=False):
     note = record['metadata']
     body, claims = unpack(document, note)
     json_document.validate(body)
@@ -80,7 +80,7 @@ def changes(store, record, document, batch, *, preserve_ids=False, issues=None):
         updates = [{'claim_id':row.get('id') if baseline else node_id+'-claim',
                     'evidence':row['evidence'],'inference':row.get('inference',False)} for row in rows]
         updates,baseline = json_store.prepare_entry_evidence(
-            store.root,record,node_id,updates,inserting=added)
+            store.root,record,node_id,updates,inserting=added,allow_missing=allow_missing_sources)
         previous = {row['id']:row for row in baseline}
         if proposed != base or any(
             u['evidence'] != previous.get(u['claim_id'],{}).get('evidence',[]) or

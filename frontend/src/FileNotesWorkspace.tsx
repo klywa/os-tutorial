@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {CardProvider,ReadingCards,EntityScope,useCards} from './EntityCards';
 import {FileNotesRepository,fileNoteView,type BrowserDirectory,type FileNote,type FileNoteDraft} from './fileNotes';
 import JsonReading,{type JsonReadingOptions} from './JsonReading';
@@ -9,6 +9,7 @@ import NoteQuickPanel,{NotePhaseNavigation,quickSections} from './NoteNavigation
 import Reading from './ReadingBody';
 import FloatingDocumentNote from './FloatingDocumentNote';
 import NoteDirectory from './NoteDirectory';
+import {filterLibraryNotes,mergeLibraryRows,type NoteModeFilter,type NoteSeasonFilter} from './directoryModel';
 import {StructuredFields} from './StructuredEditor';
 import {FileReviewProvider} from './NoteReview';
 import {KnowledgeTraceDialog} from './KnowledgeTraceDialog';
@@ -17,15 +18,15 @@ import {useAuth} from './auth';
 import {bundleNoteEntry,downloadDirectoryNoteCopy,downloadKnowledgeJson,isFileWriteDenied,KnowledgeNoteBundle,knowledgeDirectoryPicker,knowledgeNodeTrace,knowledgeOverviewTrace,readKnowledgeDirectoryFile,submitKnowledgeBundle,workspaceWorkflowDirectory,type BundleNote,type BundleProposalResult,type KnowledgeBundleDirectory,type KnowledgeBundleHandle} from './knowledgeNoteBundle';
 import type {Season} from './seasons';
 import type {Entity,KnowledgeDocument,KnowledgeNode,Note,ReadingDocument} from './types';
-import {fileNotePreferences,rememberNoteDirectory,rememberOpenedNote,sameFileHandle,type NoteDirectorySource,type OpenedNote} from './fileNoteHistory';
+import {fileNotePreferences,rememberNoteDirectory,rememberOpenedNote,renameOpenedNote,sameFileHandle,type NoteDirectorySource,type OpenedNote} from './fileNoteHistory';
 import './fileNotes.css';
 
 type Position={selected:string;query:string;scroll:Record<string,number>};
 type BundleDirectorySource=Exclude<NoteDirectorySource,{kind:'repository'}>;
 type BundleFolder={source:BundleDirectorySource;directory:KnowledgeBundleDirectory;files:KnowledgeBundleHandle[]};
 export type FileNotesState={repo?:FileNotesRepository;bundle?:KnowledgeNoteBundle;
- activeDirectory?:NoteDirectorySource;activeHandle?:KnowledgeBundleHandle;positions:Partial<Record<Season,Position>>};
-type Props={season:Season;state:FileNotesState;entities:Entity[];canPropose:boolean;openProposals:(ids:string[])=>void;mobile:boolean;directoryOpen:boolean;closeDirectory:()=>void;onDirty:(value:boolean)=>void;onDocumentNoteDirty:(value:boolean)=>void;onBusy:(value:boolean)=>void;allowLeave:()=>boolean};
+ activeDirectory?:NoteDirectorySource;activeHandle?:KnowledgeBundleHandle;positions:Partial<Record<NoteSeasonFilter,Position>>};
+type Props={season:Season;seasonScope:NoteSeasonFilter;gameMode:NoteModeFilter;state:FileNotesState;entities:Entity[];canPropose:boolean;openProposals:(ids:string[])=>void;mobile:boolean;directoryOpen:boolean;closeDirectory:()=>void;onDirty:(value:boolean)=>void;onDocumentNoteDirty:(value:boolean)=>void;onBusy:(value:boolean)=>void;allowLeave:()=>boolean};
 
 function FileQuickPanel({note,entries,entities,reading,section,onSection,opponent,onOpponent}:{note:Note;entries:Pick<Note,'type'|'title'|'id'>[];entities:Entity[];reading:ReadingDocument['sections'];section:string;onSection:(section:string)=>void;opponent:string;onOpponent:(id:string)=>void}){
  const cards=useCards();
@@ -49,8 +50,8 @@ async function listBundleFolder(source:BundleDirectorySource,directory:Knowledge
  return {source,directory,files};
 }
 
-export default function FileNotes({season,state,entities,canPropose,openProposals,mobile,directoryOpen,closeDirectory,onDirty,onDocumentNoteDirty,onBusy,allowLeave}:Props){
- const position=state.positions[season]??={selected:'',query:'',scroll:{}};
+export default function FileNotes({season,seasonScope,gameMode,state,entities,canPropose,openProposals,mobile,directoryOpen,closeDirectory,onDirty,onDocumentNoteDirty,onBusy,allowLeave}:Props){
+ const position=state.positions[seasonScope]??={selected:'',query:'',scroll:{}};
  const [selected,setSelected]=useState(position.selected),[query,setQuery]=useState(position.query);
  const [sectionSelection,setSectionSelection]=useState<{id:string;title:string}>(),[opponent,setOpponent]=useState('');
  const [loaded,setLoaded]=useState<FileNote|BundleNote>(),[editing,setEditing]=useState(false),[working,setWorking]=useState(false);
@@ -108,13 +109,14 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
   });
   return()=>{++folderRequest.current;};
  },[state,historyKey,localFolder]);
- const entries=useMemo(()=>bundle?.entries??repo?.entries??[],[repo,bundle,revision]);
+ const allEntries=useMemo(()=>mergeLibraryRows([bundle?.entries??repo?.entries??[]],row=>row.id),[repo,bundle,revision]);
+ const entries=useMemo(()=>filterLibraryNotes(allEntries,seasonScope,gameMode),[allEntries,seasonScope,gameMode]);
  const currentDraftId=documentNoteDirty&&loaded?.metadata.id===position.selected?loaded?.metadata.id:undefined;
  const displayed=currentDraftId??entries.find(row=>row.id===selected)?.id??entries[0]?.id;
- const documentMissing=!!currentDraftId&&!entries.some(row=>row.id===currentDraftId);
- const note=useMemo(()=>loaded&&loaded.metadata.id===displayed?fileNoteView('files' in loaded?loaded.metadata:bundleNoteEntry(loaded.metadata),loaded.body,bundle?.entries??repo?.entries):undefined,[loaded,displayed,bundle,repo]);
+ const documentMissing=!!currentDraftId&&!allEntries.some(row=>row.id===currentDraftId);
+ const note=useMemo(()=>loaded&&loaded.metadata.id===displayed?fileNoteView('files' in loaded?loaded.metadata:bundleNoteEntry(loaded.metadata),loaded.body,allEntries):undefined,[loaded,displayed,allEntries]);
  const reading=useMemo(()=>note?fileNoteReading(note,loaded?.metadata.claim_annotations):undefined,[note,loaded]);
- const cardSeason=fileNoteCardSeason(note,season);
+ const cardSeason=note?fileNoteCardSeason(note,seasonScope==='all'?season:seasonScope):season;
  const overviewTrace=note?.meta?knowledgeOverviewTrace(bundle?.detail,note.id):[];
  const chapterTitles=reading?.sections.map(section=>section.title)??[];
  const section=sectionSelection?.id===note?.id&&chapterTitles.includes(sectionSelection?.title??'')?sectionSelection!.title:chapterTitles[0]??'';
@@ -151,7 +153,7 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
  }
  function select(id:string){
   if(id===displayed){closeDirectory();return;}
-  if(!entries.some(row=>row.id===id)){setError('当前文件没有这篇关联笔记');return;}
+  if(!entries.some(row=>row.id===id)){setError(allEntries.some(row=>row.id===id)?'这篇关联笔记不在当前筛选范围内':'当前文件没有这篇关联笔记');return;}
   if(!(bundle&&documentNoteDirty&&!editing&&!working&&!commentNode)&&!allowLeave())return;
   setEditing(false);onDirty(false);if(!bundle)markDocumentDirty(false);setError('');setNotice('');setTraceNode(undefined);setCommentNode(undefined);
   setOverviewTraceOpen(false);
@@ -222,7 +224,7 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
     const {handle:fileHandle,raw}=await readKnowledgeDirectoryFile(source.handle,entry.name);
     const file=fileHandle as KnowledgeBundleHandle;
     if(entry.handle&&!(await sameFileHandle(entry.handle,file)))throw Error('所选目录中的文件与这条打开记录不一致');
-    const opened=KnowledgeNoteBundle.open(entry.name,raw,file);
+    const opened=KnowledgeNoteBundle.open(entry.name,raw,file,source.handle);
     if(!opened.entries.some(note=>note.id===entry.noteId))throw Error('所选目录中的文件与这条打开记录不一致');
     const saved=await rememberOpenedNote(historyKey,{...entry,directory:source});
     setHistory(saved.history);
@@ -238,7 +240,7 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
  async function openBundle(name:string,directory:KnowledgeBundleDirectory,source:BundleDirectorySource,selectedId=''){
   const {handle,raw}=await readKnowledgeDirectoryFile(directory,name);
   const file=handle as KnowledgeBundleHandle;
-  await showBundle(KnowledgeNoteBundle.open(name,raw,file),file,directory,source,selectedId);
+  await showBundle(KnowledgeNoteBundle.open(name,raw,file,directory),file,directory,source,selectedId);
  }
  async function showBundle(opened:KnowledgeNoteBundle,handle:KnowledgeBundleHandle,directory:KnowledgeBundleDirectory,source:BundleDirectorySource,selectedId:string){
   let traceError='';
@@ -293,6 +295,7 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
   try{await repo.requestWrite();}
   catch(error){
    if(!isFileWriteDenied(error))throw error;
+   if('title' in draft&&draft.title?.trim()!==note.metadata.title)throw Error('改名需要笔记目录的写入权限。');
    await downloadDirectoryNoteCopy(note,note.files,draft,downloadKnowledgeJson);
    return {message:'已下载编辑后的副本',note};
   }
@@ -301,15 +304,35 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
    return {message:'已保存到所选文件夹',note:saved};
   }catch(error){if(repo.hasPending)invalidate(n=>n+1);throw error;}
  }
+ const loadBundleTitleCandidates=useCallback(()=>bundle?.renameCandidates()??Promise.resolve([]),[bundle]);
+ async function updateRenamedHistory(previousName:string,nextName:string,noteId:string,title:string){
+  const saved=await renameOpenedNote(historyKey,previousName,{id:crypto.randomUUID(),name:nextName,title,noteId,
+   directory:state.activeDirectory,handle:state.activeHandle});
+  setHistory(saved.history);
+ }
  async function persist(draft:FileNoteDraft|{note:string}){
   if(!loaded)throw Error('当前笔记暂时无法保存');
   if(bundle){
+   const previousName=bundle.name;
    const result=await bundle.save(loaded.metadata.id,draft,downloadKnowledgeJson);
-   setLoaded(bundle.load(loaded.metadata.id));
+   const saved=bundle.load(loaded.metadata.id);
+   if(previousName!==bundle.name){
+    state.activeHandle=state.activeDirectory?.kind==='workspace'?undefined:bundle.fileHandle;
+    await updateRenamedHistory(previousName,bundle.name,saved.metadata.id,saved.metadata.title);
+    if(folder&&(folder.source===state.activeDirectory||folder.source.kind==='workspace'&&state.activeDirectory?.kind==='workspace')){
+     const currentFolder=folder;
+     setFolder({...currentFolder,files:currentFolder.files.map(file=>file.name===previousName?bundle.fileHandle??file:file)});
+     void loadFolder(currentFolder.source).then(setFolder,()=>{});
+    }
+   }
+   setLoaded(saved);
    setNotice(result==='saved'?'已保存到工作流文件':'已下载编辑后的副本');
    setSubmission(undefined);
   }else if('files' in loaded){
    const saved=await saveDirectory(loaded,draft);
+   const previousName=loaded.metadata.path.split('/').at(-1)!;
+   const nextName=saved.note.metadata.path.split('/').at(-1)!;
+   if(previousName!==nextName)await updateRenamedHistory(previousName,nextName,saved.note.metadata.id,saved.note.metadata.title);
    setLoaded(saved.note);setNotice(saved.message);
   }
   invalidate(n=>n+1);
@@ -371,7 +394,7 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
  </section>;
  const repoFolderContents=preferredRepo&&state.activeDirectory!==preferredRepo.source&&<section className="file-note-folder-contents" aria-label="当前文件夹">
   <p className="muted">{preferredRepo.repo.name}</p>
-  <ul>{preferredRepo.repo.entries.map(entry=><li key={entry.id}>
+  <ul>{filterLibraryNotes(preferredRepo.repo.entries,seasonScope,gameMode).map(entry=><li key={entry.id}>
    <button type="button" disabled={working} onClick={()=>void reopen({
     id:entry.id,name:entry.path.split('/').at(-1)??entry.title,title:entry.title,noteId:entry.id,directory:preferredRepo.source,
    })}>{entry.title}</button>
@@ -403,7 +426,7 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
    {folderContents??repoFolderContents}
    {!!history.length&&historyContents}
   </aside>}
-  <main className="reading file-notes-reading">
+  <main className="reading file-notes-reading" data-card-season={cardSeason}>
    {!workspace&&<div className="file-note-prompt">
     <h1>工作流笔记</h1>
     <div className="file-note-prompt-columns">
@@ -422,10 +445,10 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
     <div className="file-note-bundle-result" role="status">
      <p>{submission.ids.length?'本次文件对应 '+submission.ids.length+' 条提案':'没有生成提案'}</p>
      {submission.ids.length>0&&<button type="button" onClick={()=>openProposals(submission.ids)}>到数据库审核</button>}
-     {!!submission.issues?.length&&<ul>{submission.issues.map((issue,index)=><li key={index}>{entries.find(row=>row.id===issue.note_id)?.title??issue.note_id}{issue.node_id?' / '+issue.node_id:''}：{issue.message}</li>)}</ul>}
+     {!!submission.issues?.length&&<ul>{submission.issues.map((issue,index)=><li key={index}>{allEntries.find(row=>row.id===issue.note_id)?.title??issue.note_id}{issue.node_id?' / '+issue.node_id:''}：{issue.message}</li>)}</ul>}
     </div>
    </div>}
-   {workspace&&!repo?.hasPending&&!note&&!error&&<p className="empty">{entries.length?'正在读取文件…':'暂无 '+season+' 笔记'}</p>}
+   {workspace&&!repo?.hasPending&&!note&&!error&&<p className="empty">{entries.length?'正在读取文件…':'当前筛选条件下没有笔记'}</p>}
    {note&&loaded&&(!repo?.hasPending||editing||inlineActive)&&<EntityScope references={note.entities}>
     <header className="note-heading compact-note-heading"><div className="note-title-row">
      <div className="note-title"><span className="note-kind">{({lineup:'◈ 阵容战术',player:'♙ 棋手指南',other:'▤ 实用知识'})[note.type]}</span><h1>{note.title}</h1>{note.type==='lineup'&&<NoteSubtitle note={note}/>}</div>
@@ -434,7 +457,7 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
       {!editing&&<button type="button" className="edit-button" disabled={documentNoteDirty||working||inlineActive} onClick={()=>{setNotice('');setEditing(true);}}>编辑笔记</button>}
      </div>:!editing&&<button type="button" className="edit-button" disabled={documentNoteDirty||working||inlineActive} onClick={()=>{setNotice('');setEditing(true);}}>编辑笔记</button>}
     </div></header>
-    {editing?<div className="content-scroll"><StructuredFields local key={note.id+'|'+note.revision} note={note} onSave={save} onCancel={cancel} onDirty={onDirty} onBusy={onBusy}/></div>:reading&&readingDocument&&<>
+    {editing?<div className="content-scroll"><StructuredFields local key={note.id+'|'+note.revision} note={note} titleCandidates={repo?.entries??bundle?.entries} loadTitleCandidates={bundle?loadBundleTitleCandidates:undefined} onSave={save} onCancel={cancel} onDirty={onDirty} onBusy={onBusy}/></div>:reading&&readingDocument&&<>
      <NotePhaseNavigation sections={chapterTitles} section={section} onSection={changeSection}/>
      <ReadingCards key={note.id} cardSearch><div className="content-scroll" ref={content} onScroll={event=>{position.scroll[note.id]=event.currentTarget.scrollTop;}}>
       {!!reading.opening.length&&<div className="guide-opening prose"><JsonReading body={loaded.body} nodes={reading.opening} note={note} onNote={select} {...jsonOptions}/></div>}
@@ -448,7 +471,7 @@ export default function FileNotes({season,state,entities,canPropose,openProposal
      comments={bundle.comments(note.id,commentNode.id)} onSave={saveComment} onDirty={onDirty} onClose={()=>setCommentNode(undefined)}/>}
    </EntityScope>}
   </main>
-  {showQuick&&reading&&<FileQuickPanel note={note} entries={entries} entities={cardSeason===season?entities:[]} reading={reading.sections} section={section} onSection={changeSection} opponent={opponent} onOpponent={setOpponent}/>}
+  {showQuick&&reading&&<FileQuickPanel note={note} entries={filterLibraryNotes(allEntries,cardSeason,'')} entities={cardSeason===(seasonScope==='all'?season:seasonScope)?entities:[]} reading={reading.sections} section={section} onSection={changeSection} opponent={opponent} onOpponent={setOpponent}/>}
  </div></CardProvider>;
  }}</FileReviewProvider>;
 }

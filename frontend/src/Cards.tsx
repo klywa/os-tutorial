@@ -1,9 +1,9 @@
 import {CardTags,CardTagQueue,canShowCardTags} from './CardTags';
 import {useEffect,useMemo,useState,useRef} from 'react';
 import {api,cardMatches} from './model';
-import {CardImage,CardKeywords,useCards} from './EntityCards';
-import {loadCardCatalog,checkCardVersion,cardPath,cardVersion,cardCategories as categories} from './cardCatalog';
-import type {CardStatus} from './cardCatalog';
+import {CardImage,CardKeywords} from './EntityCards';
+import {cardCategories as categories,cardSnapshotPath} from './cardCatalog';
+import type {CardSnapshotVersion} from './cardCatalog';
 import {useAuth,useCapabilities} from './auth';
 import type {Season} from './seasons';
 import OfficialSync from './OfficialSync';
@@ -25,28 +25,107 @@ function PlayerSkills({groups}:{groups:PlayerSkillGroup[]}){
   </section>;
 }
 
+type OtherVersion = CardSnapshotVersion;
+type DetailResult = {key:string;card?:CardDetail;error?:string};
+type ReferenceResult = {key:string;versions?:OtherVersion[];error?:string};
+
+function CardVersion({season,card,primary,onTagsUpdated}:{
+ season:Season;card:CardDetail;primary?:boolean;onTagsUpdated?:()=>void;
+}){
+ const sources=card.sources??[];
+ return <article className={'card-detail card-version'+(primary?'':' card-version-reference')} aria-label={season+' '+card.name}>
+  <p className="card-version-season">{season}{primary?' 当前赛季':''}</p>
+  <h2>{card.name}{card.awakened?'（觉醒）':''}</h2>
+  <div className="chips"><span className="badge jade">{categories[card.category]}</span>
+   <span className="badge">{card.faction.name}</span>{card.tier!==null&&<span className="badge">{card.tier}品阶</span>}
+  </div>
+  <div className="card-version-overview">
+   <section><h3>卡牌效果</h3><p>{card.effect}</p></section>
+   <CardImage card={card} large/>
+  </div>
+  {primary&&onTagsUpdated&&canShowCardTags(season,card.category)&&<CardTags key={card.id} id={card.id} updated={onTagsUpdated}/>}
+  <CardKeywords keywords={card.keywords}/>
+  {card.category==='players'?<PlayerSkills groups={card.player_skill_groups??[]}/>:<section>
+   <h3>技能与等级强化</h3>
+   {card.skills_source&&card.skills_source!==card.id&&<p className="muted">官网未单独提供本觉醒卡技能；以下为对应普通英雄技能，不代表额外觉醒强化。</p>}
+   {card.skills.length?card.skills.map(skill=><div className="card-skill" key={skill.id}><h4>{skill.name}</h4>
+    <p>{skill.effect||'未提供'}</p>{skill.enhancements.map((entry,i)=><p className="card-enhancement" key={i}><strong>{entry.level}级</strong> {entry.effect}</p>)}
+   </div>):<p className="muted">未提供</p>}
+  </section>}
+  <section><h3>基础属性</h3>{Object.keys(card.stats).length?<dl className="card-stats">{Object.entries(card.stats).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>:<p className="muted">未提供</p>}</section>
+  <section><h3>其他属性</h3>{Object.keys(card.attributes).length?<dl>{Object.entries(card.attributes).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{typeof value==='object'?JSON.stringify(value):String(value)}</dd></div>)}</dl>:<p className="muted">未提供</p>}</section>
+  <footer className="muted">
+   <p>资料版本：{card.version||season}{card.retrieved_at&&<> · 资料日期：{card.retrieved_at.slice(0,10)}</>}</p>
+   {sources.length>0&&<div>{sources.map((source,i)=><a key={source} href={source} target="_blank" rel="noreferrer">官网数据 {i+1}</a>)}</div>}
+  </footer>
+ </article>;
+}
+
+export function CardVersionColumns({season,card,references,onTagsUpdated}:{
+ season:Season;card:CardDetail;references:OtherVersion[];onTagsUpdated?:()=>void;
+}){
+ return <>
+  {references.length>0&&<p className="card-version-scroll-hint muted">向右滑动查看{references.map(entry=>entry.season).join('、')}资料</p>}
+  <div className="card-version-columns" role="region" aria-label="卡牌赛季详情" tabIndex={references.length?0:undefined}>
+   <CardVersion season={season} card={card} primary onTagsUpdated={onTagsUpdated}/>
+   {references.map(entry=><CardVersion key={entry.season} season={entry.season} card={entry.card}/>)}
+  </div>
+ </>;
+}
+
 export default function Cards({season='S1'}:{season?:Season}={}){
-  const {session}=useAuth(),capabilities=useCapabilities(),isPublic=session.mode==='public';
+  const {session}=useAuth(),capabilities=useCapabilities();
   const [tagEpoch,setTagEpoch]=useState(0);
   const loadEpoch=useRef(0);
-  const [status,setStatus]=useState<CardStatus|null>(null),[version,setVersion]=useState(cardVersion);
-  const shared=useCards();
-  const [cards,setCards]=useState<CardSummary[]>(shared),[filters,setFilters]=useState(initial);
-  const [selected,setSelected]=useState(''),[detail,setDetail]=useState<CardDetail|null>(null);
-  const [error,setError]=useState(''),[loading,setLoading]=useState(!shared.length),[detailLoading,setDetailLoading]=useState(false);
-  async function load(){const epoch=++loadEpoch.current;setLoading(true);setError('');try{const state=isPublic?await checkCardVersion():null;const result=await loadCardCatalog();if(epoch!==loadEpoch.current)return;setStatus(state);setVersion(result[0]?.catalog_version??cardVersion());setCards(result);}catch(e){if(epoch===loadEpoch.current)setError((e as Error).message);}finally{if(epoch===loadEpoch.current)setLoading(false);}}
-  useEffect(()=>{void load();const refresh=()=>void load();if(isPublic)window.addEventListener('cards-version-changed',refresh);return()=>{loadEpoch.current++;window.removeEventListener('cards-version-changed',refresh);};},[]);
-  useEffect(()=>{if(!isPublic&&shared.length)setCards(shared);},[shared,isPublic]);
+  const [cards,setCards]=useState<CardSummary[]>([]),[filters,setFilters]=useState(initial);
+  const [selected,setSelected]=useState(''),[detail,setDetail]=useState<DetailResult>();
+  const [reference,setReference]=useState<ReferenceResult>(),[referenceAttempt,setReferenceAttempt]=useState(0);
+  const [error,setError]=useState(''),[loading,setLoading]=useState(true);
+  async function load(){
+   const epoch=++loadEpoch.current;
+   setLoading(true);
+   setError('');
+   try{
+    const result=await api<CardSummary[]>(cardSnapshotPath(season));
+    if(epoch===loadEpoch.current)setCards(result);
+   }catch(e){
+    if(epoch===loadEpoch.current)setError((e as Error).message);
+   }finally{
+    if(epoch===loadEpoch.current)setLoading(false);
+   }
+  }
+  useEffect(()=>{void load();return()=>{loadEpoch.current++;};},[season]);
   const visible=useMemo(()=>cards.filter(c=>cardMatches(c,filters)),[cards,filters]);
   const active=loading?'':visible.find(c=>c.id===selected)?.id??visible[0]?.id??'';
+  const activeKey=season+'|'+active;
   const factions=useMemo(()=>Array.from(new Map(cards.map(c=>[c.faction.id||'none',c.faction.name])).entries()),[cards]);
-  useEffect(()=>{let current=true;setDetail(null);if(!active){setDetailLoading(false);return;}
-    setDetailLoading(true);setError('');void api<CardDetail>(cardPath(active,version)).then(c=>{if(current)setDetail({...c,catalog_version:version});}).catch(e=>{if(current)setError((e as Error).message);}).finally(()=>{if(current)setDetailLoading(false);});
-    return()=>{current=false;};},[active,cards,version]);
+  useEffect(()=>{
+   setDetail(undefined);
+   if(!active)return;
+   let current=true;
+   void api<CardDetail>(cardSnapshotPath(season,active)).then(card=>{
+    if(current)setDetail({key:activeKey,card});
+   }).catch(e=>{
+    if(current)setDetail({key:activeKey,error:(e as Error).message});
+   });
+   return()=>{current=false;};
+  },[active,activeKey,season]);
+  useEffect(()=>{
+   setReference(undefined);
+   if(!active)return;
+   let current=true;
+   void api<OtherVersion[]>(cardSnapshotPath(season,active,'versions')).then(versions=>{
+    if(current)setReference({key:activeKey,versions});
+   }).catch(e=>{
+    if(current)setReference({key:activeKey,error:(e as Error).message});
+   });
+   return()=>{current=false;};
+  },[active,activeKey,season,referenceAttempt]);
+  const currentDetail=detail?.key===activeKey?detail:undefined;
+  const currentReference=reference?.key===activeKey?reference:undefined;
   const patch=(p:Partial<CardFilters>)=>setFilters(f=>({...f,...p}));
-  return <div className="cards-page"><div className="page-heading"><div><h1>卡牌库</h1><p>{season==='S2'?'S2 · 显示当前已收录的卡牌资料。':'查询卡牌效果、英雄技能与成长节点。'}</p></div><span className="count">{visible.length} / {cards.length} 项</span></div>
-    {season==='S1'&&capabilities.localTools&&<OfficialSync onUpdated={()=>void load()}/>}
-    {isPublic&&season==='S1'&&status&&<p className="muted" role="status">官网资料：{status.state==='running'?'正在检查':status.state==='failed'?'更新暂未完成':status.last_success?'已更新':'使用已发布快照'} · 上次成功：{status.last_success?new Date(status.last_success).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'尚未自动同步'}{status.error&&<> · {status.error}</>}</p>}
+  return <div className="cards-page"><div className="page-heading"><div><h1>卡牌库</h1><p>{season} 卡牌档案</p></div><span className="count">{visible.length} / {cards.length} 项</span></div>
+    {season==='S1'&&capabilities.localTools&&<OfficialSync archiveView/>}
     {error&&<div className="error" role="alert">{error}<button onClick={()=>void load()}>重试</button></div>}
     {season==='S1'&&session.role==='admin'&&<CardTagQueue epoch={tagEpoch} select={id=>{setFilters(initial);setSelected(id);}}/>}
     <div className="card-filters"><input aria-label="搜索卡牌" placeholder="搜索名称、别名、效果或关键词" value={filters.query} onChange={e=>patch({query:e.target.value})}/>
@@ -56,15 +135,15 @@ export default function Cards({season='S1'}:{season?:Season}={}){
       <select aria-label="觉醒状态" value={filters.awakened} onChange={e=>patch({awakened:e.target.value})}><option value="">全部状态</option><option value="normal">普通英雄</option><option value="awakened">觉醒英雄</option></select>
       <button className="quiet" onClick={()=>setFilters(initial)}>清除筛选</button></div>
     {loading?<p className="empty">正在载入卡牌…</p>:<div className="card-layout"><aside className="card-list" aria-label="卡牌列表">{visible.map(c=><button key={c.id} className={'card-option '+(c.id===active?'selected':'')} onClick={()=>setSelected(c.id)}><CardImage card={c}/><strong>{c.name}{c.awakened?'（觉醒）':''}</strong><small>{categories[c.category]} · {c.faction.name}{c.tier!==null?` · ${c.tier}品阶`:''}</small></button>)}{!visible.length&&<p className="empty">{season!=='S1'&&!cards.length?'暂无 '+season+' 卡牌数据':'没有符合条件的卡牌。'}</p>}</aside>
-      <main className="card-detail">{detailLoading?<p className="empty">正在载入详情…</p>:detail?<><div className="chips"><span className="badge jade">{categories[detail.category]}</span><span className="badge">{detail.faction.name}</span>{detail.tier!==null&&<span className="badge">{detail.tier}品阶</span>}</div><CardImage card={detail} large/><h2>{detail.name}{detail.awakened?'（觉醒）':''}</h2><section><h3>卡牌效果</h3><p>{detail.effect}</p></section>
-        {canShowCardTags(season,detail.category)&&<CardTags key={detail.id} id={detail.id} updated={()=>setTagEpoch(i=>i+1)}/>}
-        <CardKeywords keywords={detail.keywords}/>
-        {detail.category==='players'?<PlayerSkills groups={detail.player_skill_groups??[]}/>:<section><h3>技能与等级强化</h3>{detail.skills_source&&detail.skills_source!==detail.id&&<p className="muted">官网未单独提供本觉醒卡技能；以下为对应普通英雄技能，不代表额外觉醒强化。</p>}{detail.skills.length?detail.skills.map(s=><div className="card-skill" key={s.id}><h4>{s.name}</h4><p>{s.effect||'未提供'}</p>{s.enhancements.map((e,i)=><p className="card-enhancement" key={i}><strong>{e.level}级</strong> {e.effect}</p>)}</div>):<p className="muted">未提供</p>}</section>}
-        <section><h3>基础属性</h3>{Object.keys(detail.stats).length?<dl className="card-stats">{Object.entries(detail.stats).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>:<p className="muted">未提供</p>}</section>
-        <section><h3>{season==='S2'?'其他属性':'其他官方属性'}</h3>{Object.keys(detail.attributes).length?<dl>{Object.entries(detail.attributes).map(([k,v])=><div key={k}><dt>{k}</dt><dd>{typeof v==='object'?JSON.stringify(v):String(v)}</dd></div>)}</dl>:<p className="muted">未提供</p>}</section>
-        <footer className="muted">{season==='S2'?'资料版本：'+(detail.version||'S2'):<>
-         同步日期：{detail.retrieved_at?.slice(0,10)||'未提供'} · 游戏版本：{detail.version||'官网未标明'}</>}
-         <div>{detail.sources.map((s,i)=><a key={s} href={s} target="_blank" rel="noreferrer">{season==='S2'?'来源':'官网数据'} {i+1}　</a>)}</div></footer>
-      </>:<p className="empty">选择卡牌查看详情。</p>}</main></div>}
+      <main className="card-detail-area">
+       {currentDetail?.card?<div key={activeKey}>
+        <CardVersionColumns season={season} card={currentDetail.card} references={currentReference?.versions??[]} onTagsUpdated={()=>setTagEpoch(i=>i+1)}/>
+        {!currentReference?<p className="muted" role="status">正在载入其他赛季资料…</p>:
+         currentReference.error?<div className="error" role="alert">其他赛季资料加载失败。<button onClick={()=>setReferenceAttempt(i=>i+1)}>重试</button></div>:
+         !currentReference.versions?.length?<p className="muted">其他赛季暂无对应卡牌。</p>:null}
+       </div>:currentDetail?.error?<div className="error" role="alert">{currentDetail.error}<button onClick={()=>void load()}>重试</button></div>:
+        active?<p className="empty">正在载入详情…</p>:<p className="empty">选择卡牌查看详情。</p>}
+      </main>
+    </div>}
   </div>;
 }

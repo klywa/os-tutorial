@@ -524,7 +524,7 @@ def entry_claims(record, node_id):
             if claim['text_ref']==node_id]
 
 
-def validate_entry_evidence(root, evidence):
+def validate_entry_evidence(root, evidence, *, allow_missing=False):
     import math
 
     if not isinstance(evidence, dict):
@@ -544,10 +544,10 @@ def validate_entry_evidence(root, evidence):
                 or end < start or not isinstance(frame, str)
                 or (frame and not re.fullmatch(r'frames/[\w.-]+\.(?:jpg|jpeg|png|webp)', frame))):
             raise ValueError('无效的视频证据定位')
-    check_evidence(root, evidence, check_duration=True)
+    check_evidence(root, evidence, check_duration=True, allow_missing=allow_missing)
 
 
-def prepare_entry_evidence(root, record, node_id, changes, *, inserting=False):
+def prepare_entry_evidence(root, record, node_id, changes, *, inserting=False, allow_missing=False):
 
     claims = entry_claims(record, node_id)
     allowed = {claim['id'] for claim in claims}
@@ -572,7 +572,7 @@ def prepare_entry_evidence(root, record, node_id, changes, *, inserting=False):
             raise ValueError('证据必须关联本条目的已有结论')
         seen.add(change['claim_id'])
         for evidence in change['evidence']:
-            validate_entry_evidence(root, evidence)
+            validate_entry_evidence(root, evidence, allow_missing=allow_missing)
     if any(claim.get('evidence') and claim['id'] not in seen for claim in claims):
         raise ValueError('请一并提交本条目仍适用的结论证据')
     return deepcopy(changes), deepcopy(claims)
@@ -588,7 +588,73 @@ def reader_index(root):
     return read(Path(root) / INDEX, {'notes': []})['notes']
 
 
-def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False, _locked=False, _prepare=False):
+def _identity_conflicts(rows, kind, title, player, seasons, *, nid=None):
+    seasons = set(seasons)
+    return any(row['id'] != nid and row['type'] == kind
+               and (row['title'] == title or (kind == 'player' and row.get('player_id') == player))
+               and seasons.intersection(membership(row)) for row in rows)
+
+
+def _path_candidates(kind, stem, season, fingerprint):
+    import wxq
+
+    base = f'knowledge/{wxq.FOLDERS[kind]}/{stem}'
+    return f'{base}.json', f'{base}-{season}-{fingerprint[:8]}.json'
+
+
+def _rename_path(root, meta, title, seasons, rows):
+    from workspace import Conflict, filename
+
+    stem = filename(title, require_chinese=False)
+    fingerprint = digest([meta['id'], title, seasons])
+    base, alternate = _path_candidates(meta['type'], stem, seasons[0], fingerprint)
+    folder = Path(base).parent
+    indexed = {Path(name).name for row in rows for name in (row['path'], meta_path(row['path']))
+               if Path(name).parent == folder}
+    current = meta['path']
+    self_names = {Path(name).name for name in (current, meta_path(current))}
+    directory = Path(root) / folder
+    files = list(directory.iterdir())
+    for path in (base, alternate):
+        pair = [Path(name).name for name in (path, meta_path(path))]
+        names = {name.casefold() for name in pair}
+        matching_files = [file for file in files if file.name.casefold() in names]
+        if any(file.name not in indexed or file.is_symlink() or not file.is_file() for file in matching_files):
+            raise Conflict('目标笔记文件或附件已被占用，请更换名称')
+        if any((directory / name).exists() and not any(file.name.casefold() == name.casefold()
+               for file in matching_files) for name in pair):
+            raise Conflict('目标笔记文件或附件已被占用，请更换名称')
+        # Git on case-insensitive filesystems otherwise stages the old spelling.
+        occupied = {name.casefold() for name in indexed - (self_names if path == current else set())}
+        if names.isdisjoint(occupied):
+            return path
+    raise Conflict('目标笔记文件或附件已被占用，请更换名称')
+
+
+def prepare_edit_document(record, payload):
+    """Apply the title to the same heading before validating the complete edit."""
+    body = record['body']
+    old_title = record['metadata']['title']
+    incoming = document.clean_labels(payload.get('document', body))
+    document.validate(incoming)
+    title = payload.get('title', old_title)
+    if 'title' in payload:
+        if not isinstance(title, str):
+            raise ValueError('笔记标题须为非空的单行文字')
+        title = title.strip()
+        if not title or '\r' in title or '\n' in title:
+            raise ValueError('笔记标题须为非空的单行文字')
+    if title != old_title:
+        old_heading = next(n for n in body['nodes'] if n['type'] == 'heading' and n['level'] == 1)
+        headings = [n for n in incoming['nodes'] if n['type'] == 'heading' and n['level'] == 1]
+        if len(headings) != 1 or headings[0]['id'] != old_heading['id']:
+            raise ValueError('改名时须保留正文的一级标题节点')
+        headings[0]['title'] = title
+    return incoming, title
+
+
+def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False, _locked=False,
+         _prepare=False, _allow_missing_sources=False):
     from contextlib import nullcontext
     from workspace import Conflict, store_lock
     with nullcontext() if _locked else store_lock(root, wait=True):
@@ -604,12 +670,20 @@ def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False
             raise ValueError('请通过结构化JSON正文编辑知识')
         if 'modes' in payload:
             validate_modes(payload['modes'], meta['type'])
-        incoming = document.clean_labels(payload.get('document', body))
-        document.validate(incoming)
+        incoming, title = prepare_edit_document(before, payload)
         # Supporting evidence and structured semantics are maintained by the
         # canonical document, not accepted as accidental editor omissions.
         for key in ('supporting_nodes', 'semantics'):
             incoming.setdefault(key, deepcopy(body.get(key, [] if key == 'supporting_nodes' else {})))
+        title_changed = title != meta['title']
+        seasons = normalize_seasons(payload.get('seasons', membership(meta)))
+        if title_changed or seasons != membership(meta):
+            rows = reader_index(root)
+            if _identity_conflicts(rows, meta['type'], title, meta.get('player_id'), seasons, nid=nid):
+                raise Conflict('该赛季已有同名笔记或同一棋手的笔记，请调整名称或适用赛季')
+        if title_changed:
+            meta['path'] = _rename_path(root, meta, title, seasons, rows)
+            meta['title'] = title
         if _review:
             from note_review import authorize
             allowed = authorize(root, before, _review)
@@ -642,9 +716,6 @@ def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False
                 if annotation['id'] in display_refs and (
                         not evidence_batches or annotation['text_ref'] in evidence_node_ids):
                     annotation['display_ref'] = display_refs[annotation['id']]
-        title = payload.get('title', meta['title'])
-        if title != meta['title']:
-            raise ValueError('笔记身份名称通过新建与迁移维护；正文编辑不能改绑棋手或阵容')
         deleted = old_nodes.keys() - new_nodes.keys()
         if deleted:
             active = []
@@ -685,7 +756,8 @@ def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False
             if entry_claims(before, node_id) != base_claims:
                 raise Conflict('正式证据已变化，请重新提交提案')
             inserting=not base_claims and node_id not in old_nodes
-            prepare_entry_evidence(root, before, node_id, changes,inserting=inserting)
+            prepare_entry_evidence(root, before, node_id, changes, inserting=inserting,
+                                   allow_missing=_allow_missing_sources)
             if not base_claims:
                 if node_id not in new_nodes or new_nodes[node_id]['type']!='entry':
                     raise ValueError('新增结论必须关联正文条目')
@@ -702,13 +774,8 @@ def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False
             for change in changes:
                 by_id[change['claim_id']].update(evidence=deepcopy(change['evidence']),
                                                  inference=change['inference'])
-        seasons = normalize_seasons(payload.get('seasons', membership(meta)))
-        if seasons != membership(meta):
-            from workspace import Conflict
-            if any(r['id'] != nid and r['type'] == meta['type'] and (r['title'] == title or (meta['type'] == 'player' and r.get('player_id') == meta.get('player_id'))) and set(seasons).intersection(membership(r)) for r in reader_index(root)):
-                raise Conflict('该赛季已有同名笔记，请先调整其适用赛季')
         modes_changed = 'modes' in payload and payload['modes'] != meta.get('modes')
-        if seasons != membership(meta) or modes_changed or incoming != body or _entry_evidence or payload.get('aliases', meta.get('aliases', [])) != meta.get('aliases', []):
+        if title_changed or seasons != membership(meta) or modes_changed or incoming != body or _entry_evidence or payload.get('aliases', meta.get('aliases', [])) != meta.get('aliases', []):
             import wxq
             meta.setdefault('history', []).append({'at': wxq.now(), 'origin': 'manual', 'previous': snapshot(before)})
             meta['seasons'] = seasons
@@ -746,7 +813,7 @@ def unpack_note(document):
     return document['body'], metadata
 
 
-def _import_new_note(root, stored_metadata, uploaded):
+def _import_new_note(root, stored_metadata, uploaded, *, allow_missing_sources=False):
     import wxq
 
     body, metadata = unpack_note(uploaded)
@@ -791,7 +858,7 @@ def _import_new_note(root, stored_metadata, uploaded):
         if 'display_ref' in annotation and annotation['display_ref'] not in visible_refs:
             raise ValueError('证据显示节点不存在')
         for evidence in annotation.get('evidence', []):
-            validate_entry_evidence(root, evidence)
+            validate_entry_evidence(root, evidence, allow_missing=allow_missing_sources)
         if annotation.get('evidence'):
             annotations.append({**annotation, 'id': 'claim-' + digest([stored_metadata['id'], identity])[:24]})
     if annotations:
@@ -844,15 +911,12 @@ def create(root, payload):
             if old['metadata']['creation']['payload_hash'] != fingerprint:
                 raise Conflict('请求标识已用于不同内容')
             return project(old)
-        same = [r['metadata'] for r in items if r['metadata']['type'] == kind and (r['metadata']['title'] == title or (kind == 'player' and r['metadata'].get('player_id') == player))]
-        if any(set(seasons).intersection(membership(m)) for m in same):
+        rows = [r['metadata'] for r in items]
+        if _identity_conflicts(rows, kind, title, player, seasons):
             raise Conflict('该赛季已有同名笔记，请打开已有笔记')
-        stem = filename(title)
-        folder = f'knowledge/{wxq.FOLDERS[kind]}'
-        paths = {r['metadata']['path'].casefold() for r in items}
-        path = f'{folder}/{stem}.json'
-        if path.casefold() in paths:
-            path = f'{folder}/{stem}-{seasons[0]}-{fingerprint[:8]}.json'
+        path, alternate = _path_candidates(kind, filename(title), seasons[0], fingerprint)
+        if path.casefold() in {r['path'].casefold() for r in rows}:
+            path = alternate
         metadata = {'id': 'note-' + hashlib.sha256(request.encode()).hexdigest()[:24], 'type': kind, 'title': title,
                     'path': path, 'seasons': seasons, 'aliases': payload.get('aliases', []),
                     'player_id': player, 'creation': {'request_id': request, 'payload_hash': fingerprint}}
@@ -861,7 +925,7 @@ def create(root, payload):
         if 'document' in payload:
             if not isinstance(metadata['aliases'], list) or any(not isinstance(value, str) for value in metadata['aliases']):
                 raise ValueError('别名须为文字列表')
-            item = _import_new_note(root, metadata, payload['document'])
+            item = _import_new_note(root, metadata, payload['document'], allow_missing_sources=True)
         else:
             item = from_legacy({**metadata, 'meta': {'players': [player]} if kind == 'lineup' else {}}, '# ' + title + '\n')
         items.append(item)
@@ -999,21 +1063,22 @@ def commit(root, incoming, *, retire=None):
         return {'notes': changed, 'schema_version': 6}
 
 
-def check_evidence(root, evidence, *, check_duration=False):
+def check_evidence(root, evidence, *, check_duration=False, allow_missing=False):
     import wxq
     if evidence.get('type') == 'document':
         from document_sources import validate_evidence
-        validate_evidence(root, evidence)
+        validate_evidence(root, evidence, allow_missing=allow_missing)
         return
     folder = wxq.source_dir(root, evidence['source'])
     from reference_store import transcript_artifacts
-    if not transcript_artifacts(folder)[0].exists() or not (folder / 'metadata.json').exists():
+    metadata = folder / 'metadata.json'
+    if not allow_missing and (not transcript_artifacts(folder)[0].is_file() or not metadata.is_file()):
         raise ValueError('来源转写或档案不存在：' + evidence['source'])
-    if check_duration:
-        duration = read(folder / 'metadata.json', {}).get('duration')
+    if check_duration and metadata.is_file():
+        duration = read(metadata, {}).get('duration')
         if type(duration) in (int, float) and duration > 0 and evidence['end'] > duration + 1:
             raise ValueError('证据位置超出视频时长：' + evidence['source'])
-    if evidence.get('frame') and not (folder / evidence['frame']).exists():
+    if not allow_missing and evidence.get('frame') and not (folder / evidence['frame']).is_file():
         raise ValueError('引用画面不存在：' + evidence['frame'])
 
 

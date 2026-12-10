@@ -121,7 +121,7 @@ def _register_documents(root, records, detail):
             wxq.atomic_json(registry, content)
 
 
-def new_record(root, uploaded, known):
+def new_record(root, uploaded, known, *, allow_missing_sources=False):
     import wxq
     from player_identity import catalog
 
@@ -154,11 +154,12 @@ def new_record(root, uploaded, known):
         stored['modes'] = meta['modes']
     if conflicts_with_note(stored, known) or conflicts_with_alias(root, nid):
         raise Conflict('已有相同身份或同赛季同名笔记')
-    result = json_store._import_new_note(root, stored, uploaded)
-    evidenced = {row['text_ref'] for row in result['metadata'].get('claim_annotations', []) if row.get('evidence')}
-    for node in result['body']['nodes']:
-        if node['type'] == 'entry' and needs_evidence(node) and node['id'] not in evidenced:
-            raise ValueError('新增正文条目必须直接关联来源证据：'+node['key'])
+    result = json_store._import_new_note(root, stored, uploaded, allow_missing_sources=allow_missing_sources)
+    if not allow_missing_sources:
+        evidenced = {row['text_ref'] for row in result['metadata'].get('claim_annotations', []) if row.get('evidence')}
+        for node in result['body']['nodes']:
+            if node['type'] == 'entry' and needs_evidence(node) and node['id'] not in evidenced:
+                raise ValueError('新增正文条目必须直接关联来源证据：'+node['key'])
     return result
 
 
@@ -181,11 +182,11 @@ def _new_row(record, batch):
     return item
 
 
-def _section_entry(store, record, node, claims):
+def _section_entry(store, record, node, claims, *, allow_missing_sources):
     proposed = _entry(node)
     rows = [claim for claim in claims if claim.get('text_ref') == node['id'] and claim.get('evidence')]
     if not rows:
-        if needs_evidence(proposed):
+        if not allow_missing_sources and needs_evidence(proposed):
             raise ValueError('新增章节条目必须直接关联来源证据：'+node['key'])
         return {'node': proposed, 'evidence_changes': []}
     if len(rows) != 1:
@@ -193,11 +194,11 @@ def _section_entry(store, record, node, claims):
     row = rows[0]
     changes, _ = json_store.prepare_entry_evidence(store.root, record, node['id'],
         [{'claim_id': node['id']+'-claim', 'evidence': row['evidence'],
-          'inference': row.get('inference', False)}], inserting=True)
+          'inference': row.get('inference', False)}], inserting=True, allow_missing=allow_missing_sources)
     return {'node': proposed, 'evidence_changes': changes}
 
 
-def _existing_rows(store, record, uploaded, batch, issues):
+def _existing_rows(store, record, uploaded, batch, issues, *, allow_missing_sources):
     original, meta = record['body'], record['metadata']
     body, supplied = uploaded['body'], uploaded['metadata']
     if supplied.get('revision') != meta['revision']:
@@ -239,7 +240,8 @@ def _existing_rows(store, record, uploaded, batch, issues):
         item = proposal_item(meta, batch, original['nodes'], 'insert', node['id'], None, node,
                              _section(original['nodes'], last), last, right, index)
         try:
-            item['section_entries'] = [_section_entry(store, record, child, claims) for child in part
+            item['section_entries'] = [_section_entry(store, record, child, claims,
+                                       allow_missing_sources=allow_missing_sources) for child in part
                                        if child['type'] == 'entry']
         except (ValueError, KeyError, Conflict) as exc:
             issues.append({'note_id': meta['id'], 'node_id': node['id'], 'message': str(exc)})
@@ -249,7 +251,7 @@ def _existing_rows(store, record, uploaded, batch, issues):
         sections.append(item)
     regular = changes(store, record, {'body': {**body, 'nodes': keep}, 'metadata': {**supplied,
                       'claim_annotations': [claim for claim in claims if claim.get('text_ref') not in removed]}},
-                      batch, preserve_ids=True, issues=issues)
+                      batch, preserve_ids=True, issues=issues, allow_missing_sources=allow_missing_sources)
     protect = json_store.manual_nodes(record)
     accepted = []
     for item in regular:
@@ -257,7 +259,9 @@ def _existing_rows(store, record, uploaded, batch, issues):
         issue = item.pop('blocked_reason', None)
         if nid in protect and node != base:
             issue = '该段落受人工修改保护'
-        elif node and needs_evidence(node) and (not base or (node['key'],node['value']) != (base['key'],base['value'])) and not item.get('evidence_changes'):
+        elif (not allow_missing_sources and node and needs_evidence(node)
+              and (not base or (node['key'],node['value']) != (base['key'],base['value']))
+              and not item.get('evidence_changes')):
             issue = '新增或改义段落必须直接关联来源证据'
         if issue:
             issues.append({'note_id': meta['id'], 'node_id': nid, 'message': issue})
@@ -352,7 +356,9 @@ def _dependency_groups(items, new_names, issues):
 
 def submit(store, actor, data):
     _authority(actor)
-    if set(data) - {'document','detail'} or not isinstance(data.get('document'), dict):
+    allow_missing_sources = data.get('allow_missing_sources', False)
+    if (set(data) - {'document', 'detail', 'allow_missing_sources'} or not isinstance(data.get('document'), dict)
+            or type(allow_missing_sources) is not bool):
         raise ValueError('请选择有效的知识工作流 JSON')
     records = data['document'].get('notes')
     if not isinstance(records, list) or not 1 <= len(records) <= 100:
@@ -373,9 +379,13 @@ def submit(store, actor, data):
     batch = 'note-bundle-'+json_store.digest([actor['username'], data['document']])
     with store._db() as conn:
         store._private_ready()
-        existing, has_detail = store._bundle_get(conn,batch)
-        if existing is not None and (detail is None or has_detail):
-            return existing
+        existing, stored_detail = store._bundle_get(conn,batch)
+        if existing is not None:
+            previously_allowed_missing = existing.pop('_allow_missing_sources', False)
+            retry_missing_sources = allow_missing_sources and not previously_allowed_missing and existing.get('issues')
+            if (detail is None or stored_detail is not None) and not retry_missing_sources:
+                return existing
+        detail = stored_detail if stored_detail is not None else detail
         _register_documents(store.root, records, detail)
         issues, items, new_names = [], [], {}
         previous = [store._get(conn, pid) for pid in existing['ids']] if existing else []
@@ -398,9 +408,10 @@ def submit(store, actor, data):
                     continue
             try:
                 if meta.get('revision'):
-                    items.extend(_existing_rows(store, store._note(nid), uploaded, batch, issues))
+                    items.extend(_existing_rows(store, store._note(nid), uploaded, batch, issues,
+                                                allow_missing_sources=allow_missing_sources))
                 else:
-                    record = new_record(store.root, uploaded, known)
+                    record = new_record(store.root, uploaded, known, allow_missing_sources=allow_missing_sources)
                     known.append(record['metadata'])
                     new_names[Path(record['metadata']['path']).stem.casefold()] = nid
                     items.append(_new_row(record, batch))
@@ -417,10 +428,12 @@ def submit(store, actor, data):
         all_items = [*previous, *items]
         for item in all_items:
             item['author'] = actor['username']
+            if allow_missing_sources:
+                item['_context']['allow_missing_sources'] = True
             if detail and trace_for_item(detail, item):
                 item['has_trace'] = True
             store._put(conn, item)
         result = {'ids': [item['id'] for item in all_items], **({'issues': issues} if issues else {})}
         if all_items:
-            store._bundle_put(conn, batch, result, detail)
+            store._bundle_put(conn, batch, {**result, '_allow_missing_sources': allow_missing_sources}, detail)
         return result

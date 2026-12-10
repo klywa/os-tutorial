@@ -27,6 +27,18 @@ def sanitize(value):
     return value
 
 
+def public_card_snapshot(value):
+    if isinstance(value,list):
+        return [public_card_snapshot(item) for item in value]
+    if 'card' in value:
+        return {'season':value['season'],'card':public_card_snapshot(value['card'])}
+    result=sanitize(value)
+    if 'id' in value:
+        result['sources']=[url for url in value.get('sources') or [] if isinstance(url,str) and
+                           re.fullmatch(r'https://(?:[a-z0-9-]+\.)+(?:qq\.com|gtimg\.cn)(?:/[^\s]*)?',url,re.I)]
+    return result
+
+
 def write(path,value):
     store.write_file(path,value)
 
@@ -87,7 +99,20 @@ def export(root=ROOT):
                 catalog.append(item)
             write(staging/'catalog.json',catalog)
             seasonal=root/FOLDER/'seasons'
-            if seasonal.is_dir():shutil.copytree(seasonal,staging/'seasons')
+            if seasonal.is_dir():
+                shutil.copytree(seasonal,staging/'seasons')
+                archived=store.read(seasonal/'S1/shared-images.json',{})
+                for digest, entry in archived.get('assets',{}).items():
+                    relative=f'images/{digest}.img'
+                    if not re.fullmatch(r'[0-9a-f]{64}',digest) or entry.get('path')!=relative:
+                        raise ValueError('S1 历史卡图清单路径无效')
+                    target=staging/relative
+                    if not target.is_file():
+                        source=root/FOLDER/relative
+                        if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest()!=digest:
+                            raise ValueError('S1 历史卡图缺失或校验失败')
+                        target.parent.mkdir(exist_ok=True)
+                        shutil.copyfile(source,target)
             files={p.relative_to(staging).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(staging.rglob('*')) if p.is_file()}
             write(staging/'manifest.json',{'schema_version':1,'files':files})
             destination=root/FOLDER

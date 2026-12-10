@@ -6,6 +6,24 @@ import json_store as store
 import reader_store
 from note_seasons import SEASONS, membership
 
+# Official S1 and S2 hero IDs are paired separately for normal and awakened.
+_S1_S2_CARD_IDS = {
+    'card:1361': 'card:1011361', 'card:1363': 'card:1011363',  # 武则天
+    'card:1481': 'card:1011481', 'card:1483': 'card:1011483',  # 姜子牙
+    'card:1671': 'card:1011671', 'card:1673': 'card:1011673',  # 孙悟空
+    'card:1681': 'card:1011681', 'card:1683': 'card:1011683',  # 牛魔
+    'card:1861': 'card:1011861', 'card:1863': 'card:1011863',  # 太乙真人
+    'card:1961': 'card:1011961', 'card:1963': 'card:1011963',  # 百里守约
+    'card:1981': 'card:1011981', 'card:1983': 'card:1011983',  # 梦奇
+    'card:5061': 'card:1015061', 'card:5063': 'card:1015063',  # 云中君
+    'card:5111': 'card:1015111', 'card:5113': 'card:1015113',  # 猪八戒
+    'card:6810025': 'card:68100251',  # 留级证明
+}
+_CARD_ID_PAIRS = {
+    ('S1', 'S2'): _S1_S2_CARD_IDS,
+    ('S2', 'S1'): {target: source for source, target in _S1_S2_CARD_IDS.items()},
+}
+
 
 def selected(url):
     values = parse_qs(urlsplit(url).query, keep_blank_values=True).get('season', ['S1'])
@@ -86,10 +104,32 @@ def card_image_path(sources, identity, kind):
     return None
 
 
-def card_image_fields(row, sources, season):
-    images = {kind + '_url': f'/api/cards/{quote(row["id"], safe="")}/images/{kind}?season={season}'
+def card_image_fields(row, sources, season, *, snapshot=False):
+    query = f'season={season}' + ('&snapshot=1' if snapshot else '')
+    images = {kind + '_url': f'/api/cards/{quote(row["id"], safe="")}/images/{kind}?{query}'
               for kind in ('thumb', 'image') if card_image_path(sources, row['id'], kind)}
     return {**row, **images, 'image_status': 'ready'} if images else row
+
+
+def snapshot_image_sources(root, season):
+    site = Path(root).resolve() / 'website-data'
+    archived = (site, store.read(site / 'seasons/S1/shared-images.json', {}))
+    if season == 'S1':
+        return [archived]
+    return [*card_image_sources(root, season, ()), archived]
+
+
+def other_card_versions(root, season, card):
+    versions = []
+    for other in sorted(set(SEASONS) - {season}):
+        identity = _CARD_ID_PAIRS.get((season, other), {}).get(card['id'], card['id'])
+        match = next((row for row in dataset(root, other, 'cards', [])
+                      if row['id'] == identity and row['category'] == card['category']
+                      and bool(row.get('awakened')) == bool(card.get('awakened'))), None)
+        if match:
+            sources = snapshot_image_sources(root, other)
+            versions.append({'season': other, 'card': card_image_fields(match, sources, other, snapshot=True)})
+    return versions
 
 
 def send_card_image(handler, path):
@@ -113,13 +153,13 @@ def send_card_image(handler, path):
     handler.wfile.write(blob)
 
 
-def cards(root, season, path, *, shared_images=()):
+def cards(root, season, path, *, shared_images=(), snapshot=False):
     values = dataset(root, season, 'cards', [])
     if path == '/api/cards/status':
         return {'version': store.digest(values), 'state': 'ready' if values else 'empty'}
-    sources = card_image_sources(root, season, shared_images)
+    sources = snapshot_image_sources(root, season) if snapshot else card_image_sources(root, season, shared_images)
     if path == '/api/cards':
-        return [card_image_fields(row, sources, season) for row in values]
+        return [card_image_fields(row, sources, season, snapshot=snapshot) for row in values]
     image = re.fullmatch(r'/api/cards/([^/]+)/images/(thumb|image)', path)
     if image:
         identity, kind = image.groups()
@@ -129,10 +169,16 @@ def cards(root, season, path, *, shared_images=()):
         if target is None:
             raise KeyError('图片不存在')
         return target
-    target = next((row for row in values if row['id'] == path.removeprefix('/api/cards/')), None)
+    identity = path.removeprefix('/api/cards/')
+    compare = snapshot and identity.endswith('/versions')
+    if compare:
+        identity = identity.removesuffix('/versions')
+    target = next((row for row in values if row['id'] == identity), None)
     if target is None:
         raise KeyError('卡牌不存在')
-    return card_image_fields(target, sources, season)
+    if compare:
+        return other_card_versions(root, season, target)
+    return card_image_fields(target, sources, season, snapshot=snapshot)
 
 
 def options(root, season, sections):

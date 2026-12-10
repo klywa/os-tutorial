@@ -105,8 +105,15 @@ def chinese_number(n):
     return ''.join(digits[int(c)] for c in str(n))
 
 
-def filename(title):
+def filename(title, *, require_chinese=True):
     stem = re.sub(r'[<>:"/\\|?*\x00-\x1f：]', '－', title).strip(' .')[:90]
+    if not require_chinese:
+        from pathlib import PureWindowsPath
+        # Leave room for the season disambiguator and the metadata extension.
+        stem = stem.encode('utf-8')[:230].decode('utf-8', errors='ignore').rstrip(' .')
+        if not stem or PureWindowsPath(stem + '.json').is_reserved() or stem.casefold().endswith('.meta'):
+            return '笔记-' + hashlib.sha256(title.encode('utf-8')).hexdigest()[:8]
+        return stem
     if not re.search(r'[\u3400-\u9fff]', stem):
         raise ValueError('笔记标题必须包含中文，才能生成中文文件名')
     return stem

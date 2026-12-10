@@ -8,6 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import json_document
 import json_store
+from workspace import Conflict
 
 
 class StoreTests(unittest.TestCase):
@@ -105,6 +106,115 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(saved['history'])
         with self.assertRaises(ValueError):
             json_store.edit(self.root, 'test', {'revision': note['revision'], 'document': body})
+
+    def test_edit_renames_all_note_types_and_keeps_the_heading_identity(self):
+        import reader_store
+
+        json_store.write_file(self.root / 'entities/players.json', [
+            {'id': 'player:test', 'name': '测试棋手', 'category': 'players'},
+        ])
+        for kind, folder in (('lineup', 'lineups'), ('player', 'players'), ('other', 'other')):
+            with self.subTest(kind=kind):
+                player = 'player:test' if kind != 'other' else None
+                old_title = '原名称-' + kind
+                old_path = f'knowledge/{folder}/{old_title}.json'
+                before = json_store.from_legacy({
+                    'id': kind, 'type': kind, 'title': old_title, 'path': old_path,
+                    'player_id': player, 'meta': {'players': [player]} if kind == 'lineup' else {},
+                }, f'# {old_title}\n\n## 说明\n\n旧正文。\n')
+                baseline, = json_store.save(self.root, [before], partial=True)
+                body = baseline['body']
+                heading_id = body['nodes'][0]['id']
+                body['nodes'][-1]['value'] = '新正文。'
+                saved = json_store.edit(self.root, kind, {
+                    'revision': baseline['metadata']['revision'], 'title': ' 完整改名 ', 'document': body,
+                })
+                path = f'knowledge/{folder}/完整改名.json'
+                self.assertEqual((saved['id'], saved['type'], saved['player_id'], saved['title'], saved['path']),
+                                 (kind, kind, player, '完整改名', path))
+                self.assertEqual([(n['id'], n['title']) for n in saved['document']['nodes']
+                                  if n['type'] == 'heading' and n['level'] == 1], [(heading_id, '完整改名')])
+                self.assertEqual(saved['document']['nodes'][-1]['value'], '新正文。')
+                self.assertNotEqual(saved['revision'], baseline['metadata']['revision'])
+                self.assertEqual(json_store.read(self.root / path), saved['document'])
+                self.assertEqual(json_store.read(self.root / json_store.meta_path(path))['title'], '完整改名')
+                self.assertFalse((self.root / old_path).exists())
+                self.assertFalse((self.root / json_store.meta_path(old_path)).exists())
+                row = next(r for r in reader_store.catalog(self.root)['notes'] if r['id'] == kind)
+                self.assertEqual((row['title'], row['path']), ('完整改名', path))
+                with self.assertRaises(Conflict):
+                    json_store.edit(self.root, kind, {'revision': baseline['metadata']['revision'], 'title': '过期改名'})
+
+    def test_rename_conflicts_in_overlapping_seasons_and_uses_suffix_across_seasons(self):
+        a = json_store.create(self.root, dict(type='other', title='目标名称', request_id='rename-a', seasons=['S1']))
+        b = json_store.create(self.root, dict(type='other', title='原有名称', request_id='rename-b', seasons=['S2']))
+        same_title = {'revision': b['revision'], 'title': '目标名称'}
+        with self.assertRaises(Conflict):
+            json_store.edit(self.root, b['id'], {**same_title, 'seasons': ['S1', 'S2']})
+        b = json_store.edit(self.root, b['id'], same_title)
+        self.assertEqual(b['title'], a['title'])
+        self.assertRegex(b['path'], r'^knowledge/other/目标名称-S2-[0-9a-f]{8}\.json$')
+        self.assertEqual(json_store.load_record(self.root, a['id'])['metadata']['path'], a['path'])
+        same = json_store.edit(self.root, b['id'], {'revision': b['revision'], 'title': b['title']})
+        self.assertEqual((same['path'], same['revision']), (b['path'], b['revision']))
+
+    def test_rename_rejects_overlapping_player_identity_under_different_titles(self):
+        records = [json_store.from_legacy({
+            'id': kind, 'type': 'player', 'title': title, 'path': f'knowledge/players/{title}.json',
+            'player_id': 'player:test', 'seasons': [season],
+        }, f'# {title}\n') for kind, title, season in [('a', '甲名称', 'S1'), ('b', '乙名称', 'S2')]]
+        _, before = json_store.save(self.root, records)
+        with self.assertRaises(Conflict):
+            json_store.edit(self.root, 'b', {'revision': before['metadata']['revision'],
+                                             'title': '其他名称', 'seasons': ['S1', 'S2']})
+
+    def test_rename_cannot_overwrite_an_unindexed_body_or_metadata_file(self):
+        before, = json_store.save(self.root, [self.record])
+        for relative in ('knowledge/other/占用a.JSON', 'knowledge/other/占用a.meta.json'):
+            with self.subTest(relative=relative):
+                path = self.root / relative
+                path.write_text('保留文件', encoding='utf-8')
+                with self.assertRaises(Conflict):
+                    json_store.edit(self.root, 'test', {'revision': before['metadata']['revision'], 'title': '占用A'})
+                self.assertEqual(path.read_text('utf-8'), '保留文件')
+                self.assertEqual(json_store.load_record(self.root, 'test'), before)
+                path.unlink()
+
+    def test_rename_recovers_after_publishing_half_the_pair(self):
+        before = json_store.create(self.root, dict(type='other', title='原名称', request_id='rename-recover'))
+        original_write = json_store.write_file
+        path = 'knowledge/other/更新名称.json'
+        def interrupted(destination, value):
+            if Path(destination).name == '更新名称.meta.json':
+                raise OSError('simulated interruption')
+            return original_write(destination, value)
+
+        with patch.object(json_store, 'write_file', side_effect=interrupted):
+            with self.assertRaises(OSError):
+                json_store.edit(self.root, before['id'], {'revision': before['revision'], 'title': '更新名称'})
+        during = json_store.load_record(self.root, before['id'])
+        self.assertEqual((during['metadata']['title'], during['metadata']['path']), ('更新名称', path))
+        json_store.recover(self.root)
+        json_store.recover(self.root)
+        self.assertEqual({p.name for p in (self.root / 'knowledge/other').glob('*.json')},
+                         {'更新名称.json', '更新名称.meta.json'})
+        self.assertEqual(json_store.load_record(self.root, before['id']), during)
+
+    def test_rename_accepts_complete_titles_without_chinese_characters(self):
+        before, = json_store.save(self.root, [self.record])
+        saved = json_store.edit(self.root, 'test', {'revision': before['metadata']['revision'], 'title': 'New title'})
+        self.assertEqual((saved['title'], saved['path']), ('New title', 'knowledge/other/New title.json'))
+        reserved = json_store.edit(self.root, 'test', {'revision': saved['revision'], 'title': 'CON.txt'})
+        self.assertEqual(reserved['title'], 'CON.txt')
+        self.assertTrue((self.root / reserved['path']).is_file())
+        self.assertNotEqual(Path(reserved['path']).name, 'CON.txt.json')
+
+    def test_rename_rejects_titles_that_cannot_be_a_single_heading(self):
+        before, = json_store.save(self.root, [self.record])
+        for title in ('  ', '上行\r下行', '上行\n下行', 100):
+            with self.subTest(title=title), self.assertRaises(ValueError):
+                json_store.edit(self.root, 'test', {'revision': before['metadata']['revision'], 'title': title})
+        self.assertEqual(json_store.load_record(self.root, 'test'), before)
 
     def test_visible_edit_updates_linked_claim_and_semantic_text(self):
         note = {'id':'linked','type':'other','title':'测试','path':'knowledge/other/测试.json',

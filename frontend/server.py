@@ -206,10 +206,11 @@ class Handler(BaseHTTPRequestHandler):
                 if suffix=='candidates':return self.response(200,topics.pending())
                 return self.response(404,{'error':'主题接口不存在'})
             if path == '/api/cards' or path.startswith('/api/cards/'):
-                if season!='S1':
+                snapshot = parse_qs(urlsplit(self.path).query).get('snapshot') == ['1']
+                if season!='S1' or snapshot:
                     root = self.server.root
                     result = seasons.cards(root, season, path, shared_images=[
-                        (root/'entities/assets', 'index.json'), (root/'website-data', 'images.json')])
+                        (root/'entities/assets', 'index.json'), (root/'website-data', 'images.json')], snapshot=snapshot)
                     if isinstance(result, Path):
                         return seasons.send_card_image(self, result)
                     return self.response(200, result, etag=True)

@@ -1,4 +1,5 @@
-import {applyFileNoteDraft,checkFileNoteRecord,digestFileNoteJson,encodeFileNoteJson,parseFileNoteJson,prefixFileNoteNumbers,type FileNoteDraft,type FileNoteEntry} from './fileNotes';
+import {alternateNoteFilename,applyFileNoteDraft,checkFileNoteRecord,digestFileNoteJson,duplicateNoteTitle,encodeFileNoteJson,noteFilename,parseFileNoteJson,prefixFileNoteNumbers,type FileNoteDraft,type FileNoteEntry} from './fileNotes';
+import {noteTitleConflict} from './noteTitleConflict';
 import type {KnowledgeDocument} from './types';
 import {sessionFetch} from './sessionRequest';
 import {apiUrl} from './urls';
@@ -19,8 +20,10 @@ export type KnowledgeBundleDirectory={
  kind?:'directory';
  name:string;
  values():AsyncIterable<KnowledgeBundleHandle|{kind:'directory';name:string}>;
- getFileHandle(name:string):Promise<Pick<KnowledgeBundleHandle,'getFile'>>;
- requestPermission?(options:{mode:'read'}):Promise<PermissionState>;
+ getFileHandle(name:string,options?:{create?:boolean}):Promise<KnowledgeBundleHandle>;
+ removeEntry?(name:string):Promise<void>;
+ requestPermission?(options:{mode:'read'|'readwrite'}):Promise<PermissionState>;
+ renameBundle?(source:string,target:string,previous:string,text:string,detail:string|null):Promise<KnowledgeBundleHandle>;
 };
 type Download=(name:string,text:string)=>void;
 export type BundleProposalResult={ids:string[];issues?:{note_id:string;node_id?:string;message:string}[]};
@@ -90,7 +93,8 @@ export async function workspaceWorkflowDirectory():Promise<KnowledgeBundleDirect
   if(!response.ok)throw Error(data.error??'工作区笔记暂时无法读取');
   return data;
  }
- const folder=await request(base) as {directory:string;files:string[]};
+ const listing=async()=>await request(base) as {directory:string;files:string[]};
+ const folder=await listing();
  const file=(name:string):KnowledgeBundleHandle=>{
   let revision:string|undefined;
   const path=base+'/file?'+new URLSearchParams({name});
@@ -112,7 +116,13 @@ export async function workspaceWorkflowDirectory():Promise<KnowledgeBundleDirect
    },
   };
  };
- return {name:folder.directory,async *values(){for(const name of folder.files)yield file(name);},async getFileHandle(name){return file(name);}};
+ return {name:folder.directory,async *values(){for(const name of (await listing()).files)yield file(name);},async getFileHandle(name){return file(name);},
+  async renameBundle(source,target,previous,text,detail){
+   const revision=await hashText(previous),detail_revision=detail===null?null:await hashText(detail);
+   await request(base+'/file?'+new URLSearchParams({name:source}),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:target,revision,text,detail_revision})});
+   return file(target);
+  },
+ };
 }
 
 export async function readKnowledgeFile(file:{size?:number;text():Promise<string>}){
@@ -120,7 +130,7 @@ export async function readKnowledgeFile(file:{size?:number;text():Promise<string
  return file.text();
 }
 
-export async function readKnowledgeDirectoryFile(directory:Pick<KnowledgeBundleDirectory,'getFileHandle'>,name:string){
+export async function readKnowledgeDirectoryFile<T extends Pick<KnowledgeBundleHandle,'getFile'>>(directory:{getFileHandle(name:string):Promise<T>},name:string){
  const read=async()=>{
   const handle=await directory.getFileHandle(name);
   return {handle,raw:await readKnowledgeFile(await handle.getFile())};
@@ -154,6 +164,55 @@ async function hashText(text:string){
  return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 
+const missingFile=(error:unknown)=>error instanceof DOMException&&error.name==='NotFoundError';
+const filenameConflict=()=>Error('目标文件名已存在，请换一个标题');
+const staleFile=()=>Error('文件已在外部修改，请重新打开后再操作。');
+
+async function readOptionalFile(directory:KnowledgeBundleDirectory,name:string){
+ try{return (await readKnowledgeDirectoryFile(directory,name)).raw;}
+ catch(error){if(!missingFile(error))throw error;return null;}
+}
+
+async function renameDirectoryBundle(directory:KnowledgeBundleDirectory,source:string,target:string,original:string,text:string,detail:string|null){
+ if(directory.renameBundle)return directory.renameBundle(source,target,original,text,detail);
+ if(!directory.removeEntry)throw Error('请授予笔记所在文件夹的写入权限后重试');
+ const oldDetail=knowledgeDetailName(source),newDetail=knowledgeDetailName(target);
+ if(target.toLowerCase()===source.toLowerCase()||await readOptionalFile(directory,target)!==null||await readOptionalFile(directory,newDetail)!==null)throw filenameConflict();
+ const names=[target,newDetail].map(name=>name.toLowerCase());
+ for await(const entry of directory.values())if(names.includes(entry.name.toLowerCase()))throw filenameConflict();
+ const copied=new Map<string,string>(),removed=new Map<string,string>();
+ const create=async(name:string,value:string)=>{
+  if(await readOptionalFile(directory,name)!==null)throw filenameConflict();
+  const handle=await directory.getFileHandle(name,{create:true});
+  if(await (await handle.getFile()).text()!=='')throw filenameConflict();
+  copied.set(name,'');
+  const stream=await handle.createWritable({mode:'exclusive'});
+  try{
+   if(await (await handle.getFile()).text()!=='')throw filenameConflict();
+   await stream.write(value);await stream.close();
+  }
+  catch(error){await stream.abort().catch(()=>{});throw error;}
+  copied.set(name,value);
+  return handle;
+ };
+ try{
+  const handle=await create(target,text);
+  if(detail!==null)await create(newDetail,detail);
+  if(await readOptionalFile(directory,source)!==original||await readOptionalFile(directory,oldDetail)!==detail)throw staleFile();
+  await directory.removeEntry(source);
+  removed.set(source,original);
+  if(detail!==null){await directory.removeEntry(oldDetail);removed.set(oldDetail,detail);}
+  return handle;
+ }catch(error){
+  try{
+   const targets=[...copied];
+   for(const [name,value] of removed)await create(name,value);
+   for(const [name,value] of targets)if(await readOptionalFile(directory,name)===value)await directory.removeEntry(name);
+  }catch{throw Error('改名中断，无法自动清理新文件。草稿保留，请核对新旧文件后重试。',{cause:error});}
+  throw error;
+ }
+}
+
 export async function downloadDirectoryNoteCopy(note:BundleNote,files:readonly string[],draft:FileNoteDraft|{note:string},download:Download){
  const edited=applyFileNoteDraft(note.body,note.metadata,draft);
  checkFileNoteRecord(edited.body,edited.metadata);
@@ -167,11 +226,14 @@ export class KnowledgeNoteBundle {
  private rawDetail?:string;
  detail?:KnowledgeTrace;
 
- private constructor(readonly name:string,private raw:string,private document:BundleDocument,private handle?:KnowledgeBundleHandle){}
+ private constructor(private filename:string,private raw:string,private document:BundleDocument,private handle?:KnowledgeBundleHandle,private directory?:KnowledgeBundleDirectory){}
 
- static open(name:string,raw:string,handle?:KnowledgeBundleHandle){
-  return new KnowledgeNoteBundle(name,raw,parseBundle(raw).value,handle);
+ static open(name:string,raw:string,handle?:KnowledgeBundleHandle,directory?:KnowledgeBundleDirectory){
+  return new KnowledgeNoteBundle(name,raw,parseBundle(raw).value,handle,directory);
  }
+
+ get name(){return this.filename;}
+ get fileHandle(){return this.handle;}
 
  get entries(){return this.document.notes.map(row=>bundleNoteEntry(row.metadata));}
 
@@ -194,21 +256,23 @@ export class KnowledgeNoteBundle {
  }
 
  saveFileNote(text:string,download:Download){
-  return this.persist({...this.document,note:text},parseBundle(this.raw).tokens,download);
+  return this.transaction(()=>this.persist({...this.document,note:text},parseBundle(this.raw).tokens,download));
  }
 
- async saveComment(id:string,nodeId:string,originalText:string,message:string,by:string,download:Download){
-  const note=this.load(id),node=note.body.nodes.find(row=>row.type==='entry'&&row.id===nodeId);
-  if(node?.type!=='entry'||node.value!==originalText)throw Error('段落已修改或删除，请重新核对。');
-  const body=message.trim();
-  if(!body||body.length>4000)throw Error('批注须为 1 至 4000 字。');
-  const comment:ParagraphComment={id:crypto.randomUUID(),node_id:nodeId,by,at:new Date().toISOString(),body,original_text:originalText};
-  const previous=Array.isArray(note.file_comments)?note.file_comments:[];
-  const notes=this.document.notes.map(row=>row===note?{...row,file_comments:[...previous,comment]}:row);
-  return this.persist({...this.document,notes},parseBundle(this.raw).tokens,download);
+ saveComment(id:string,nodeId:string,originalText:string,message:string,by:string,download:Download){
+  return this.transaction(async()=>{
+   const note=this.load(id),node=note.body.nodes.find(row=>row.type==='entry'&&row.id===nodeId);
+   if(node?.type!=='entry'||node.value!==originalText)throw Error('段落已修改或删除，请重新核对。');
+   const body=message.trim();
+   if(!body||body.length>4000)throw Error('批注须为 1 至 4000 字。');
+   const comment:ParagraphComment={id:crypto.randomUUID(),node_id:nodeId,by,at:new Date().toISOString(),body,original_text:originalText};
+   const previous=Array.isArray(note.file_comments)?note.file_comments:[];
+   const notes=this.document.notes.map(row=>row===note?{...row,file_comments:[...previous,comment]}:row);
+   return this.persist({...this.document,notes},parseBundle(this.raw).tokens,download);
+  });
  }
 
- async loadDirectoryDetail(directory:Pick<KnowledgeBundleDirectory,'getFileHandle'>){
+ async loadDirectoryDetail(directory:{getFileHandle(name:string):Promise<Pick<KnowledgeBundleHandle,'getFile'>>}){
   if(this.detail)return;
   const name=knowledgeDetailName(this.name);
   try{
@@ -247,7 +311,7 @@ export class KnowledgeNoteBundle {
 
  submissionJson(){
   const trimBom=(text:string)=>text.replace(/^\uFEFF/,'');
-  return '{"document":'+trimBom(this.raw)+(this.rawDetail?',"detail":'+trimBom(this.rawDetail):'')+'}';
+  return '{"allow_missing_sources":true,"document":'+trimBom(this.raw)+(this.rawDetail?',"detail":'+trimBom(this.rawDetail):'')+'}';
  }
 
  private async originalHash(){
@@ -256,13 +320,64 @@ export class KnowledgeNoteBundle {
  }
 
  async assertFileCurrent(){
-  if(this.handle&&await (await this.handle.getFile()).text()!==this.raw)throw Error('文件已在外部修改，请重新打开后再操作。');
+  if(this.handle&&await (await this.handle.getFile()).text()!==this.raw)throw staleFile();
  }
 
  async save(id:string,draft:FileNoteDraft|{note:string},download:Download){
+  const previous=this.raw;
   const original=this.load(id);
   const {body,metadata}=applyFileNoteDraft(original.body,original.metadata,draft);
   checkFileNoteRecord(body,metadata);
+  const titleChanged=metadata.title!==original.metadata.title;
+  const rename=titleChanged&&this.document.notes.length===1?noteFilename(metadata.title):undefined;
+  const target=rename&&rename!==this.name?rename:undefined;
+  if(target&&(!this.directory||!this.handle||!(this.directory.removeEntry||this.directory.renameBundle)||
+     this.directory.requestPermission&&await this.directory.requestPermission({mode:'readwrite'})!=='granted'))throw Error('请授予笔记所在文件夹的写入权限后重试');
+  const apply=async()=>{
+   if(this.raw!==previous)throw staleFile();
+   let destination=target;
+   if(!('note' in draft)&&(titleChanged||JSON.stringify(metadata.seasons)!==JSON.stringify(original.metadata.seasons))){
+    const {candidates,targetIsBundle}=await this.scanRenameCandidates(target);
+    if(noteTitleConflict(candidates,metadata,metadata.title,metadata.seasons??['S1']))throw duplicateNoteTitle();
+    if(targetIsBundle||target?.toLowerCase()===this.name.toLowerCase())destination=await alternateNoteFilename(metadata);
+   }
+   return this.saveEdited(original,body,metadata,download,destination);
+  };
+  return this.transaction(apply);
+ }
+
+ private transaction<T>(apply:()=>Promise<T>){
+  return this.directory&&globalThis.navigator?.locks?navigator.locks.request('wxq-workflow-note-save',apply):apply();
+ }
+
+ async renameCandidates():Promise<Pick<FileNoteEntry,'id'|'type'|'title'|'seasons'|'player_id'>[]>{
+  return (await this.scanRenameCandidates()).candidates;
+ }
+
+ private async scanRenameCandidates(target?:string){
+  const candidates=this.document.notes.map(note=>note.metadata);
+  let targetIsBundle=false;
+  if(!this.directory)return {candidates,targetIsBundle};
+  for await(const file of this.directory.values()){
+   if(file.name===this.name||!file.name.toLowerCase().endsWith('.json')||file.name.toLowerCase().endsWith('-detail.json')||!('getFile' in file))continue;
+   const text=await readOptionalFile(this.directory,file.name);
+   if(text===null)continue;
+   if(file.name.toLowerCase()===target?.toLowerCase()){
+    try{parseBundle(text);targetIsBundle=true;}
+    catch{/* Keep an unrecognized file at the desired name as a hard conflict. */}
+   }
+   let value:unknown;
+   try{value=JSON.parse(text.replace(/^\uFEFF/,''));}catch{continue;}
+   if(object(value)&&Array.isArray(value.notes))for(const row of value.notes){
+    const metadata=object(row)?row.metadata:undefined;
+    if(object(metadata)&&typeof metadata.id==='string'&&typeof metadata.title==='string'&&typeof metadata.type==='string'&&
+       Object.hasOwn(folders,metadata.type))candidates.push(metadata as BundleMetadata);
+   }
+  }
+  return {candidates,targetIsBundle};
+ }
+
+ private async saveEdited(original:BundleNote,body:KnowledgeDocument,metadata:BundleMetadata,download:Download,target?:string){
   const {tokens}=parseBundle(this.raw);
   if(Object.hasOwn(metadata,'body_sha256')){
    const index=this.document.notes.indexOf(original);
@@ -274,12 +389,30 @@ export class KnowledgeNoteBundle {
    metadata.body_sha256=await digestFileNoteJson(body,bodyTokens);
   }
   const next={...this.document,notes:this.document.notes.map(row=>row===original?{...row,body,metadata}:row)};
-  return this.persist(next,tokens,download);
+  return this.persist(next,tokens,download,target);
  }
 
- private async persist(document:BundleDocument,tokens:ReturnType<typeof parseBundle>['tokens'],download:Download){
+ private async persist(document:BundleDocument,tokens:ReturnType<typeof parseBundle>['tokens'],download:Download,target?:string){
   const next={...document,trace_document_sha256:await this.originalHash()};
   const text=encodeFileNoteJson(next,tokens,true);
+  if(target&&this.directory){
+   await this.assertFileCurrent();
+   const detail=await readOptionalFile(this.directory,knowledgeDetailName(this.name));
+   if(this.rawDetail!==undefined&&detail!==this.rawDetail)throw staleFile();
+   let openedDetail:KnowledgeTrace|undefined;
+   if(detail!==null&&this.rawDetail===undefined){
+    // Check an unopened sidecar without changing the current editor if the rename fails.
+    const original=KnowledgeNoteBundle.open(this.name,this.raw);
+    await original.attachDetail(knowledgeDetailName(this.name),detail);
+    openedDetail=original.detail;
+   }
+   this.handle=await renameDirectoryBundle(this.directory,this.name,target,this.raw,text,detail);
+   this.filename=target;
+   this.document=next;
+   this.raw=text;
+   if(openedDetail&&detail!==null){this.detail=openedDetail;this.rawDetail=detail;}
+   return 'saved';
+  }
   let saved=false;
   if(typeof this.handle?.createWritable==='function'){
    try{

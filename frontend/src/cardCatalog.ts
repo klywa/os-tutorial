@@ -2,7 +2,7 @@ import {activeWorkspace,cachedGet} from './readerCache';
 import {onSessionReset,requestGeneration,assertRequestGeneration} from './sessionRequest';
 import {api} from './model';
 import {currentSeason,type Season} from './seasons';
-import type {CardSummary} from './types';
+import type {CardDetail,CardSummary} from './types';
 
 export const cardCategories:Record<string,string>={heroes:'英雄',players:'棋手',equipment:'装备',talents:'天赋','effect-cards':'效果牌','player-skills':'棋手技能',derivatives:'衍生物'};
 
@@ -22,6 +22,10 @@ const versionKey=(workspace:string,season:Season)=>workspace+'|'+season;
 export function cardVersion(workspace=activeWorkspace(),season=currentSeason()){return versions.get(versionKey(workspace,season))||'';}
 export function cardSeasonPath(path:string,season?:Season){return season?path+(path.includes('?')?'&':'?')+'season='+season:path;}
 export function cardPath(id:string,version=cardVersion(),season?:Season){return cardSeasonPath('cards/'+encodeURIComponent(id)+(version?'?version='+encodeURIComponent(version):''),season);}
+export type CardSnapshotVersion={season:Season;card:CardDetail};
+export function cardSnapshotPath(season:Season,id?:string,resource?:'versions'){
+ return 'cards'+(id?'/'+encodeURIComponent(id):'')+(resource?'/'+resource:'')+'?season='+season+'&snapshot=1';
+}
 export function checkCardVersion(season?:Season,workspace=activeWorkspace()){
  const epoch=requestGeneration(),scope=versionKey(workspace,season??currentSeason()),key=epoch+'|'+scope;
  const old=statusRequests.get(key);if(old)return old;

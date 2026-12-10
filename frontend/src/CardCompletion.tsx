@@ -5,6 +5,7 @@ import {cardCategories,checkCardVersion,loadCardCatalog} from './cardCatalog';
 import {cardQuery,completeCardName,rankCards} from './cardCompletionSearch';
 import {activeWorkspace} from './readerCache';
 import {onSessionReset} from './sessionRequest';
+import {seasons,type Season} from './seasons';
 import type {CardSummary} from './types';
 import './cardCompletion.css';
 
@@ -49,10 +50,10 @@ export default function CardCompletion(){
  }
 
  useEffect(()=>{
-  function load(){
+  function load(season?:Season){
    const workspace=activeWorkspace();
-   if(mode!=='public')return loadCardCatalog(workspace);
-   return checkCardVersion().then(()=>workspace===activeWorkspace()?loadCardCatalog(workspace):[]);
+   if(mode!=='public')return loadCardCatalog(workspace,season);
+   return checkCardVersion(season).then(()=>workspace===activeWorkspace()?loadCardCatalog(workspace,season):[]);
   }
   function update(target:EventTarget|null,allowOpen:boolean){
    if(!eligible(target)||document.activeElement!==target)return;
@@ -71,7 +72,8 @@ export default function CardCompletion(){
    setIndex(0);
    if(start){
     setCatalog(null);
-    const request=pending.current=load();
+    const scope=target.closest('[data-card-season]')?.getAttribute('data-card-season');
+    const request=pending.current=load(seasons.find(season=>season===scope));
     void request.then(
      cards=>{if(pending.current===request)setCatalog({cards});},
      ()=>{if(pending.current===request)setCatalog({error:true});},

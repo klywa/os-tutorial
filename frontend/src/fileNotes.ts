@@ -1,15 +1,17 @@
 import {seasons,type Season} from './seasons';
 import type {KnowledgeDocument,Note} from './types';
 import {fileLineupMeta} from './fileNoteReading';
+import {noteTitleConflict} from './noteTitleConflict';
 
 export type WorkbenchSource='database'|'file';
 type PermissionMode='read'|'readwrite';
 export interface BrowserDirectory {
  readonly name:string;
  getDirectoryHandle(name:string):Promise<BrowserDirectory>;
+ values?():AsyncIterable<{name:string}>;
  getFileHandle(name:string,options?:{create?:boolean}):Promise<{
   getFile():Promise<{text():Promise<string>}>;
-  createWritable():Promise<{write(value:string):Promise<void>;close():Promise<void>;abort():Promise<void>}>;
+  createWritable(options?:{mode:'exclusive'}):Promise<{write(value:string):Promise<void>;close():Promise<void>;abort():Promise<void>}>;
  }>;
  removeEntry(name:string):Promise<void>;
  requestPermission?(options:{mode:PermissionMode}):Promise<PermissionState>;
@@ -22,7 +24,9 @@ type FileMetadata=FileNoteEntry&{body_sha256:string};
 type NoteFiles=readonly [string,string,string];
 export type FileNote={body:KnowledgeDocument;metadata:FileMetadata;files:NoteFiles};
 export type FileNoteDraft={document:KnowledgeDocument;seasons:Season[];title?:string;aliases?:string[]};
-type Journal={version:1;paths:NoteFiles;before:NoteFiles;after:NoteFiles};
+type UpdateJournal={version:1;paths:NoteFiles;before:NoteFiles;after:NoteFiles};
+type RenameJournal={version:2;paths:readonly [string,string,string,string,string];before:readonly [null,null,string,string,string];after:readonly [string,string,string,null,null];creating?:0|1};
+type Journal=UpdateJournal|RenameJournal;
 
 const indexPath='index.meta.json';
 export const notesJournal='pending-browser-note-save.json';
@@ -51,11 +55,49 @@ async function read(directory:BrowserDirectory,path:string){
 async function readOptional(directory:BrowserDirectory,path:string){
  try{return await read(directory,path);}catch(e){if(!missing(e))throw e;return null;}
 }
-async function write(directory:BrowserDirectory,path:string,value:string,create=false){
+async function write(directory:BrowserDirectory,path:string,value:string,create=false,expected?:string){
  const file=await target(directory,path);
- const stream=await (await file.directory.getFileHandle(file.name,{create})).createWritable();
- try{await stream.write(value);await stream.close();}
+ const handle=await file.directory.getFileHandle(file.name,{create});
+ const stream=await handle.createWritable({mode:'exclusive'});
+ try{
+  if((create||expected!==undefined)&&await (await handle.getFile()).text()!==(expected??''))throw outsideChange();
+  await stream.write(value);await stream.close();
+ }
  catch(error){await stream.abort().catch(()=>{});throw error;}
+}
+
+async function remove(directory:BrowserDirectory,path:string){
+ const file=await target(directory,path);
+ await file.directory.removeEntry(file.name);
+}
+
+export function noteFilename(title:string,suffix=''){
+ const encoder=new TextEncoder();
+ let stem='';
+ for(const char of [...title.replace(/[<>:"/\\|?*\u0000-\u001f：]/g,'－').replace(/^[ .]+|[ .]+$/g,'')].slice(0,90)){
+  if(encoder.encode(stem+char).length>220)break;
+  stem+=char;
+ }
+ stem=stem.replace(/[ .]+$/,'')||'笔记';
+ if(/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(stem))stem='_'+stem;
+ if(/(?:\.meta|-detail)$/i.test(stem))stem+='－';
+ return stem+suffix+'.json';
+}
+
+export async function alternateNoteFilename({id,title,seasons}:Pick<FileNoteEntry,'id'|'title'|'seasons'>){
+ const hash=(await digest([id,title],new Map())).slice(0,8);
+ return noteFilename(title,`-${seasons?.[0]??'S1'}-${hash}`);
+}
+
+export function duplicateNoteTitle(){return new Error('该赛季已有同类型同名笔记，请修改标题或适用赛季');}
+
+async function hasRenameTarget(directory:BrowserDirectory,paths:string[]){
+ const file=await target(directory,paths[0]);
+ const names=paths.map(path=>path.split('/').at(-1)!.toLowerCase());
+ if(file.directory.values){
+  for await(const entry of file.directory.values())if(names.includes(entry.name.toLowerCase()))return true;
+ }
+ return (await Promise.all(paths.map(path=>readOptional(directory,path)))).some(text=>text!==null);
 }
 
 type NumericToken={value:number;source:string};
@@ -221,9 +263,18 @@ function markManualChanges(before:KnowledgeDocument,body:KnowledgeDocument,metad
 function journalFrom(text:string|null):Journal|null{
  if(!text)return null;
  const value=JSON.parse(text) as Journal;
- const list=(items:unknown)=>Array.isArray(items)&&items.length===3&&items.every(item=>typeof item==='string');
- if(value?.version!==1||!list(value.paths)||!list(value.before)||!list(value.after)||value.paths[2]!==indexPath||value.paths[0]!==localNotePath('knowledge/'+value.paths[0])||value.paths[1]!==value.paths[0].replace(/\.json$/,'.meta.json'))throw new Error('笔记恢复记录格式无效');
- return value;
+ const strings=(items:unknown[],length:number)=>items.length===length&&items.every(item=>typeof item==='string');
+ const pair=(path:string,meta:string)=>path===localNotePath('knowledge/'+path)&&meta===path.replace(/\.json$/,'.meta.json');
+ if(value&&Array.isArray(value.paths)&&Array.isArray(value.before)&&Array.isArray(value.after)&&value.paths[2]===indexPath){
+  const [path,meta,,oldPath,oldMeta]=value.paths;
+  if(value.version===1&&strings(value.paths,3)&&strings(value.before,3)&&strings(value.after,3)&&pair(path,meta))return value;
+  if(value.version===2&&strings(value.paths,5)&&value.before.length===5&&value.after.length===5&&
+     (value.creating===undefined||value.creating===0||value.creating===1)&&
+     value.before[0]===null&&value.before[1]===null&&strings(value.before.slice(2),3)&&
+     value.after[3]===null&&value.after[4]===null&&strings(value.after.slice(0,3),3)&&
+     pair(path,meta)&&pair(oldPath,oldMeta)&&path.split('/')[0]===oldPath.split('/')[0]&&new Set(value.paths.map(p=>p.toLowerCase())).size===5)return value;
+ }
+ throw new Error('笔记恢复记录格式无效');
 }
 
 export class FileNotesRepository {
@@ -273,17 +324,42 @@ export class FileNotesRepository {
  }
  private async publish(journal:Journal){
   const {paths,before,after}=journal;
+  const nextIndex=checkIndex(parse<FileNoteIndex>(after[2]).value);
   await this.assertNativeIdle();
+  let creating=journal.version===2?journal.creating:undefined;
+  let pendingText=await read(this.directory,notesJournal);
+  if(JSON.stringify(journalFrom(pendingText))!==JSON.stringify(journal))throw outsideChange();
+  const updateCreating=async(step?:0|1)=>{
+   if(creating===step)return;
+   const next=JSON.stringify({...journal,creating:step});
+   await write(this.directory,notesJournal,next,false,pendingText);
+   pendingText=next;
+   creating=step;
+  };
   const check=async(i:number)=>{
    const current=await readOptional(this.directory,paths[i]);
-   if(current!==before[i]&&current!==after[i])throw outsideChange();
+   if(current!==before[i]&&current!==after[i]&&!(creating===i&&current===''))throw outsideChange();
    return current;
   };
-  await Promise.all(paths.map((_,i)=>check(i)));
-  for(let i=0;i<paths.length;i++)if(await check(i)!==after[i])await write(this.directory,paths[i],after[i]);
+  const contents=await Promise.all(paths.map((_,i)=>check(i)));
+  if(creating===1&&contents[0]!==after[0])throw outsideChange();
+  for(let i=0;i<paths.length;i++){
+   const current=await check(i), next=after[i];
+   if(current!==next){
+    if(next===null)await remove(this.directory,paths[i]);
+    else if(journal.version===2&&(i===0||i===1)){
+     // The browser can leave an empty entry if the process stops between file creation and stream commit.
+     await updateCreating(i);
+     await write(this.directory,paths[i],next,current===null,'');
+    }else{
+     await write(this.directory,paths[i],next,false,current??undefined);
+   }
+   }
+   if(creating===i)await updateCreating();
+  }
   await this.directory.removeEntry(notesJournal);
   this.hasPending=false;
-  this.index=checkIndex(parse<FileNoteIndex>(after[2]).value);
+  this.index=nextIndex;
  }
  async recover(){
   await this.transaction(async()=>{
@@ -316,16 +392,29 @@ export class FileNotesRepository {
    const {value:index,tokens:indexTokens}=parse<FileNoteIndex>(indexFile);
    const {body,metadata}=applyFileNoteDraft(note.body,note.metadata,draft);
    checkRecord(body,metadata);
+   const changedTitle=metadata.title!==note.metadata.title;
+   if(!('note' in draft)&&(changedTitle||JSON.stringify(metadata.seasons)!==JSON.stringify(note.metadata.seasons))&&
+      noteTitleConflict(index.notes,metadata,metadata.title,metadata.seasons??['S1']))throw duplicateNoteTitle();
+   const indexedPath=(path:string)=>index.notes.some(row=>row.id!==metadata.id&&row.path.toLowerCase()===path.toLowerCase());
+   if(changedTitle){
+    const folder=`knowledge/${folders[metadata.type]}/`;
+    const preferred=folder+noteFilename(metadata.title);
+    metadata.path=indexedPath(preferred)||preferred.toLowerCase()===note.metadata.path.toLowerCase()?folder+await alternateNoteFilename(metadata):preferred;
+   }
+   const nextPath=localNotePath(metadata.path), nextMeta=nextPath.replace(/\.json$/,'.meta.json');
+   const renamed=nextPath!==path;
+   if(renamed&&(indexedPath(metadata.path)||await hasRenameTarget(this.directory,[nextPath,nextMeta])))throw new Error('目标文件名已存在，请换一个标题');
    if(!('note' in draft))markManualChanges(note.body,body,metadata);
    const bodyTokens=parse<KnowledgeDocument>(bodyFile).tokens,metaTokens=parse<FileMetadata>(metadataFile).tokens;
    metadata.body_sha256=await digest(body,bodyTokens);
    const ignored=new Set(index.storage_version===2?['revision','history','history_head','history_count']:['revision']);
    metadata.revision=(await digest({body,metadata:Object.fromEntries(Object.entries(metadata).filter(([key])=>!ignored.has(key)))},combineNumbers({prefix:['body'],tokens:bodyTokens},{prefix:['metadata'],tokens:metaTokens}))).slice(0,20);
    const nextIndex={...index,notes:index.notes.map(row=>row.id===metadata.id?{...row,revision:metadata.revision,
-    ...('note' in draft?{}:{title:metadata.title,seasons:metadata.seasons})}:row)};
+    ...('note' in draft?{}:{title:metadata.title,seasons:metadata.seasons,path:metadata.path})}:row)};
    const after:NoteFiles=[encode(body,bodyTokens,true),encode(metadata,metaTokens,true),encode(nextIndex,indexTokens,true)];
-   const journal:Journal={version:1,paths,before:note.files,after};
-   if((await Promise.all(paths.map(file=>readOptional(this.directory,file)))).some((text,i)=>text!==note.files[i]))throw outsideChange();
+   const journal:Journal=renamed?{version:2,paths:[nextPath,nextMeta,indexPath,path,paths[1]],
+    before:[null,null,note.files[2],note.files[0],note.files[1]],after:[...after,null,null]}:{version:1,paths,before:note.files,after};
+   if((await Promise.all(journal.paths.map(file=>readOptional(this.directory,file)))).some((text,i)=>text!==journal.before[i]))throw outsideChange();
    try{await write(this.directory,notesJournal,JSON.stringify(journal),true);}
    finally{this.hasPending=(await readOptional(this.directory,notesJournal))!==null;}
    await this.publish(journal);

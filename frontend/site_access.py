@@ -234,5 +234,6 @@ def edit_note(server,identity,nid,data):
     service=proposal_store(server);service.recover()
     record=service._note(nid)
     if data.get('revision')!=record['metadata']['revision']:raise workspace.Conflict('笔记已更新，请重新载入后合并草稿')
-    with server.edit_locks.admin_guard(identity,nid,record['body'],data.get('document',record['body'])):
+    after=json_store.prepare_edit_document(record,data)[0] if 'title' in data else data.get('document',record['body'])
+    with server.edit_locks.admin_guard(identity,nid,record['body'],after):
         return workspace.edit(server.root,nid,data)

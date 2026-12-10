@@ -37,7 +37,8 @@ def _new_record(store, row, index):
         raise Conflict('已有相同身份或同赛季同名笔记：'+meta['title'])
     for claim in meta.get('claim_annotations', []):
         for evidence in claim.get('evidence', []):
-            json_store.validate_entry_evidence(store.root, evidence)
+            json_store.validate_entry_evidence(store.root, evidence,
+                                               allow_missing=row['_context'].get('allow_missing_sources', False))
     json_store.validate_semantics(store.root, record)
     index.append(meta)
     return record
@@ -62,7 +63,8 @@ def _changed_record(store, conn, note_id, rows, revoked):
         staged = {**staged, 'body': store._apply_body(conn, row, staged)}
     return json_store.edit(store.root, note_id,
         {'revision':original['metadata']['revision'], 'document':staged['body']},
-        _entry_evidence=evidence or None, _locked=True, _prepare=True)
+        _entry_evidence=evidence or None, _locked=True, _prepare=True,
+        _allow_missing_sources=any(row['_context'].get('allow_missing_sources') for row in rows))
 
 
 def review(store, conn, item, actor, action):

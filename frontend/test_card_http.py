@@ -80,6 +80,36 @@ class CardHttpTests(unittest.TestCase):
         code,card,_=self.call(base+'/card:5071?season=S2&version='+status['version'])
         self.assertEqual((code,card['name'],card['tier']),(200,'李信',5))
 
+    def test_season_snapshot_preserves_renamed_hero_forms_and_ignores_daily_version(self):
+        self.package('每日同步版本')
+        self.login()
+        base = '/os-tutorial/api/cards'
+        s1 = [{'id':'card:5111','name':'猪八戒','category':'heroes','awakened':False,'sources':[]},
+              {'id':'card:5113','name':'猪八戒','category':'heroes','awakened':True,'sources':[]}]
+        s2 = [{'id':'card:1015113','name':'无忧猛士·猪八戒','category':'heroes','awakened':True,'sources':[]},
+              {'id':'card:5081','name':'伽罗','category':'heroes','awakened':False,'sources':[]}]
+        store.write_file(self.root/'website-data/seasons/S1/cards.json', s1)
+        store.write_file(self.root/'website-data/seasons/S2/cards.json', s2)
+        self.assertEqual(self.call(base+'?season=S1&snapshot=1')[1], s1)
+        self.assertEqual(self.call(base+'/card:1015113/versions?season=S2&snapshot=1')[1],
+                         [{'season':'S1','card':s1[1]}])
+        self.assertEqual(self.call(base+'/card:5113/versions?season=S1&snapshot=1')[1],
+                         [{'season':'S2','card':s2[0]}])
+        self.assertEqual(self.call(base+'/card:5081/versions?season=S2&snapshot=1')[1], [])
+
+    def test_public_snapshot_keeps_only_official_card_source_links(self):
+        self.login()
+        root = self.root/'website-data/seasons'
+        official = 'https://game.gtimg.cn/images/cards.js'
+        card = {'id':'card:5113','name':'猪八戒','category':'heroes','awakened':True}
+        store.write_file(root/'S1/cards.json', [card])
+        store.write_file(root/'S2/cards.json', [{**card,'id':'card:1015113',
+            'sources':[official,'file:///C:/private.txt','https://example.com/private']}])
+        base = '/os-tutorial/api/cards'
+        self.assertEqual(self.call(base+'/card:1015113?season=S2&snapshot=1')[1].get('sources'), [official])
+        self.assertEqual(self.call(base+'/card:5113/versions?season=S1&snapshot=1')[1][0]['card'].get('sources'), [official])
+        self.assertEqual(self.call(base+'/card:5113?season=S1&snapshot=1')[1].get('sources'), [])
+
     def test_s2_image_routes_use_exact_shared_and_dedicated_assets(self):
         shared = b'\x89PNG\r\n\x1a\nshared'
         self.package('共用英雄', shared)

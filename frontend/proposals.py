@@ -163,8 +163,8 @@ class ProposalStore:
 
     @staticmethod
     def _bundle_get(conn,batch):
-        row=conn.execute('SELECT result, detail IS NOT NULL FROM note_bundles WHERE id=?',(batch,)).fetchone()
-        return (json.loads(row[0]), bool(row[1])) if row else (None, False)
+        row=conn.execute('SELECT result, detail FROM note_bundles WHERE id=?',(batch,)).fetchone()
+        return (json.loads(row[0]), json.loads(row[1]) if row[1] else None) if row else (None, None)
 
     @staticmethod
     def _bundle_put(conn,batch,result,detail):
@@ -434,7 +434,8 @@ class ProposalStore:
         if record is not None:
             if self._conflict(item,record):raise Conflict('正式正文或证据已变化，请重新提交提案')
             json_store.prepare_entry_evidence(self.root,record,item['node_id'],item['evidence_changes'],
-                                              inserting=item['kind']=='insert')
+                                              inserting=item['kind']=='insert',
+                                              allow_missing=item['_context'].get('allow_missing_sources', False))
 
     @staticmethod
     def _check_evidence_draft_change(item):
@@ -618,7 +619,8 @@ class ProposalStore:
                     receipt['entry_evidence']=options['_entry_evidence']
                 if body!=record['body'] or options:
                     self._write_receipt(receipt)
-                    result=json_store.edit(self.root,item['note_id'],{'revision':record['metadata']['revision'],'document':body},public=True,**options)
+                    result=json_store.edit(self.root,item['note_id'],{'revision':record['metadata']['revision'],'document':body},
+                                           public=True,_allow_missing_sources=item['_context'].get('allow_missing_sources', False),**options)
                     item['result_revision']=result['revision']
                 else:item['result_revision']=record['metadata']['revision']
                 if with_draft:locks.release_in(conn,actor,payload['client_id'],[payload['lease']])

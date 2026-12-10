@@ -26,7 +26,11 @@ class NewNoteImportHttpTests(fixture.unittest.TestCase):
         route='/os-tutorial/api/notes'
         title='导入权限测试'
         body={'schema_version':6,'nodes':[{'id':'title','type':'heading','title':title,'level':1},fixture.entry('intro')]}
-        payload={'type':'other','title':title,'request_id':'note-import-permission','document':body}
+        evidence={'source':'BV1D117zeEdh:p1','start':10,'end':20}
+        document={'body':body,'metadata':{'claim_annotations':[
+            {'id':'imported-claim','text_ref':'intro','kind':'mechanic','evidence':[evidence]},
+        ]}}
+        payload={'type':'other','title':title,'request_id':'note-import-permission','document':document}
         self.assertEqual(self.call(route,'POST',payload)[0],401)
         for user in ('writer','admin'):
             code, result, headers = self.call('/os-tutorial/api/auth/login','POST',{'username':user,'password':'fixture'})
@@ -36,6 +40,7 @@ class NewNoteImportHttpTests(fixture.unittest.TestCase):
             self.assertEqual(status,403 if user=='writer' else 200,note)
         saved = fixture.json_store.load_record(self.root,note['id'])
         self.assertEqual(saved['body'],body)
+        self.assertEqual(saved['metadata']['claim_annotations'][0]['evidence'],[evidence])
 
 
 class NoteImportTests(fixture.unittest.TestCase):
@@ -52,7 +57,7 @@ class NoteImportTests(fixture.unittest.TestCase):
         payload = {'type':'other','title':'导入笔记','request_id':'new-note-import','document':pack}
         with patch('json_store.check_evidence') as check:
             note = fixture.json_store.create(self.root,payload)
-            check.assert_called_once_with(self.root,evidence,check_duration=True)
+            check.assert_called_once_with(self.root,evidence,check_duration=True,allow_missing=True)
         saved = fixture.json_store.load_record(self.root,note['id'])
         self.assertNotEqual(note['id'],'n')
         self.assertEqual(saved['body']['nodes'][0],{**body['nodes'][0],'title':'导入笔记'})
@@ -85,6 +90,36 @@ class NoteImportTests(fixture.unittest.TestCase):
         self.assertEqual(len(fixture.json_store.records(self.root)),1)
         note = fixture.json_store.create(self.root,payload)
         self.assertEqual(note['document']['nodes'][1:],body['nodes'][1:])
+
+    def test_create_preserves_references_without_local_source_files(self):
+        from reference_store import transcript_artifacts
+        from wxq import source_dir
+
+        available = {'source':'BV1cZpA66E98:p1','start':10,'end':20}
+        folder = source_dir(self.root, available['source'])
+        folder.mkdir(parents=True)
+        transcript_artifacts(folder)[0].write_text('[]', encoding='utf-8')
+        (folder/'metadata.json').write_text('{"duration":25}', encoding='utf-8')
+        missing = [
+            {'source':'BV1D117zeEdh:p1','start':10,'end':20},
+            {**available,'frame':'frames/missing.jpg'},
+            {'type':'document','source':'doc-'+'a'*64,'paragraph_start':1,'paragraph_end':2},
+        ]
+        claim = {'id':'claim','text_ref':'a','kind':'mechanic','evidence':[available,*missing]}
+        payload = {'type':'other','title':'部分来源缺失','request_id':'missing-source-import',
+                   'document':{'body':deepcopy(self.note()['body']),'metadata':{'claim_annotations':[claim]}}}
+        note = fixture.json_store.create(self.root,payload)
+        saved = fixture.json_store.load_record(self.root,note['id'])
+        self.assertEqual(saved['metadata']['claim_annotations'][0]['evidence'],[available,*missing])
+        self.assertEqual(fixture.json_store.create(self.root,payload)['id'],note['id'])
+
+        for invalid, message in (({**available,'end':30},'超出视频时长'),
+                                 ({**missing[-1],'paragraph_start':0},'Invalid document paragraph range')):
+            with self.subTest(evidence=invalid):
+                claim['evidence'] = [invalid]
+                with self.assertRaisesRegex(ValueError,message):
+                    fixture.json_store.create(self.root,{**payload,'title':'无效定位','request_id':'invalid-source-import'})
+        self.assertEqual(len(fixture.json_store.records(self.root)),2)
 
     def send(self, body, actor=fixture.AUTHOR, request_id='note-import-request'):
         self.store.edit_locks = EditLocks(self.store)

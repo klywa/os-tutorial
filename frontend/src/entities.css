@@ -78,3 +78,165 @@
 .card-tag-editing{white-space:pre-wrap;box-shadow:0 1px var(--jade);outline:none}
 .card-tag-editing:empty::before{content:attr(data-placeholder);color:var(--muted)}
 .card-tag-editor .metadata-suggestions{display:flex;flex-wrap:wrap;margin-top:4px}
+.card-detail-area {
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.card-version-columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(min(100%, 270px), 1fr);
+  align-items: stretch;
+  gap: 16px;
+  overflow-x: auto;
+}
+
+.card-version-columns:focus-visible {
+  outline: 2px solid var(--jade);
+  outline-offset: -2px;
+}
+
+.card-version-columns .card-version {
+  padding: 16px 18px 24px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: visible;
+  text-align: left;
+}
+
+.card-version-columns .card-version-reference {
+  background: #20384c;
+}
+
+.card-version-season {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+  margin: 0;
+}
+
+.card-version h2 {
+  margin: 6px 0 10px;
+}
+
+.card-version .chips {
+  margin-bottom: 12px;
+}
+
+.card-version-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(85px, 32%);
+  gap: 14px;
+  align-items: start;
+  padding-block: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.card-detail .card-version-overview section {
+  padding: 0;
+  border: 0;
+}
+
+.card-version-overview h3 {
+  margin-top: 0;
+}
+
+.card-version-overview > :is(.official-card-image, .card-image-placeholder) {
+  width: 100%;
+}
+
+.card-version footer a {
+  display: inline-block;
+  margin-right: 10px;
+}
+
+.card-version-scroll-hint {
+  display: none;
+}
+
+.sidebar .card-detail-area {
+  overflow-y: visible;
+}
+
+.sidebar .card-version-columns {
+  grid-auto-columns: 100%;
+  scroll-snap-type: x proximity;
+}
+
+.sidebar .card-version {
+  scroll-snap-align: start;
+}
+
+.sidebar .card-version-scroll-hint {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .card-detail-area {
+    overflow-y: visible;
+  }
+
+  .card-version-columns {
+    grid-auto-columns: 100%;
+    scroll-snap-type: x proximity;
+  }
+
+  .card-version {
+    scroll-snap-align: start;
+  }
+
+  .card-version-scroll-hint {
+    display: block;
+    margin: 0 0 8px;
+    font-size: 13px;
+  }
+}
+.dock-card-season-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 8px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dock-card-season-tabs button {
+  min-width: 36px;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 4px 4px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+}
+
+.dock-card-season-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--jade);
+  background: var(--base);
+  color: var(--text);
+}
+
+.dock-card-season-tabs button:focus-visible {
+  outline: 2px solid var(--jade);
+  outline-offset: -2px;
+}
+
+.dock-card-season-label {
+  display: block;
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.dock-card-season-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}

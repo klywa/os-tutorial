@@ -165,12 +165,16 @@ def handler_class(base):
                         value=reading_document(note,query.get('player',[None])[0])
                     else:value=note
                     return self.response(200,sanitize(value),etag=True)
-                if season!='S1' and (path=='/api/cards' or path.startswith('/api/cards/')):
+                snapshot = query.get('snapshot') == ['1']
+                if (season!='S1' or snapshot) and (path=='/api/cards' or path.startswith('/api/cards/')):
                     from card_publication import resolve
-                    shared = [(resolve(root, self.server.state_dir)[0], 'images.json')] if path != '/api/cards/status' else []
-                    result = seasons.cards(root, season, path, shared_images=shared)
+                    shared = [] if snapshot or path == '/api/cards/status' else [(resolve(root, self.server.state_dir)[0], 'images.json')]
+                    result = seasons.cards(root, season, path, shared_images=shared, snapshot=snapshot)
                     if isinstance(result, Path):
                         return seasons.send_card_image(self, result)
+                    if snapshot:
+                        from website_data import public_card_snapshot
+                        return self.response(200, public_card_snapshot(result), etag=True)
                     return self.response(200, sanitize(result), etag=True)
                 if path=='/api/cards/status':
                     from card_publication import status

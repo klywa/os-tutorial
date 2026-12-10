@@ -256,6 +256,24 @@ class PublicHttpTests(unittest.TestCase):
 
 
 class DatasetTests(unittest.TestCase):
+    def test_export_preserves_archived_card_images_absent_from_current_cards(self):
+        import hashlib, website_data, json_store
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            json_store.write_file(root/'knowledge/index.meta.json', {'notes':[]})
+            site = root/'website-data'
+            body = b'archived image'
+            digest = hashlib.sha256(body).hexdigest()
+            relative = f'images/{digest}.img'
+            (site/'images').mkdir(parents=True)
+            (site/relative).write_bytes(body)
+            json_store.write_file(site/'manifest.json', {'files':{relative:digest}})
+            json_store.write_file(site/'seasons/S1/shared-images.json',
+                                  {'assets':{digest:{'path':relative}},'entities':{}})
+            website_data.export(root)
+            self.assertEqual((site/relative).read_bytes(), body)
+            self.assertEqual(website_data.verify_package(root)['files'][relative], digest)
+
     def test_durable_journal_is_recovered_before_validation_and_public_start(self):
         import website_data,json_store
         with tempfile.TemporaryDirectory() as folder:
