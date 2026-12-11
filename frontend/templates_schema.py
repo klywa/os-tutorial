@@ -52,6 +52,7 @@ def project_range(group,key):
 def validate_range_change(previous,group,key):
     validator=group_versions if key=='version' else group_modes
     old=(previous or {}).get(key)
+    if isinstance(old,str) and old:old=[old]
     value=group.get(key)
     if not isinstance(old,list) or not isinstance(value,list) or not value:
         validator(group)

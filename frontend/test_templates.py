@@ -81,6 +81,17 @@ class TemplateTests(unittest.TestCase):
         with self.assertRaises(Conflict):
             store.apply(self.root,before['revision'],[put('group',edited)])
 
+    def test_converting_legacy_scalar_version_to_a_selection_keeps_its_member(self):
+        self.saved()
+        legacy={**group(),'version':'retired'}
+        self.write('templates/groups/g1.json',legacy)
+        edited={**legacy,'version':['retired','S2']}
+        saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('group',edited)])
+        self.assertEqual(saved['groups'][0],edited)
+        self.assertEqual(len(store.refresh_published(self.root,season='S2')['groups']),1)
+        with self.assertRaises(ValueError):
+            store.apply(self.root,saved['revision'],[put('group',{**edited,'version':['retired','other']})])
+
     def test_adding_a_range_member_preserves_old_invalid_entries(self):
         self.saved()
         legacy={**group(),'version':['S1','old-season'],'mode':['普通','']}
