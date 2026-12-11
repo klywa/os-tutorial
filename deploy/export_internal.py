@@ -1,4 +1,4 @@
-"""Export a clean, standalone LAN edition from the tracked working tree."""
+"""Export the LAN edition with empty knowledge and template libraries and the card catalog."""
 from __future__ import annotations
 
 import hashlib
@@ -22,9 +22,13 @@ TEMPLATE_META = 'templates/library.meta.json'
 EXCLUDED_TREES = (
     '.github/', '.planning/', 'deploy/', 'docs/superpowers/', 'docs/reports/',
     '.codex/skills/wanxiangqi-knowledge/tests/', 'frontend/browser_',
-    'knowledge-history/', 'knowledge-sync/', 'templates/conflicts/',
-    'templates/resolutions/', 'templates/history/', 'templates/review-history/', 'raw/', 'personal/',
+    'knowledge-history/', 'knowledge-sync/', 'templates/', 'raw/', 'personal/',
 )
+EMPTY_LIBRARY_FILES = {
+    INDEX: {'schema_version': 6, 'storage_version': 2, 'notes': [], 'aliases': {}},
+    'website-data/catalog.json': [],
+    'website-data/usage-matches.json': {'schema_version': 1, 'assignments': {}},
+}
 PRIVATE_FIELDS = {
     'history', 'history_head', 'history_count', 'conflicts', 'review_receipts',
     'retired_claim_annotations', 'acquisition_evidence', 'batch77_raw_archives',
@@ -79,6 +83,8 @@ def is_link(path):
 def excluded(path, policy):
     return (
         path in policy['excluded_paths']
+        or path in EMPTY_LIBRARY_FILES
+        or (path.startswith('knowledge/') and not path.startswith('knowledge/cards/'))
         or path.rsplit('/', 1)[-1] in {'AGENTS.md', 'CLAUDE.md', 'task_plan.md', 'findings.md', 'progress.md'}
         or (path.startswith(EXCLUDED_TREES) and path != 'deploy/add_account.py')
         or any(part in {'.git', '.agents', '.aws'} for part in path.split('/'))
@@ -107,15 +113,10 @@ def copy_sources(stage, policy):
         destination = stage / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
-    # Only canonical notes belong in the snapshot. Additional JSON under
-    # these folders can be old source records even when tracked.
-    index = read(stage / INDEX)
-    live = {row['path'] for row in index['notes']}
-    live.update(str(Path(path).with_suffix('.meta.json').as_posix()) for path in list(live))
-    for area in ('lineups', 'players', 'other'):
-        for file in (stage / 'knowledge' / area).rglob('*.json'):
-            if file.relative_to(stage).as_posix() not in live:
-                file.unlink()
+    for relative, value in EMPTY_LIBRARY_FILES.items():
+        destination = stage / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        write(destination, value)
 
 
 def apply_edition(stage, policy):
@@ -205,38 +206,15 @@ def scrub(stage, policy):
                 path.write_bytes(clean.encode('utf-8'))
 
 
-def rebuild_notes(stage):
-    from json_store import digest, meta_path
-
-    path = stage / INDEX
-    index = read(path)
-    for row in index['notes']:
-        body = read(stage / row['path'])
-        metadata_path = stage / meta_path(row['path'])
-        metadata = read(metadata_path)
-        metadata['body_sha256'] = digest(body)
-        metadata.pop('revision', None)
-        metadata['revision'] = digest({'body': body, 'metadata': metadata})[:20]
-        write(metadata_path, metadata)
-        row['revision'] = metadata['revision']
-    write(path, index)
-
-
-def rebuild_templates(stage, policy):
+def initialize_templates(stage):
+    import templates_schema
     import templates_store
 
-    public, previous = templates_store._load(stage)
-    current = templates_store._meta()
-    current['entity_bindings'] = previous['entity_bindings']
-    # Suppress retired built-ins without carrying their original edit records.
-    current['tombstones'] = {
-        kind: {uid: {'actor': '事件目录迁移' if record.get('actor') == '事件目录迁移' else 'internal'}
-               for uid, record in entries.items()}
-        for kind, entries in previous['tombstones'].items()
-    }
-    catalog, _ = templates_store._catalog(stage)
-    templates_store._baseline(current, {'events': [], 'groups': []}, public, catalog)
-    write(stage / TEMPLATE_META, clean_json(current, scrubber(policy)))
+    metadata = templates_store._meta()
+    metadata['tombstones']['event'] = {event['id']: {'actor': 'internal'} for event in templates_schema.builtin_events()}
+    path = stage / TEMPLATE_META
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write(path, metadata)
 
 
 def rebuild_manifest(stage):
@@ -259,8 +237,7 @@ def build(stage):
     # Import the export's current schemas. Avoid bytecode in the deliverable.
     sys.dont_write_bytecode = True
     sys.path[:0] = [str(stage / 'frontend'), str(stage / '.codex/skills/wanxiangqi-knowledge/scripts')]
-    rebuild_notes(stage)
-    rebuild_templates(stage, policy)
+    initialize_templates(stage)
     rebuild_manifest(stage)
 
 

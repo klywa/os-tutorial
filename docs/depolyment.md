@@ -2,6 +2,10 @@
 
 以下适用于已经部署好的网站。本地双向同步脚本只操作万象棋；服务器 `update-sites` 可以更新万象棋和 Pokilot。Pokilot 沿用服务器当前部署分支（例如 `master`），更新前需将代码上传到 GitHub 的同名分支；脚本不会切换分支。
 
+## 内网版导出
+
+在项目根目录执行 `./.wxq-runtime/Scripts/python.exe deploy/export_internal.py`，输出到同级的 `os-tutorial-internal`。导出使用空的知识索引、阵容名录、笔记匹配和模板库，包括清空模板事件和话术。卡牌资料、赛季卡库及图片随应用导出。导出成功后会替换上一次输出目录，源项目数据保留。
+
 ## 首次安装服务器命令（只做一次）
 
 先在 **Windows 本机 PowerShell** 上传本次代码，再上传安装脚本：
