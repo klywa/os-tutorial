@@ -79,7 +79,11 @@ class MonitorMixin:
                 state=db.execute('SELECT state FROM jobs WHERE id=?',(jid,)).fetchone()['state']
                 if state!='stopped' and last and datetime.now(BJ)-datetime.fromisoformat(last)<timedelta(seconds=5):continue
                 if state not in ('pending','scanning'):
-                    filters=monitor_config(row)
+                    try:filters=monitor_config(row)
+                    except ValueError as exc:
+                        row.update(last_checked=now(),error=str(exc))
+                        db.execute('UPDATE creators SET data=? WHERE uid=?',(json.dumps(row,ensure_ascii=False),creator['uid']))
+                        continue
                     db.execute('UPDATE jobs SET config=?,limited=0 WHERE id=?',(json.dumps(filters),jid))
                     self.resume_monitor_locked(db,jid)
                 row['last_frontend_resume']=now()

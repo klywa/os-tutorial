@@ -59,6 +59,47 @@ class CrawlerTests(unittest.TestCase):
         self.assertEqual(self.store.next_pending()['id'],jid)
         self.assertEqual(self.store.job(jid,False)['config']['min_duration'],100)
 
+    def test_list_edits_preserve_retained_legacy_occurrences_and_reject_new_invalid(self):
+        import json
+        creator=self.store.create_creator({'url':'https://space.bilibili.com/123','date_from':'2026-10-01','enabled':False})
+        with self.store.db() as db:
+            creator.update(keywords=[False,'a'],tags=[' old ','repeat','repeat'])
+            db.execute('UPDATE creators SET data=?',(json.dumps(creator),))
+            db.execute('INSERT INTO settings VALUES(?,?)',('search',json.dumps({'tags':[' old ','a'],'keywords':[False,'a']})))
+        row=self.store.update_creator('123',{'keywords':[False,'b'],'tags':[' old ','repeat','repeat',' new ']})
+        self.assertEqual(row['keywords'],[False,'b'])
+        self.assertEqual(row['tags'],[' old ','repeat','repeat','new'])
+        with self.assertRaises(ValueError):self.store.update_creator('123',{'enabled':True})
+        with self.assertRaises(ValueError):self.store.update_creator('123',{'keywords':[False,False,'b']})
+        search=self.store.settings({'search':{'keywords':[False,'b'],'tags':[' old ','a',' new ']}})['search']
+        self.assertEqual(search['tags'],[' old ','a','new'])
+        self.assertEqual(search['keywords'],[False,'b'])
+        with self.assertRaises(ValueError):self.store.new_job(search,save_search=True)
+        with self.assertRaises(ValueError):self.store.settings({'search':{'keywords':[False,False,'b']}})
+
+    def test_bulk_resume_recovers_healthy_monitor_after_invalid_listener(self):
+        import json
+        for uid in ['123','456']:
+            self.store.create_creator({'url':'https://space.bilibili.com/'+uid,'date_from':'2026-10-01'})
+        for row in self.store.creators():self.store.stop(row['job_id'])
+        with self.store.db() as db:
+            row=json.loads(db.execute("SELECT data FROM creators WHERE uid='123'").fetchone()[0])
+            db.execute("UPDATE creators SET data=? WHERE uid='123'",(json.dumps({**row,'keywords':[False]}),))
+        rows={r['uid']:r for r in self.store.resume_creators()}
+        self.assertIn('关键词',rows['123']['error'])
+        self.assertEqual(self.store.job(rows['123']['job_id'],False)['state'],'stopped')
+        self.assertEqual(self.store.next_pending()['id'],rows['456']['job_id'])
+
+    def test_existing_sparse_search_fields_and_internal_settings_are_preserved(self):
+        import json
+        with self.store.db() as db:
+            db.executemany('INSERT INTO settings VALUES(?,?)',[('search','{"mode":"retired"}'),('internal','true')])
+        search=self.store.settings()['search']
+        self.store.settings({'internal':False,'search':{**search,'keywords':['x']}})
+        with self.store.db() as db:
+            self.assertEqual(json.loads(db.execute("SELECT value FROM settings WHERE key='search'").fetchone()[0]),{'mode':'retired','keywords':['x']})
+            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='internal'").fetchone()[0],'true')
+
     def test_inclusive_beijing_dates_and_unknown_numbers(self):
         row = {'published': '2026-10-16', 'view_count': 100, 'duration': 60}
         f = {'date_from': '2026-10-16', 'date_to': '2026-10-16', 'min_views': 100, 'max_duration': 60}

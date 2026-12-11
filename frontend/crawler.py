@@ -21,6 +21,7 @@ import workspace
 from bilibili import Bilibili, BJ, creator_uid
 from reference_store import transcript_artifacts
 from save_timing import timed
+from manual_text import edited_text_list
 
 
 def now():
@@ -101,10 +102,15 @@ def config(payload):
     return result
 
 
-def edited_config(before, patch):
+def edited_config(before, patch, defaults):
     if not isinstance(patch, dict):
         raise ValueError('搜索设置须为对象')
-    changed = {k:v for k,v in patch.items() if k not in before or encode(v) != encode(before[k])}
+    displayed = {**defaults, **before}
+    changed = {k:v for k,v in patch.items() if k not in displayed or encode(v) != encode(displayed[k])}
+    lists = {}
+    for key, label in [('keywords','关键词'), ('tags','标签')]:
+        if key in changed:
+            lists[key] = edited_text_list(before.get(key,[]), changed.pop(key), label=label)
     dependencies = dict(changed)
     for low, high in [('date_from','date_to'), ('min_views','max_views'), ('min_duration','max_duration')]:
         if {low,high} & changed.keys():
@@ -112,7 +118,7 @@ def edited_config(before, patch):
             if all(final.get(k) not in ('', None) for k in (low, high)):
                 dependencies.update({low:final[low], high:final[high]})
     validated = config(dependencies)
-    return {**before, **{k:validated[k] for k in changed}}
+    return {**before, **{k:validated[k] for k in changed}, **lists}
 
 
 CREATOR_FILTERS = {'date_from', 'keywords', 'tags', 'min_duration'}
@@ -272,7 +278,7 @@ class Store(MonitorMixin,TagMixin,RetryMixin):
             result = {'clock':'09:00','cookies':'','parallelism':2,**saved,
                       'search':{**defaults,**saved.get('search',{})}}
             if value is None:return result
-            changes = {k:v for k,v in value.items() if k in result and encode(v)!=encode(result[k])}
+            changes = {k:v for k,v in value.items() if k in ('parallelism','clock','cookies','search') and encode(v)!=encode(result[k])}
             if 'search' in value and 'search' not in saved:changes['search']=value['search']
             if 'parallelism' in changes and (type(changes['parallelism']) is not int or not 1 <= changes['parallelism'] <= 4):
                 raise ValueError('同时处理视频数须为1至4之间的整数')
@@ -283,7 +289,7 @@ class Store(MonitorMixin,TagMixin,RetryMixin):
             if 'search' in changes:
                 patch=changes['search']
                 if not isinstance(patch,dict):raise ValueError('搜索设置须为对象')
-                changes['search']=edited_config(saved['search'],patch) if 'search' in saved else config(patch)
+                changes['search']=edited_config(saved['search'],patch,defaults) if 'search' in saved else config(patch)
             for key,item in changes.items():
                 db.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(key,encode(item)))
             result.update(changes)
@@ -675,19 +681,17 @@ class Store(MonitorMixin,TagMixin,RetryMixin):
                 row.setdefault('keywords',[])
                 row.setdefault('tags',[])
             enabling=row.get('enabled',True) and (create or not old.get('enabled',True))
-            validate_creator(row, fields if create or enabling else changes.keys())
-            from manual_text import edited_text_list
-            for key in {'keywords','tags'} & changes.keys():
-                previous=old.get(key)
-                row[key]=edited_text_list(previous if isinstance(previous,list) and all(isinstance(v,str) for v in previous) else [],row[key])
+            for key,label in [('keywords','关键词'),('tags','标签')]:
+                if key in changes:row[key]=edited_text_list(old.get(key,[]),changes[key],label=label)
+            validate_creator(row, fields if create or enabling else changes.keys()-{'tags','keywords'})
             filters=monitor_config(row) if create or enabling else None
             if create:db.execute('INSERT INTO creators VALUES(?,?)',(uid,encode(row)))
-            jid=self.ensure_monitor_locked(db,row,filters)
             if not row.get('enabled',True):
                 db.execute("UPDATE jobs SET state='stopped',scan_cancelled=1 WHERE creator=? AND state!='deleted'",(uid,))
-            elif enabling:
+            jid=self.ensure_monitor_locked(db,row,filters)
+            if enabling:
                 self.resume_monitor_locked(db,jid)
-            elif CREATOR_FILTERS & changes.keys():
+            elif row.get('enabled',True) and CREATOR_FILTERS & changes.keys():
                 job=db.execute('SELECT state,config FROM jobs WHERE id=?',(jid,)).fetchone()
                 if job['state']!='scanning':
                     snapshot=json.loads(job['config'])
