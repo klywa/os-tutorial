@@ -547,6 +547,7 @@ def _project(root, public, revision, meta, changes, entities=None, allow_conflic
                 try:
                     for row in value['utterances']:
                         if previous_lines.get(row['id'],{}).get('text')==row['text']:
+                            schema.text(row['text'],'话术')
                             compile_template(event['name'],row['text'])
                 except ValueError:
                     # Automatic migration is optional; explicit version changes still validate every line.
@@ -1024,10 +1025,10 @@ def _exportable(public):
     return {'events': public['events'], 'groups': groups}
 
 
-def _published_after_edit(root,before,after,meta,entities):
+def _published_after_edit(root,before,after,meta,entities,season='S1',mode=None):
     # The fast path also checks constraints on the complete runtime package.
     try:
-        return _published_document(root,after,meta,entities)
+        return _published_document(root,after,meta,entities,season,mode)
     except (ValueError,KeyError):
         pass
     # Isolate records already unrepresentable in the base. Retry the complete
@@ -1042,7 +1043,9 @@ def _published_after_edit(root,before,after,meta,entities):
                 prior=old_events.get(event['id'])
                 if prior is None:raise
                 try:rules.definition(prior)
-                except (ValueError,KeyError):continue
+                except (ValueError,KeyError):
+                    visible.append(rules.editable_event(event))
+                    continue
                 raise
             visible.append(event)
         return visible
@@ -1059,14 +1062,14 @@ def _published_after_edit(root,before,after,meta,entities):
         if group['event_id'] not in final_event_ids and group['event_id'] in old_events:
             continue
         try:
-            _published_document(root,{'events':final_events,'groups':[group]},meta,entities)
+            _published_document(root,{'events':final_events,'groups':[group]},meta,entities,season,mode)
         except (ValueError,KeyError):
             if group['id'] not in old:raise
-            try:_published_document(root,{'events':base_events,'groups':[old[group['id']]]},meta,entities)
+            try:_published_document(root,{'events':base_events,'groups':[old[group['id']]]},meta,entities,season,mode)
             except (ValueError,KeyError):continue
             raise
         kept.append(group)
-    return _published_document(root,{**after,'events':final_events,'groups':kept},meta,entities)
+    return _published_document(root,{**after,'events':final_events,'groups':kept},meta,entities,season,mode)
 
 
 def _for_scope(public,season,mode=None):
@@ -1125,7 +1128,10 @@ def refresh_published(root,entities=None,*,migrate_events=False,season='S1',form
                     raise KeyError('未保存该赛季的 v3 发布快照')
                 legacy=json_store.read(Path(root)/PUBLISHED_V3)
                 return _for_scope(legacy,season,mode) if mode is not None else legacy
-            result=_published_document(root,public,meta,entities,season,mode)
+            if season!='S1' or mode is not None:
+                result=_published_after_edit(root,public,public,meta,entities,season,mode)
+            else:
+                result=_published_document(root,public,meta,entities,season,mode)
         except ValueError:
             if format=='v3' or season!='S1' or mode is not None or not (Path(root)/PUBLISHED).is_file():
                 raise

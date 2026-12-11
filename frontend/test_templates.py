@@ -90,6 +90,8 @@ class TemplateTests(unittest.TestCase):
             saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('group',edited)])
             self.assertEqual(saved['groups'][0],edited)
             self.assertEqual(len(json_store.read(self.root/store.PUBLISHED)['groups']),1)
+            filtered=store.refresh_published(self.root,season='S2' if key=='version' else 'S1',mode='娱乐')
+            self.assertEqual(len(filtered['groups']),1)
             with self.assertRaises(ValueError):
                 store.apply(self.root,saved['revision'],[put('group',{**edited,key:[*edited[key],invalid]})])
             legacy=edited
@@ -123,6 +125,45 @@ class TemplateTests(unittest.TestCase):
         self.assertEqual(saved['groups'][0],changed)
         with self.assertRaises(ValueError):
             store.apply(self.root,saved['revision'],[put('group',{**changed,'syntax_version':'0.5'})])
+        for invalid_text in (' ', 'a' * 100001):
+            with self.subTest(length=len(invalid_text)):
+                self.write('templates/groups/g1.json',{**legacy,'utterances':[{'id':'old','text':invalid_text}]})
+                state=store.snapshot(self.root)
+                edited={**state['groups'][0],'expression':'我方.等级 > 2'}
+                updated=store.apply(self.root,state['revision'],[put('group',edited)])
+                self.assertEqual(updated['groups'][0]['syntax_version'],'0.4')
+
+    def test_retain_old_reference_members_while_editing_the_same_list(self):
+        self.saved()
+        ref={'id':'card:1','name':'英雄甲'}
+        legacy={**group(),'related_entities':[ref,ref]}
+        self.write('templates/groups/g1.json',legacy)
+        edited={**legacy,'related_entities':[ref,ref,{'id':'card:2','name':'英雄乙'}]}
+        state=store.apply(self.root,store.snapshot(self.root)['revision'],[put('group',edited)])
+        self.assertEqual(state['groups'][0],edited)
+        with self.assertRaisesRegex(ValueError,'重复'):
+            store.apply(self.root,state['revision'],[put('group',{**edited,'related_entities':[*edited['related_entities'],ref]})])
+
+    def test_add_entity_category_without_rechecking_unrelated_retired_category(self):
+        self.saved()
+        original=event()
+        original['parameters'][0]['entity_categories'].append('old-category')
+        self.write('templates/events/custom.json',original)
+        edited=deepcopy(original)
+        edited['parameters'][0]['entity_categories'].append('equipment')
+        saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('event',edited)])
+        self.assertEqual(json_store.read(self.root/'templates/events/custom.json'),edited)
+        edited['parameters'][0]['entity_categories'].append('new-invalid')
+        with self.assertRaisesRegex(ValueError,'类别'):
+            store.apply(self.root,saved['revision'],[put('event',edited)])
+
+    def test_repair_legacy_expression_despite_an_unrelated_unbound_slot(self):
+        self.saved()
+        legacy={**group(),'expression':'in @','utterances':[{'id':'line','text':'{unused}'}]}
+        self.write('templates/groups/g1.json',legacy)
+        edited={**legacy,'expression':'count > 0'}
+        state=store.apply(self.root,store.snapshot(self.root)['revision'],[put('group',edited)])
+        self.assertEqual(state['groups'][0],edited)
 
     def test_new_declarative_priority_requires_expression_on_legacy_selector(self):
         state=self.saved()

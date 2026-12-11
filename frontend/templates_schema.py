@@ -182,7 +182,10 @@ def validate_event(event, entities, *, retired_suggestions=None, previous=None):
         if 'type' in modified and p['type'] not in ('text','number','boolean','entity'):raise ValueError('未知参数类型')
         if modified & {'type','entity_categories'} and 'entity_categories' in p:
             cats=p['entity_categories']
-            if p['type']!='entity' or not isinstance(cats,list) or not cats or any(not isinstance(c,str) or c not in CATEGORIES for c in cats) or len(set(cats))!=len(cats):raise ValueError('实体参数类别无效')
+            if p['type']!='entity' or not isinstance(cats,list) or not cats:raise ValueError('实体参数类别无效')
+            prior=(old or {}).get('entity_categories',[]) if 'type' not in modified else []
+            if any(not isinstance(c,str) or c not in CATEGORIES or cats.count(c)>1 for c in additions(prior,cats)):
+                raise ValueError('实体参数类别无效')
         if modified & {'type','min','max'} and any(k in p for k in ('min','max')):
             if p['type']!='number' or any(not number(p[k]) for k in ('min','max') if k in p):raise ValueError('数字范围建议无效')
             if 'min' in p and 'max' in p and p['min']>p['max']:raise ValueError('数字范围建议顺序无效')
@@ -252,6 +255,9 @@ def validate_group(group, events, entities, notes, *, previous_scope=None, previ
     old_params={p['key']:p for p in (previous_event or event)['parameters']}
     parameter_changes = {key for key in params.keys() | old_params.keys()
                          if changed_fields(old_params.get(key),params.get(key,{})) & {'key','type','dsl_type','entity_categories'}}
+    if previous is not None:
+        event=rules.editable_event(event)
+        if previous_event is not None:previous_event=rules.editable_event(previous_event)
     keyed = group.get('syntax_version') in KEYED_SYNTAX_VERSIONS
     keyed_event_changed = keyed and previous_event and previous_event['name'] != event['name']
     from src.python.condition import utterance_references
@@ -342,7 +348,9 @@ def validate_group(group, events, entities, notes, *, previous_scope=None, previ
                         references[path] = None
                     elif path not in params and changed & {'expression','conditions_error'}:
                         # A changed expression may revoke a binding that made this path valid.
-                        if old.get('conditions_error') or path in _bindings_for([path],old,previous_event or event):
+                        try:previously_bound = path in _bindings_for([path],old,previous_event or event)
+                        except ValueError:previously_bound = False
+                        if old.get('conditions_error') or previously_bound:
                             references[path] = None
         if 'ignored' in modified and 'ignored' in u and type(u['ignored']) is not bool:
             raise ValueError('话术忽略状态必须是布尔值')
@@ -356,13 +364,14 @@ def validate_group(group, events, entities, notes, *, previous_scope=None, previ
     refs=group.get('related_entities',[])
     if not isinstance(refs,list):raise ValueError('关联实体必须为列表')
     old_refs = {ref['id']:ref for ref in old.get('related_entities',[])}
-    seen=set()
+    old_counts=Counter(ref['id'] for ref in old.get('related_entities',[]))
+    seen=Counter()
     for ref in refs:
         prior = old_refs.get(ref.get('id')) if isinstance(ref,dict) else None
         if not same_value(ref,prior):
             entity_ref(ref,{**(retired or {}),**entities} if prior else entities)
-        if ref['id'] in seen:raise ValueError('关联实体重复')
-        seen.add(ref['id'])
+        seen[ref['id']]+=1
+        if seen[ref['id']]>max(old_counts[ref['id']],1):raise ValueError('关联实体重复')
     if 'expression' not in group and validated_conditions:
         rules.validate_rule(rules.editor_rule({'conditions':validated_conditions},event,{**(retired or {}),**entities}),event)
 
