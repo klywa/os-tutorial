@@ -212,6 +212,7 @@ def resolve(root,note_id,payload,actor='admin'):
      if nid in nodes and annotation.get('origin')=='manual':record['metadata'].setdefault('node_annotations',{})[nid]=deepcopy(annotation)
    if any(v and v['metadata'].get('manual_semantics') for v in sources):record['metadata']['manual_semantics']=True
    for nid in manual:record['metadata'].setdefault('node_annotations',{})[nid]={'origin':'manual','actor':actor}
+   store.validate_semantics(root, record, previous=d['current'])
    plan=history.archive_record(record,origin='sync_resolution',parents=parents)
    archives.extend(plan['writes'])
    record['metadata'].setdefault('history',[]).append({'origin':'sync_resolution','version_ref':plan['ref'],'actor':actor})

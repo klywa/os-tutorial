@@ -33,52 +33,102 @@ def remap(data, old_ids, new_id):
             stage['claim_refs'] = list(dict.fromkeys(new_id if r in old_ids else r for r in stage.get('claim_refs', []) if r not in old_ids or new_id))
 
 
-def validate(meta, rows, claims=None):
-    if 'overview' not in meta: return
+def validate(meta, rows, claims=None, *, previous=None, previous_claims=None,
+             recheck_entities=False, reference=None):
+    if 'overview' not in meta:
+        return
+    from semantic_changes import affected_references, rows_by_key
+
     data = meta['overview']
     if not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('presets'), list) or not data['presets']:
         raise ValueError('阵容概览须为版本1且至少有一套方案')
-    entities = {r['id']:r for r in rows}
-    variants = {v['id']:v for v in meta.get('late_variants', [])}
+    entities = {r['id']: r for r in rows}
+    variants = rows_by_key(meta.get('late_variants', []))
+    old = previous or {}
+    old_variants = rows_by_key(old.get('late_variants', []))
+    old_presets = rows_by_key(old.get('overview', {}).get('presets', []))
+    known_claims = {c['id'] for c in claims} if claims is not None else None
+    removed_claims = {c['id'] for c in previous_claims or []} - (known_claims or set())
     ids = set()
-    def refs(values, category):
-        if not isinstance(values, list) or any(not isinstance(v,str) for v in values) or len(values) != len(set(values)):
+
+    def refs(values, category, old_values=()):
+        if not isinstance(values, list) or any(not isinstance(v, str) for v in values) or len(values) != len(set(values)):
             raise ValueError('概览实体引用须为不重复的ID列表')
-        for value in values:
-            if entities.get(value, {}).get('category') != category: raise ValueError('概览实体类别无效：'+value)
+        for value in affected_references(values, () if recheck_entities else old_values):
+            if entities.get(value, {}).get('category') != category:
+                raise ValueError('概览实体类别无效：' + value)
+            if reference is not None:
+                reference(value)
+
     def text(row, keys):
-        for k in keys:
-            if not isinstance(row.get(k,''),str): raise ValueError('概览说明须为文字')
-    for p in data['presets']:
-        if not isinstance(p,dict) or not isinstance(p.get('id'),str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,120}',p['id']) or p['id'] in ids:
+        for key in keys:
+            if not isinstance(row.get(key, ''), str):
+                raise ValueError('概览说明须为文字')
+
+    def heroes_for(source, by_id, variant_id):
+        members = (by_id.get(variant_id, {}).get('members', []) if variant_id else
+                   source.get('compositions', {}).get('late', []))
+        return {member['hero'] for member in members}
+
+    for preset in data['presets']:
+        if not isinstance(preset, dict) or not isinstance(preset.get('id'), str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,120}', preset['id']) or preset['id'] in ids:
             raise ValueError('概览方案ID无效或重复')
-        ids.add(p['id'])
-        text(p, ['name','description','talent_note','effect_note'])
-        if not p.get('name','').strip(): raise ValueError('请填写概览方案名称')
-        variant_id = p.get('variant_id','')
-        if variant_id and variant_id not in variants: raise ValueError('请先解除已删除组合的概览绑定')
-        members = variants[variant_id]['members'] if variant_id else meta.get('compositions', {}).get('late', [])
-        heroes = {m['hero'] for m in members}
-        refs(p.get('reserves', []),'heroes'); refs(p.get('talents', []),'talents'); refs(p.get('effect_cards', []),'effect-cards')
-        if not isinstance(p.get('placements', []),list): raise ValueError('站位须为列表')
+        ids.add(preset['id'])
+        old_preset = old_presets.get(preset['id'], {})
+        text(preset, ['name', 'description', 'talent_note', 'effect_note'])
+        if not preset.get('name', '').strip():
+            raise ValueError('请填写概览方案名称')
+        variant_id = preset.get('variant_id', '')
+        old_variant_id = old_preset.get('variant_id', '')
+        binding_changed = variant_id != old_variant_id
+        if variant_id and variant_id not in variants and (binding_changed or variant_id in old_variants):
+            raise ValueError('请先解除已删除组合的概览绑定：' + variant_id)
+        heroes = heroes_for(meta, variants, variant_id)
+        removed_heroes = heroes_for(old, old_variants, old_variant_id) - heroes
+        for field, category in (('reserves', 'heroes'), ('talents', 'talents'), ('effect_cards', 'effect-cards')):
+            refs(preset.get(field, []), category, old_preset.get(field, []))
+        if not isinstance(preset.get('placements', []), list):
+            raise ValueError('站位须为列表')
+        old_placements = rows_by_key(old_preset.get('placements', []), 'hero')
         occupied, placed = set(), set()
-        for cell in p.get('placements', []):
-            if not isinstance(cell,dict): raise ValueError('站位格式无效')
-            row,col = cell.get('row'),cell.get('col')
-            if type(row) is not int or type(col) is not int or not 0<=row<4 or not 0<=col<7: raise ValueError('站位超出四行七列棋盘')
-            if (row,col) in occupied or cell.get('hero') in placed: raise ValueError('站位格或英雄重复')
-            occupied.add((row,col)); placed.add(cell.get('hero'))
-            if cell.get('hero') not in heroes: raise ValueError('站位英雄必须属于当前后期组合')
-            refs([cell['hero']],'heroes'); refs(cell.get('equipment', []),'equipment')
-        if not isinstance(p.get('stages'),dict) or set(p['stages']) != set(STAGES): raise ValueError('概览须包含前中后期')
-        for stage in p['stages'].values():
-            if not isinstance(stage,dict): raise ValueError('阶段格式无效')
-            text(stage,['rounds','description']); refs(stage.get('reserves', []),'heroes')
+        for cell in preset.get('placements', []):
+            if not isinstance(cell, dict) or not isinstance(cell.get('hero'), str):
+                raise ValueError('站位格式无效')
+            row, col = cell.get('row'), cell.get('col')
+            if type(row) is not int or type(col) is not int or not 0 <= row < 4 or not 0 <= col < 7:
+                raise ValueError('站位超出四行七列棋盘')
+            hero = cell['hero']
+            if (row, col) in occupied or hero in placed:
+                raise ValueError('站位格或英雄重复')
+            occupied.add((row, col))
+            placed.add(hero)
+            if (hero not in old_placements or binding_changed or hero in removed_heroes) and hero not in heroes:
+                raise ValueError('站位英雄必须属于当前后期组合：' + hero)
+            refs([hero], 'heroes', old_placements)
+            refs(cell.get('equipment', []), 'equipment', old_placements.get(hero, {}).get('equipment', []))
+        if not isinstance(preset.get('stages'), dict) or set(preset['stages']) != set(STAGES):
+            raise ValueError('概览须包含前中后期')
+        for stage_id, stage in preset['stages'].items():
+            if not isinstance(stage, dict):
+                raise ValueError('阶段格式无效')
+            old_stage = old_preset.get('stages', {}).get(stage_id, {})
+            text(stage, ['rounds', 'description'])
+            refs(stage.get('reserves', []), 'heroes', old_stage.get('reserves', []))
             values = stage.get('claim_refs', [])
-            if not isinstance(values,list) or any(not isinstance(v,str) for v in values): raise ValueError('结论引用须为ID列表')
-            if claims is not None and set(values)-{c['id'] for c in claims}: raise ValueError('概览引用了不存在的结论')
-        if not isinstance(p.get('players',[]),list): raise ValueError('棋手能力须为列表')
-        for player in p.get('players', []):
-            if not isinstance(player,dict): raise ValueError('棋手能力格式无效')
-            refs([player.get('player')],'players'); text(player,['description'])
-            for field in ('skills','secret','exclusive'): refs(player.get(field, []),'player-skills')
+            if not isinstance(values, list) or any(not isinstance(v, str) for v in values):
+                raise ValueError('结论引用须为ID列表')
+            if known_claims is not None:
+                for value in affected_references(values, old_stage.get('claim_refs', []), removed=removed_claims):
+                    if value not in known_claims:
+                        raise ValueError('概览引用了不存在的结论：' + value)
+        if not isinstance(preset.get('players', []), list):
+            raise ValueError('棋手能力须为列表')
+        old_players = rows_by_key(old_preset.get('players', []), 'player')
+        for player in preset.get('players', []):
+            if not isinstance(player, dict):
+                raise ValueError('棋手能力格式无效')
+            refs([player.get('player')], 'players', old_players)
+            text(player, ['description'])
+            for field in ('skills', 'secret', 'exclusive'):
+                refs(player.get(field, []), 'player-skills',
+                     old_players.get(player['player'], {}).get(field, []))

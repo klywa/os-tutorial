@@ -7,32 +7,62 @@ def containers(row):
     yield row
     yield from row.get('differences',{}).values()
 
-def validate(meta,claims=None):
-    rows=meta.get('major_variants',[])
-    if not isinstance(rows,list):raise ValueError('主要变阵须为列表')
-    if not rows:return
+def validate(meta, claims=None, *, previous=None, previous_claims=None):
+    rows = meta.get('major_variants', [])
+    if not isinstance(rows, list):
+        raise ValueError('主要变阵须为列表')
+    if not rows:
+        return
     from tactics import claim_id
-    known={claim_id(c) for c in claims} if claims is not None else None
-    ids=set()
-    def refs(values):
-        if not isinstance(values,list) or any(not isinstance(x,str) or not x for x in values) or len(set(values))!=len(values):raise ValueError('主要变阵引用须为不重复ID列表')
-        if known is not None and set(values)-known:raise ValueError('主要变阵引用了不存在的结论')
+    from semantic_changes import affected_references, rows_by_key
+
+    old = previous or {}
+    old_rows = rows_by_key(old.get('major_variants', []))
+    known = {claim_id(c) for c in claims} if claims is not None else None
+    removed_claims = {claim_id(c) for c in previous_claims or []} - (known or set())
+    links = {'late_variant_ids': 'late_variants', 'operation_route_ids': 'operation_routes'}
+    targets = {key: rows_by_key(meta.get(source, [])) for key, source in links.items()}
+    removed_targets = {key: rows_by_key(old.get(source, [])).keys() - targets[key].keys()
+                       for key, source in links.items()}
+    ids = set()
+
+    def refs(values, old_values):
+        if not isinstance(values, list) or any(not isinstance(x, str) or not x for x in values) or len(set(values)) != len(values):
+            raise ValueError('主要变阵引用须为不重复ID列表')
+        if known is not None:
+            for value in affected_references(values, old_values, removed=removed_claims):
+                if value not in known:
+                    raise ValueError('主要变阵引用了不存在的结论：' + value)
+
     for row in rows:
-        required={'id','name','condition_refs','baseline_refs','claim_refs','late_variant_ids','operation_route_ids','differences'}
-        if not isinstance(row,dict) or set(row)!=required:raise ValueError('主要变阵字段不完整或包含未知字段')
-        if not isinstance(row['id'],str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,120}',row['id']) or row['id'] in ids:raise ValueError('主要变阵ID无效或重复')
+        required = {'id','name','condition_refs','baseline_refs','claim_refs','late_variant_ids','operation_route_ids','differences'}
+        if not isinstance(row, dict) or set(row) != required:
+            raise ValueError('主要变阵字段不完整或包含未知字段')
+        if not isinstance(row['id'], str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,120}', row['id']) or row['id'] in ids:
+            raise ValueError('主要变阵ID无效或重复')
         ids.add(row['id'])
-        if not isinstance(row['name'],str) or not row['name'].strip():raise ValueError('主要变阵名称不能为空')
-        for key in ('condition_refs','baseline_refs','claim_refs'):refs(row[key])
-        for key,source in [('late_variant_ids','late_variants'),('operation_route_ids','operation_routes')]:
-            values=row[key]
-            if not isinstance(values,list) or any(not isinstance(v,str) for v in values) or len(set(values))!=len(values) or set(values)-{r['id'] for r in meta.get(source,[])}:raise ValueError('主要变阵引用的组合或路线已不存在，请先解除关联')
-        differences=row['differences']
-        if not isinstance(differences,dict) or set(differences)!=set(DIMENSIONS):raise ValueError('主要变阵须比较全部六个维度')
-        for value in differences.values():
-            if not isinstance(value,dict) or set(value)!={'status','claim_refs'} or value['status'] not in ('different','same','unknown'):raise ValueError('变阵比较状态无效')
-            refs(value['claim_refs'])
-            if value['status']!='unknown' and not value['claim_refs']:raise ValueError('差异与沿用主干均须有结论依据')
+        old_row = old_rows.get(row['id'], {})
+        if not isinstance(row['name'], str) or not row['name'].strip():
+            raise ValueError('主要变阵名称不能为空')
+        for key in ('condition_refs', 'baseline_refs', 'claim_refs'):
+            refs(row[key], old_row.get(key, []))
+        for key in links:
+            values = row[key]
+            if not isinstance(values, list) or any(not isinstance(v, str) for v in values) or len(set(values)) != len(values):
+                raise ValueError('主要变阵引用的组合或路线已不存在，请先解除关联')
+            for value in affected_references(values, old_row.get(key, []), removed=removed_targets[key]):
+                if value not in targets[key]:
+                    raise ValueError('主要变阵引用的组合或路线已不存在，请先解除关联：' + value)
+        differences = row['differences']
+        if not isinstance(differences, dict) or set(differences) != set(DIMENSIONS):
+            raise ValueError('主要变阵须比较全部六个维度')
+        for key, value in differences.items():
+            if not isinstance(value, dict) or set(value) != {'status','claim_refs'} or value['status'] not in ('different','same','unknown'):
+                raise ValueError('变阵比较状态无效')
+            refs(value['claim_refs'], old_row.get('differences', {}).get(key, {}).get('claim_refs', []))
+            if value['status'] != 'unknown' and not value['claim_refs']:
+                raise ValueError('差异与沿用主干均须有结论依据')
+
 
 def remap(meta,old_ids,new_id):
     for row in meta.get('major_variants',[]):

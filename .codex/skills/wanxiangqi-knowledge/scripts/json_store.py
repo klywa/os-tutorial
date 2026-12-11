@@ -510,13 +510,29 @@ def structure_labels(record):
     return record
 
 
-def validate_semantics(root, record):
-    if record['metadata']['type']!='lineup':return
+def validate_semantics(root, record, *, previous=None):
+    if record['metadata']['type'] != 'lineup':
+        return
     from workspace import validate_meta
-    fields={'required_factions','players','core_heroes','compositions','ban_conditions','matchups','operation_routes','late_variants','overview','major_variants','assessment'}
-    semantics=project(record,public=True)['meta']
-    try:validate_meta(root,{k:v for k,v in semantics.items() if k in fields}, seasons=membership(record['metadata']))
-    except (TypeError,AttributeError,KeyError) as exc:raise ValueError('阵容结构格式无效，请检查阶段成员与运营条件') from exc
+
+    fields = {'required_factions', 'players', 'core_heroes', 'compositions', 'ban_conditions',
+              'matchups', 'operation_routes', 'late_variants', 'overview', 'major_variants', 'assessment'}
+
+    def selected(view):
+        return {key: value for key, value in view['meta'].items() if key in fields}
+
+    try:
+        current = project(record, public=True)
+        seasons = membership(record['metadata'])
+        if previous is None or previous['metadata']['type'] != 'lineup':
+            validate_meta(root, selected(current), seasons=seasons)
+        else:
+            prior = project(previous, public=True)
+            validate_meta(root, selected(current), seasons=seasons, claims=current['claims'],
+                          previous=selected(prior), previous_seasons=membership(previous['metadata']),
+                          previous_claims=prior['claims'])
+    except (TypeError, AttributeError, KeyError) as exc:
+        raise ValueError('阵容结构格式无效，请检查阶段成员与运营条件') from exc
 
 
 def entry_claims(record, node_id):
@@ -788,7 +804,7 @@ def edit(root, nid, payload, *, _review=None, _entry_evidence=None, public=False
             restore_evidence(root, nid, payload['restore_version'], before, record)
         if record['body'] != before['body']:
             meta['review_receipts'] = deepcopy(_review or [])
-        validate_semantics(root,record)
+        validate_semantics(root, record, previous=before)
         if _prepare:
             if not _locked:
                 raise ValueError('准备批量写入前必须持有知识写入锁')
@@ -976,6 +992,7 @@ def commit(root, incoming, *, retire=None):
         aliases = deepcopy(read(Path(root)/INDEX, {}).get('aliases', {}))
         incoming_ids = {item.get('metadata', {}).get('id') for item in incoming}
         retiring_ids = []
+        consolidation_targets = set()
         if retire:
             from knowledge_conflicts import is_blocked
             for nid in set(retire) | incoming_ids:
@@ -984,6 +1001,7 @@ def commit(root, incoming, *, retire=None):
                 target_id = spec['target']
                 if nid in incoming_ids or target_id in retire or target_id not in current or target_id not in incoming_ids:
                     raise ValueError('合并目标必须在同批提交中，且不能同时退役')
+                consolidation_targets.add(target_id)
                 if nid not in current:
                     if aliases.get(nid) == target_id:continue
                     raise ValueError('待合并笔记不存在：'+nid)
@@ -1031,7 +1049,8 @@ def commit(root, incoming, *, retire=None):
                     retired.extend({**deepcopy(c),'history_index':meta.get('history_count',0)+len(history)-1} for c in previous['metadata'].get('claim_annotations',[])
                                    if c.get('id') not in current_claim_ids and c.get('id') not in known_retired)
             projected = project(record)
-            validate_semantics(root,record)
+            baseline = previous if nid in consolidation_targets else None
+            validate_semantics(root, record, previous=baseline)
             old_claims = project(previous)['claims'] if previous else []
             old_visible = {n['id']:n for n in previous['body']['nodes']} if previous else {}
             annotated = {c['text_ref'] for c in meta.get('claim_annotations',[]) if c.get('kind') in wxq.KNOWLEDGE_KINDS and c.get('evidence')}
@@ -1043,8 +1062,11 @@ def commit(root, incoming, *, retire=None):
                 if entry_changed and node['value'].strip().rstrip('。') not in placeholders and node['value'].strip() and node['id'] not in annotated:
                     raise ValueError('新增或改义条目必须直接关联来源证据：'+node['key'])
             known = {e['id'] for e in wxq.entities(root)}
-            if (set(meta.get('entities', [])) | set(meta.get('core', []))) - known:
-                raise ValueError('存在未知实体')
+            old_meta = baseline['metadata'] if baseline is not None else {}
+            for field in ('entities', 'core'):
+                unknown = set(meta.get(field, [])) - set(old_meta.get(field, [])) - known
+                if unknown:
+                    raise ValueError('存在未知实体：' + '、'.join(sorted(map(str, unknown))))
             for claim in projected['claims']:
                 if claim.get('kind') not in wxq.KNOWLEDGE_KINDS:
                     raise ValueError('结论类别无效')
