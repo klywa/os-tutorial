@@ -100,6 +100,19 @@ class CrawlerTests(unittest.TestCase):
             self.assertEqual(json.loads(db.execute("SELECT value FROM settings WHERE key='search'").fetchone()[0]),{'mode':'retired','keywords':['x']})
             self.assertEqual(db.execute("SELECT value FROM settings WHERE key='internal'").fetchone()[0],'true')
 
+    def test_legacy_edit_preserves_pending_monitor_runnable_snapshot(self):
+        import json
+        self.store.create_creator({'url':'https://space.bilibili.com/123','date_from':'2026-10-01','keywords':['a']})
+        before=self.store.next_pending()
+        with self.store.db() as db:
+            row=json.loads(db.execute('SELECT data FROM creators').fetchone()[0])
+            db.execute('UPDATE creators SET data=?',(json.dumps({**row,'keywords':[False,'a']}),))
+        row=self.store.update_creator('123',{'keywords':[False,'b']})
+        self.assertEqual(row['keywords'],[False,'b'])
+        self.assertEqual(self.store.next_pending()['config'],before['config'])
+        self.store.update_creator('123',{'keywords':['b']})
+        self.assertEqual(self.store.next_pending()['config']['keywords'],['b'])
+
     def test_inclusive_beijing_dates_and_unknown_numbers(self):
         row = {'published': '2026-10-16', 'view_count': 100, 'duration': 60}
         f = {'date_from': '2026-10-16', 'date_to': '2026-10-16', 'min_views': 100, 'max_duration': 60}

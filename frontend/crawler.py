@@ -695,8 +695,12 @@ class Store(MonitorMixin,TagMixin,RetryMixin):
                 job=db.execute('SELECT state,config FROM jobs WHERE id=?',(jid,)).fetchone()
                 if job['state']!='scanning':
                     snapshot=json.loads(job['config'])
-                    snapshot.update({key:row[key] for key in CREATOR_FILTERS & changes.keys()})
-                    db.execute('UPDATE jobs SET config=? WHERE id=?',(encode(snapshot),jid))
+                    changed_filters={key:row[key] for key in CREATOR_FILTERS & changes.keys()}
+                    try:validated=config(changed_filters)
+                    except ValueError:pass  # A partial repair can retain legacy members. Keep the runnable snapshot.
+                    else:
+                        snapshot.update({key:validated[key] for key in changed_filters})
+                        db.execute('UPDATE jobs SET config=? WHERE id=?',(encode(snapshot),jid))
             if create or enabling or row.get('enabled',True) and {'tags','name'} & changes.keys():
                 validate_creator(row,{'name','tags'})
                 self.queue_creator_tags(uid,db)
