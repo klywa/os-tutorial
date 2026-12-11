@@ -45,7 +45,7 @@ import TemplateBrowsePopup from './TemplateBrowsePopup';
 import TemplateRevisions,{TemplateOfficialDescriptions} from './TemplateRevisions';
 import {assertNoNewGroupErrors,fileDeliveryDocument,fileImportDocument,fixEditedLocalUtterances,parseTemplateFile,pickTemplateDirectory,readTemplateFile,reviewLocalGroup,saveTemplateFile,templateFilesInDirectory,templateGroupSeason,templateGroupSeasons,templateGroupsForView,updateLocalComment,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument,type LocalDirectoryHandle,type LocalFileHandle,type LocalTemplateComment,type OfficialTemplateCatalog,type TemplateFile} from './templateFile';
 import {recentTemplateDirectory,recentTemplateFiles,rememberRecentTemplateFile,rememberTemplateDirectory,sameTemplateFile,type RecentTemplateFile} from './templateRecentFiles';
-import {applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateFilterCount,templateGroupVisible,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeValues,templateGameModes,templateSearchTerms,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
+import {applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateFilterCount,templateGroupVisible,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeValues,selectedTemplateVersions,templateGameModes,templateSearchTerms,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
 import type {Note,Options} from './types';
 import './templates.css';
 
@@ -167,7 +167,7 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
    {!conditionVariant&&<span data-proposal-change={changed('event_id','event')}>{eventField('编辑事件名称',event?.name??group.event_id)}</span>}
     <span data-proposal-change={changed('version')}>
      <TemplateInlineRange label="适用赛季" values={templateGroupSeasons(group)} options={seasons} emptyLabel="S1" required
-      disabled={metadataLocked} onSave={editable&&onSaveMetadata?values=>onSaveMetadata('version',values):undefined}/>
+      disabled={metadataLocked} onSave={editable&&onSaveMetadata?values=>onSaveMetadata('version',selectedTemplateVersions(group.version,values)):undefined}/>
     </span>
     <span data-proposal-change={changed('mode')}>
      <TemplateInlineRange label="适用模式" values={templateRangeValues(group.mode)}

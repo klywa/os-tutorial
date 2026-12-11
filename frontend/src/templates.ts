@@ -1,3 +1,4 @@
+import {seasons} from './seasons';
 import type {ConditionCatalog,ConditionNode} from './templateRules';
 import {catalogV04,currentTemplateSyntax,keyedTemplateSyntax,lineupName,migrateKeyedCondition,validateKeyedCondition,validateV04Template,type KeyedTemplateSyntax} from './templateV04';
 export type ParameterType='text'|'number'|'boolean'|'entity';
@@ -68,6 +69,12 @@ export const templateReviewLabel=(status:TemplateGroupMetadata['review_status'])
 export function templateRangeValues(value:unknown):string[]{
  if(Array.isArray(value))return value.filter((item):item is string=>typeof item==='string');
  return typeof value==='string'&&value?[value]:[];
+}
+export function selectedTemplateVersions(stored:TemplateRange|undefined,selected:readonly string[]):string[]{
+ const available=new Set<string>(seasons);
+ const kept=templateRangeValues(stored).filter(value=>!available.has(value.toUpperCase())||selected.includes(value.toUpperCase()));
+ const existing=new Set(kept.map(value=>value.toUpperCase()));
+ return [...kept,...selected.filter(value=>available.has(value)&&!existing.has(value))];
 }
 export function templateVersionValues(version:unknown):string[]{
  const values=templateRangeValues(version).map(value=>value.trim().toUpperCase()).filter(Boolean);

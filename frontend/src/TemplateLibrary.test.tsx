@@ -2,7 +2,7 @@ import {describe,it,expect} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {TemplateGroupCard} from './TemplateLibrary';
 import TemplateEditor,{ConditionInput,prepareEditorGroup} from './TemplateEditor';
-import {effectiveExpression} from './templates';
+import {effectiveExpression,selectedTemplateVersions} from './templates';
 import type {TemplateEvent,TemplateGroup} from './templates';
 describe('manual template form submission',()=>{
  const event:TemplateEvent={id:'evt',name:'解释为何棋手升级',parameters:[]};
@@ -24,6 +24,10 @@ describe('manual template form submission',()=>{
   expect(html).toMatch(/<form[^>]*noValidate/i);
   expect(()=>prepareEditorGroup({...base,name:''},event,base)).toThrow(/名称/);
   expect(()=>prepareEditorGroup({...base,priority:1.5},event,base)).toThrow(/整数/);
+ });
+ it('retains the stored spelling and unlisted members when selecting a season',()=>{
+  expect(selectedTemplateVersions(['s1','retired'],['S1','S2'])).toEqual(['s1','retired','S2']);
+  expect(selectedTemplateVersions(['s1','S2'],['S2'])).toEqual(['S2']);
  });
  it('retains stored range members when adding a mode',()=>{
   const old={...base,mode:['普通','  旧模式 ','']};

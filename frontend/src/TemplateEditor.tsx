@@ -1,6 +1,6 @@
 import {invalidDirectPaths,TemplateUtteranceSlots} from './TemplateUtteranceSlots';
 import {UtteranceLength} from './TemplateUtterances';
-import {effectiveExpression,groupDiffKeys,orderTemplateEvents,templateExplanationFields,templateGameModes,templateRangeValues} from './templates';
+import {effectiveExpression,groupDiffKeys,orderTemplateEvents,templateExplanationFields,templateGameModes,templateRangeValues,selectedTemplateVersions} from './templates';
 import {seasons} from './seasons';
 import {keyedTemplateSyntax,registeredEvent,slotToken,wildcardKey} from './templateV04';
 import {TemplateConditionPreview} from './TemplateConditionPreview';
@@ -232,7 +232,7 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
  </>;
  const versions=draft.version===undefined?['S1']:templateRangeValues(draft.version).map(value=>value.toUpperCase());
  const modes=templateRangeValues(draft.mode);
- const versionField=<TemplateRangeChoices label="版本" options={seasons} selected={versions} onChange={version=>patch({version})}/>;
+ const versionField=<TemplateRangeChoices label="版本" options={seasons} selected={versions} onChange={selected=>patch({version:selectedTemplateVersions(draft.version,selected)})}/>;
  const modeField=<TemplateRangeChoices label="模式" options={[...new Set([...templateGameModes,...templateRangeValues(group.mode),...modes])]}
   selected={modes} onChange={mode=>patch({mode})}/>;
  const priorityField=<label>优先级<input type="number" step="1" value={draft.priority??0} onChange={e=>patch({priority:Number(e.target.value)})}/></label>;
