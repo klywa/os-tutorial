@@ -231,6 +231,51 @@ class JsonNoteEditOverviewTests(unittest.TestCase):
         result = self.edit(lambda body, meta, p: p['talents'].remove('talent:old'))
         self.assertEqual(result['meta']['overview']['presets'][0]['talents'], ['talent:new'])
 
+    def seed_repeated_players(self):
+        path = self.root / 'entities/player-skills.json'
+        ids = ['skill:a', 'skill:legacy-a', 'skill:b', 'skill:legacy-b', 'skill:new']
+        wxq.atomic_json(path, [{'id': value, 'name': value, 'category': 'player-skills'} for value in ids])
+        rows = [{'player': 'player:1', 'skills': ['skill:a', 'skill:legacy-a']},
+                {'player': 'player:1', 'skills': ['skill:b', 'skill:legacy-b']}]
+        self.edit(lambda body, meta, p: p.update(players=rows))
+        return path, rows
+
+    def test_body_edit_preserves_each_saved_row_for_the_same_player(self):
+        _, rows = self.seed_repeated_players()
+        result = self.edit(lambda body, meta, p: body['nodes'][-1].update(value='新的正文'))
+        self.assertEqual(result['document']['nodes'][-1]['value'], '新的正文')
+        self.assertEqual(result['meta']['overview']['presets'][0]['players'], rows)
+
+    def test_repeated_player_rows_can_reorder_and_edit_around_unavailable_skills(self):
+        path, _ = self.seed_repeated_players()
+        wxq.atomic_json(path, [{'id': value, 'name': value, 'category': 'player-skills'}
+                              for value in ('skill:a', 'skill:b', 'skill:new')])
+
+        def reorder(body, meta, preset):
+            preset['players'].reverse()
+            for player in preset['players']:
+                player['skills'].reverse()
+
+        expected = [{'player': 'player:1', 'skills': ['skill:legacy-b', 'skill:b']},
+                    {'player': 'player:1', 'skills': ['skill:legacy-a', 'skill:a']}]
+        result = self.edit(reorder)
+        self.assertEqual(result['meta']['overview']['presets'][0]['players'], expected)
+
+        def replace_one_skill(body, meta, preset):
+            preset['players'][1]['skills'][1] = 'skill:new'
+
+        result = self.edit(replace_one_skill)
+        expected[1]['skills'][1] = 'skill:new'
+        self.assertEqual(result['meta']['overview']['presets'][0]['players'], expected)
+
+        def add_invalid_skill(body, meta, preset):
+            preset['players'][1]['skills'].append('skill:missing')
+
+        before = json_store.load_record(self.root, 'lineup')
+        with self.assertRaisesRegex(ValueError, 'skill:missing'):
+            self.edit(add_invalid_skill)
+        self.assertEqual(json_store.load_record(self.root, 'lineup'), before)
+
     def test_invalid_semantic_changes_keep_original_body_and_revision(self):
         before = json_store.load_record(self.root, 'lineup')
 

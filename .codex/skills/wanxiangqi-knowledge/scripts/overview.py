@@ -3,6 +3,7 @@ from copy import deepcopy
 import re
 
 STAGES = ('early','middle','late')
+PLAYER_SKILL_FIELDS = ('skills', 'secret', 'exclusive')
 
 
 def default_overview(meta):
@@ -23,7 +24,7 @@ def entity_refs(data):
         for stage in p.get('stages', {}).values(): result += stage.get('reserves', [])
         for player in p.get('players', []):
             result += [player.get('player')]
-            for field in ('skills','secret','exclusive'): result += player.get(field, [])
+            for field in PLAYER_SKILL_FIELDS: result += player.get(field, [])
     return [r for r in result if r]
 
 
@@ -31,6 +32,32 @@ def remap(data, old_ids, new_id):
     for p in data.get('presets', []):
         for stage in p.get('stages', {}).values():
             stage['claim_refs'] = list(dict.fromkeys(new_id if r in old_ids else r for r in stage.get('claim_refs', []) if r not in old_ids or new_id))
+
+
+def _previous_player_rows(players, previous):
+    available = [row for row in previous if isinstance(row, dict)] if isinstance(previous, list) else []
+    matches = [{} for _ in players]
+
+    def memberships(row):
+        skills = []
+        for field in PLAYER_SKILL_FIELDS:
+            values = row.get(field, [])
+            skills.append(frozenset(value for value in values if isinstance(value, str))
+                          if isinstance(values, list) else None)
+        return row.get('player'), tuple(skills)
+
+    # A player can have multiple rows. Keep exact matches first, then match
+    # the same reference membership after reordering, then pair by player.
+    for key in (lambda row: row, memberships, lambda row: row.get('player')):
+        available_keys = [key(row) for row in available]
+        for index, row in enumerate(players):
+            identity = key(row)
+            if matches[index] or identity not in available_keys:
+                continue
+            prior = available_keys.index(identity)
+            matches[index] = available.pop(prior)
+            available_keys.pop(prior)
+    return matches
 
 
 def validate(meta, rows, claims=None, *, previous=None, previous_claims=None,
@@ -121,14 +148,14 @@ def validate(meta, rows, claims=None, *, previous=None, previous_claims=None,
                 for value in affected_references(values, old_stage.get('claim_refs', []), removed=removed_claims):
                     if value not in known_claims:
                         raise ValueError('概览引用了不存在的结论：' + value)
-        if not isinstance(preset.get('players', []), list):
+        players = preset.get('players', [])
+        if not isinstance(players, list):
             raise ValueError('棋手能力须为列表')
-        old_players = rows_by_key(old_preset.get('players', []), 'player')
-        for player in preset.get('players', []):
-            if not isinstance(player, dict):
-                raise ValueError('棋手能力格式无效')
-            refs([player.get('player')], 'players', old_players)
+        if any(not isinstance(player, dict) for player in players):
+            raise ValueError('棋手能力格式无效')
+        old_players = _previous_player_rows(players, old_preset.get('players', []))
+        for player, prior in zip(players, old_players):
+            refs([player.get('player')], 'players', [prior['player']] if 'player' in prior else [])
             text(player, ['description'])
-            for field in ('skills', 'secret', 'exclusive'):
-                refs(player.get(field, []), 'player-skills',
-                     old_players.get(player['player'], {}).get(field, []))
+            for field in PLAYER_SKILL_FIELDS:
+                refs(player.get(field, []), 'player-skills', prior.get(field, []))
