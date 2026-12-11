@@ -9,6 +9,20 @@ EVENT = "解释为何转移装备"
 
 
 class CurrentAuthoringSyntaxTests(unittest.TestCase):
+    def test_match_start_uses_only_the_players_talent_list(self):
+        event = "比赛开始"
+        expression = 'any(我方.天赋列表, .名称 == "投资扭蛋")'
+        library = load_library({"解释事件": {event: {"": [group("investment", "投资扭蛋使用技巧", expression=expression)]}}})
+        talent = {"名称": "投资扭蛋"}
+
+        state = {"我方": {"天赋列表": [talent]}}
+        self.assertEqual(choose(library, event, state)["text"], "投资扭蛋使用技巧")
+        self.assertNotEqual(choose(library, "解释为何准备战斗", state)["status"], "matched")
+        for player in ({}, {"天赋列表": []}, {"天赋列表": [{"名称": "其他扭蛋"}]}):
+            with self.subTest(player=player):
+                state = {"我方": player, "对手": {"天赋列表": [talent]}}
+                self.assertNotEqual(choose(library, event, state)["status"], "matched")
+
     def test_pool_and_position_in_conditions_and_slots(self):
         event = "解释为何购买效果牌"
         state = {"动作": {"选中": {"卡牌类型": "效果牌"}}, "卡池剩余": {"花木兰": 3}}

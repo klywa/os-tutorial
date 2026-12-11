@@ -219,7 +219,7 @@ def check(document, *, scenarios=()):
 def _check_v04(group, cases):
     import ast
     from group_identity import has_awakening_guard
-    from src.python.condition.v04 import compile_expression, compile_template, render_compiled, validate_key
+    from src.python.condition.v04 import catalog, compile_expression, compile_template, render_compiled, validate_key
     from src.python.condition.v04_legacy import adapt
 
     event = group["event_name"]
@@ -311,11 +311,12 @@ def _check_v04(group, cases):
     texts = [row["text"] for row in group["utterances"] if not row.get("ignored")]
     if not texts or len(texts) != len(set(texts)) or any(not text.strip() for text in texts):
         raise ValueError(f"{group.get('name') or group.get('id')}：话术为空或有重复")
+    max_length = catalog()["events"][event].get("max_utterance_length", 30)
     for text in texts:
         parts = compile_template(event, text, authoring=True)
         length = sum(len("".join(part.split())) if isinstance(part, str) else 4 for part in parts)
-        if length > 30:
-            raise ValueError(f"{group.get('name') or group.get('id')}：每句须不超过 30 字，槽位各计 4 字")
+        if length > max_length:
+            raise ValueError(f"{group.get('name') or group.get('id')}：每句须不超过 {max_length} 字，槽位各计 4 字")
         if len(parts) > 1 and not any(
             render_compiled(parts, adapt(case["event"], case["state"])[1]
                             if "参数" in case["event"] else case["state"]) is not None

@@ -161,8 +161,9 @@ class TemplateRuleTests(unittest.TestCase):
         expected = {'auction_start','dangerous_opponent',
                     'health_crisis','hero_select','hero_sell_board','key_card_acquired',
                     'key_card_shop','lineup_ready','opponent_equipment','opponent_streak',
-                    'player_streak','unit_move'}
+                    'match_start','player_streak','unit_move'}
         self.assertEqual({e['id'] for e in events if not e['id'].startswith('os_')},expected)
+        self.assertIn({'id':'match_start','name':'比赛开始','category':'针对与提醒','parameters':[]}, events)
         sale = next(e for e in events if e['id']=='hero_sell_board')
         self.assertEqual(sale['name'],'解释为何从场上出售英雄')
         self.assertEqual([p['key'] for p in sale['parameters']],['situation','stage','hero'])

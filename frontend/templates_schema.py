@@ -419,7 +419,9 @@ RETIRED_BUILTIN_IDS = {
 
 
 def builtin_events():
-    return rules.workbook_events() + [rules.explanation_event(event) for event in legacy_events()]
+    return rules.workbook_events() + [rules.explanation_event(event) for event in legacy_events()] + [
+        {'id': 'match_start', 'name': '比赛开始', 'category': rules.REMINDER_CATEGORY, 'parameters': []},
+    ]
 
 
 def legacy_events():
