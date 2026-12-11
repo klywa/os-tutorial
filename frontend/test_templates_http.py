@@ -29,6 +29,28 @@ class TemplateHttpTests(unittest.TestCase):
         code,data,headers=self.call('/os-tutorial/api/auth/login','POST',{'username':name,'password':'aa2025'})
         self.assertEqual(code,200,data);self.cookie=headers['Set-Cookie'].split(';')[0]
 
+    def test_manual_patches_keep_an_unparseable_rule_and_unmodified_sibling_line(self):
+        import templates_store as library
+        import json_store
+        api='/os-tutorial/api/templates'
+        self.user('klywa')
+        base=group()
+        base.update(version=['S2','S2'],expression='(in @',editor_mode='text',
+                    utterances=[{'id':'legacy','text':'{missing}'},{'id':'line','text':'原稿'}])
+        path=self.http.root/'templates/groups/example.json'
+        json_store.write_file(path,base)
+        state=library.snapshot(self.http.root)
+        for fields in ({'name':'新名称'}, {'utterances':[base['utterances'][0],{'id':'line','text':'改稿'}]}):
+            code,saved,_=self.call(api+'/changes','POST',{'revision':state['revision'],
+                'group_patches':[{'id':'example','fields':{'set':fields,'remove':[]}}]})
+            self.assertEqual(code,200,saved)
+            state=library.snapshot(self.http.root)
+            value=json_store.read(path)
+            self.assertEqual((value['expression'],value['version'],value['utterances'][0]),
+                             (base['expression'],base['version'],base['utterances'][0]))
+            self.assertNotIn('conditions_error',value)
+            self.assertEqual(self.call(api)[0],200)
+
     def test_guests_viewers_and_origin(self):
         self.assertEqual(self.call('/os-tutorial/api/templates')[0],401)
         self.user('reader')

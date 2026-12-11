@@ -1,5 +1,7 @@
 """Strict portable speech template schema. This module performs no I/O."""
 from copy import deepcopy
+from collections import Counter
+import json
 import math
 import re
 import template_rules as rules
@@ -95,61 +97,107 @@ def typed(value, parameter, entities):
     if kind=='entity':entity_ref(value,entities,parameter.get('entity_categories'))
 
 
-def validate_event(event, entities, *, retired_suggestions=None):
+_MISSING = object()
+
+
+def same_value(left, right):
+    # Python considers 1 and True equal, but JSON schema fields distinguish them.
+    return left is right or (left == right and json.dumps(left, sort_keys=True) == json.dumps(right, sort_keys=True))
+
+
+def changed_fields(previous, current):
+    if previous is None:
+        return set(current)
+    return {key for key in previous.keys() | current.keys()
+            if not same_value(previous.get(key, _MISSING), current.get(key, _MISSING))}
+
+
+def by_id(rows):
+    return {row['id']: row for row in rows}
+
+
+def additions(previous, current):
+    """Retain multiplicity when a value-based list has no persistent item IDs."""
+    counts = Counter(json.dumps(item, sort_keys=True) for item in previous)
+    for item in current:
+        key = json.dumps(item, sort_keys=True)
+        if counts[key]:
+            counts[key] -= 1
+        else:
+            yield item
+
+
+def validate_event(event, entities, *, retired_suggestions=None, previous=None):
     fields(event,{'id','name','category','parameters'},{'id','name','parameters'})
-    identity(event['id']);text(event['name']);text(event.get('category','未分类'),'事件分类')
-    if event['name'].endswith('（旧版）'):
+    changed = changed_fields(previous, event)
+    identity(event['id'])
+    if 'name' in changed:text(event['name'])
+    if 'category' in changed:text(event.get('category','未分类'),'事件分类')
+    if 'name' in changed and event['name'].endswith('（旧版）'):
         raise ValueError('该旧版事件已停用：'+event['name'])
-    unique(event['parameters'],'参数');keys=set()
+    if 'parameters' not in changed:return
+    unique(event['parameters'],'参数')
+    previous_params = by_id((previous or {}).get('parameters', []))
+    keys = Counter(p['key'] for p in event['parameters'] if isinstance(p.get('key'),str))
     for p in event['parameters']:
         fields(p,{'id','key','name','type','dsl_type','entity_categories','suggestions','min','max'},{'id','key','name','type'})
-        if 'dsl_type' in p:rules.check_type(p['dsl_type'],rules.catalog())
-        if not isinstance(p['key'],str) or not KEY.fullmatch(p['key']) or p['key'] in keys:raise ValueError('参数英文键无效或重复')
-        if p['key'] in {'and','or','not','true','false','in','is','has'}:raise ValueError('条件关键词不能作为事件参数：'+p['key'])
-        keys.add(p['key']);text(p['name'],'参数名称')
-        if p['type'] not in ('text','number','boolean','entity'):raise ValueError('未知参数类型')
-        if 'entity_categories' in p:
+        old = previous_params.get(p['id'])
+        modified = changed_fields(old,p)
+        if 'dsl_type' in modified and 'dsl_type' in p:rules.check_type(p['dsl_type'],rules.catalog())
+        if 'key' in modified and (not isinstance(p['key'],str) or not KEY.fullmatch(p['key']) or keys[p['key']] > 1):raise ValueError('参数英文键无效或重复')
+        if 'key' in modified and p['key'] in {'and','or','not','true','false','in','is','has'}:raise ValueError('条件关键词不能作为事件参数：'+p['key'])
+        if 'name' in modified:text(p['name'],'参数名称')
+        if 'type' in modified and p['type'] not in ('text','number','boolean','entity'):raise ValueError('未知参数类型')
+        if modified & {'type','entity_categories'} and 'entity_categories' in p:
             cats=p['entity_categories']
             if p['type']!='entity' or not isinstance(cats,list) or not cats or any(not isinstance(c,str) or c not in CATEGORIES for c in cats) or len(set(cats))!=len(cats):raise ValueError('实体参数类别无效')
-        if any(k in p for k in ('min','max')):
+        if modified & {'type','min','max'} and any(k in p for k in ('min','max')):
             if p['type']!='number' or any(not number(p[k]) for k in ('min','max') if k in p):raise ValueError('数字范围建议无效')
             if 'min' in p and 'max' in p and p['min']>p['max']:raise ValueError('数字范围建议顺序无效')
-        if 'suggestions' in p:
+        if modified & {'suggestions','type','entity_categories'} and 'suggestions' in p:
             if not isinstance(p['suggestions'],list):raise ValueError('参数建议必须为列表')
             scoped={**(retired_suggestions or {}).get(p['id'],{}),**entities}
-            for v in p['suggestions']:typed(v,p,scoped)
+            prior = (old or {}).get('suggestions', [])
+            values = p['suggestions'] if modified & {'type','entity_categories'} else additions(prior,p['suggestions'])
+            for v in values:
+                typed(v,p,scoped if previous is None or v in prior else entities)
 
 
-def validate_group(group, events, entities, notes, *, previous_scope=None):
+def validate_group(group, events, entities, notes, *, previous_scope=None, previous=None,
+                   previous_event=None, retired=None):
     fields(group,{'id','name','ignored','event_id','scope','conditions','utterances','related_entities'} | GROUP_METADATA | rules.RULE_FIELDS,
            {'id','name','event_id','scope','conditions','utterances'})
-    identity(group['id']);text(group['name'])
-    if 'ignored' in group and type(group['ignored']) is not bool:
+    changed = changed_fields(previous,group)
+    old = previous or {}
+    identity(group['id'])
+    if 'name' in changed:text(group['name'])
+    if 'ignored' in changed and 'ignored' in group and type(group['ignored']) is not bool:
         raise ValueError('模板组忽略状态必须是布尔值')
-    if 'explanation' in group:
+    if 'explanation' in changed and 'explanation' in group:
         explanation = group['explanation']
         if not isinstance(explanation, str) or len(explanation) > 300:
             raise ValueError('模板组说明必须为不超过 300 个字符的文本')
-    group_versions(group)
-    group_modes(group)
+    if 'version' in changed:group_versions(group)
+    if 'mode' in changed:group_modes(group)
     for key, label in (('tags','标签'), ('batch','批次')):
-        if key in group:
+        if key in changed and key in group:
             values = group[key]
+            prior = old.get(key, [])
             if (not isinstance(values, list) or any(not isinstance(value, str) or not 0 < len(value) <= 40
-                                                    or value != value.strip() for value in values)
-                    or len(set(values)) != len(values)):
+                                                    or value != value.strip() for value in additions(prior,values))
+                    or any(values.count(value)>1 for value in additions(prior,values))):
                 raise ValueError(label+'须为互不重复的 1 至 40 字文本')
-    if group.get('review_status') is not None and (not isinstance(group['review_status'],str) or group['review_status'] not in REVIEW_STATUSES):
+    if 'review_status' in changed and group.get('review_status') is not None and (not isinstance(group['review_status'],str) or group['review_status'] not in REVIEW_STATUSES):
         raise ValueError('模板组审核状态无效')
-    if 'last_modified_by' in group:
+    if 'last_modified_by' in changed and 'last_modified_by' in group:
         modifier=group['last_modified_by']
         fields(modifier,{'kind','username'},{'kind'})
         if modifier['kind'] not in ('ai','user'):raise ValueError('模板组最后修改人无效')
         if modifier['kind']=='user':text(modifier.get('username'),'最后修改人')
         elif 'username' in modifier:raise ValueError('AI 修改人不应包含账号')
     for key in ('reviewed_by','reviewed_at'):
-        if key in group:text(group[key],'复核记录')
-    if 'entity_snapshot' in group:
+        if key in changed and key in group:text(group[key],'复核记录')
+    if 'entity_snapshot' in changed and 'entity_snapshot' in group:
         snapshot=group['entity_snapshot']
         fields(snapshot,{'season','version','entities'},{'season','entities'})
         text(snapshot['season'],'官方资料赛季')
@@ -157,35 +205,73 @@ def validate_group(group, events, entities, notes, *, previous_scope=None):
         if (not isinstance(snapshot['entities'],dict) or any(not isinstance(row,dict) for row in snapshot['entities'].values())):
             raise ValueError('模板组官方描述快照无效')
     for key in ('explanation_before', 'explanation_source', 'explanation_after', 'condition_description'):
-        if key in group and (not isinstance(group[key], str) or len(group[key]) > 100000):
+        if key in changed and key in group and (not isinstance(group[key], str) or len(group[key]) > 100000):
             raise ValueError('说明与依据分项格式无效或过长')
-    if 'wording_brief' in group and not isinstance(group['wording_brief'], str):
+    if 'wording_brief' in changed and 'wording_brief' in group and not isinstance(group['wording_brief'], str):
         raise ValueError('话术构思须为文本')
-    if 'instruction' in group:
+    if 'instruction' in changed and 'instruction' in group:
         text(group['instruction'], '生成指令')
     event=events.get(group['event_id']) if isinstance(group['event_id'],str) else None
-    if event is None:raise ValueError('话术组引用的事件不存在')
-    rules.validate_rule(group,event)
+    event_changed = previous is None or 'event_id' in changed or (event is None and previous_event is not None)
+    if event is None and event_changed:raise ValueError('话术组引用的事件不存在')
+    event = event or {'name':'','parameters':[]}
+    params={p['key']:p for p in event['parameters']}
+    old_params={p['key']:p for p in (previous_event or event)['parameters']}
+    parameter_changes = {key for key in params.keys() | old_params.keys()
+                         if changed_fields(old_params.get(key),params.get(key,{})) & {'key','type','dsl_type','entity_categories'}}
+    keyed = group.get('syntax_version') in KEYED_SYNTAX_VERSIONS
+    keyed_event_changed = keyed and previous_event and previous_event['name'] != event['name']
+    from src.python.condition import utterance_references
+    expression = group.get('expression','')
+    rule_changed = event_changed or keyed_event_changed or bool(changed & (rules.RULE_FIELDS - {'priority','publication_hold'}))
+    if not keyed and parameter_changes and isinstance(expression,str):
+        from src.python.condition import _tokens, ConditionError
+        try:
+            prior_token = None
+            for token, value, _ in _tokens(expression):
+                if token == 'id' and prior_token != '.' and value in parameter_changes:
+                    rule_changed = True
+                    break
+                prior_token = token
+        except ConditionError:
+            pass  # No further dependency can be read past the invalid token.
+    if rule_changed or keyed and 'conditions' in changed:
+        # Utterances have independent IDs and are checked below.
+        rules.validate_rule({**group,'utterances':[]},event,
+                            check_priority=previous is None or 'priority' in changed,
+                            check_hold=previous is None or 'publication_hold' in changed)
+    else:
+        if 'priority' in changed and type(group.get('priority',0)) is not int:raise ValueError('条件文本或优先级无效')
+        if 'publication_hold' in changed and 'publication_hold' in group:
+            rules.validate_rule({'publication_hold':group['publication_hold']},event)
     scope=group['scope'];fields(scope,{'player_id','lineup_note_id','lineup_name'},{'player_id','lineup_note_id'})
     player,lineup=scope['player_id'],scope['lineup_note_id']
-    if 'lineup_name' in scope:
+    scope_changes = changed_fields(old.get('scope'),scope)
+    if 'lineup_name' in scope and scope_changes & {'lineup_name','lineup_note_id'}:
         text(scope['lineup_name'],'适用阵容名称')
         if lineup is not None:raise ValueError('适用阵容名称和阵容笔记不能同时设置')
-    if player is not None:
+    if player is not None and 'player_id' in scope_changes:
         if not isinstance(player,str) or player not in entities or entities[player].get('category')!='players':raise ValueError('适用棋手不存在')
-    if lineup is not None:
+    if lineup is not None and scope_changes & {'lineup_note_id','player_id'}:
         note=notes.get(lineup) if isinstance(lineup,str) else None
         if note is None or note.get('type')!='lineup':
             if not isinstance(lineup,str) or scope!=previous_scope:raise ValueError('适用阵容笔记不存在')
         elif player is None or note.get('player_id')!=player:raise ValueError('阵容笔记与适用棋手不一致')
-    params={p['key']:p for p in event['parameters']}
     unique(group['conditions'],'条件')
+    old_conditions = by_id(old.get('conditions',[]))
+    validated_conditions = []
     for c in group['conditions']:
         fields(c,{'id','parameter_key','operator','value'},{'id','parameter_key','operator','value'})
+        previous_condition = old_conditions.get(c['id'])
+        if not event_changed and same_value(c,previous_condition) and c['parameter_key'] not in parameter_changes:continue
+        validated_conditions.append(c)
         p=params.get(c['parameter_key']) if isinstance(c['parameter_key'],str) else None
         if p is None:raise ValueError('条件引用了未知参数')
         op=c['operator']
-        if op in ('eq','ne'):typed(c['value'],p,entities)
+        if op in ('eq','ne'):
+            same_ref = (previous_condition or {}).get('value')
+            same_anchor = isinstance(same_ref,dict) and isinstance(c['value'],dict) and same_ref.get('id')==c['value'].get('id')
+            typed(c['value'],p,{**(retired or {}),**entities} if same_anchor else entities)
         elif p['type']=='number' and op in ('gt','gte','lt','lte','between'):
             value=c['value']
             if op=='between':
@@ -193,38 +279,63 @@ def validate_group(group, events, entities, notes, *, previous_scope=None):
             elif not number(value):raise ValueError('数字比较需要数字值')
         else:raise ValueError('参数不支持该比较方式')
     unique(group['utterances'],'话术')
-    if not group['utterances'] and not (group.get('syntax_version') in KEYED_SYNTAX_VERSIONS and
+    if (previous is None or changed & {'utterances','syntax_version','conditions_error','instruction'}) and not group['utterances'] and not (group.get('syntax_version') in KEYED_SYNTAX_VERSIONS and
                                        (group.get('conditions_error') or group.get('instruction'))):
         raise ValueError('每组至少需要一条话术')
-    from src.python.condition import entity_utterance_references, literal_in_bindings, numeric_utterance_bindings, utterance_references
     references = {}
+    old_utterances = by_id(old.get('utterances',[]))
     for u in group['utterances']:
-        fields(u,{'id','text','ignored','fixed'},{'id','text'});text(u['text'],'话术')
-        if group.get('syntax_version') not in KEYED_SYNTAX_VERSIONS:
-            references.update(dict.fromkeys(utterance_references(u['text'])))
-        if 'ignored' in u and type(u['ignored']) is not bool:
+        fields(u,{'id','text','ignored','fixed'},{'id','text'})
+        modified = changed_fields(old_utterances.get(u['id']),u)
+        check_text = event_changed or keyed_event_changed or 'syntax_version' in changed or 'text' in modified
+        if check_text:
+            text(u['text'],'话术')
+            if keyed:
+                from src.python.condition.v04 import compile_template
+                compile_template(event['name'],u['text'])
+        if not keyed and (check_text or parameter_changes or changed & {'expression','conditions_error'}):
+            paths = utterance_references(u['text'])
+            if check_text:
+                references.update(dict.fromkeys(paths))
+            else:
+                for path in paths:
+                    if path.split('.')[0] in parameter_changes:
+                        references[path] = None
+                    elif path not in params and changed & {'expression','conditions_error'}:
+                        # A changed expression may revoke a binding that made this path valid.
+                        if old.get('conditions_error') or path in _bindings_for([path],old,previous_event or event):
+                            references[path] = None
+        if 'ignored' in modified and 'ignored' in u and type(u['ignored']) is not bool:
             raise ValueError('话术忽略状态必须是布尔值')
-        if 'fixed' in u and type(u['fixed']) is not bool:
+        if 'fixed' in modified and 'fixed' in u and type(u['fixed']) is not bool:
             raise ValueError('话术固定状态必须是布尔值')
     if references.keys() - params.keys() and not group.get('conditions_error'):
-        catalog = rules.library_catalog([event])
-        expression = group.get('expression', '')
-        allowed = set(params) | entity_utterance_references(references,event['name'],catalog)
-        if expression:
-            allowed.update(literal_in_bindings(expression,event['name'],catalog))
-            allowed.update(numeric_utterance_bindings(expression,event['name'],catalog))
+        allowed = set(params) | _bindings_for(references,group,event)
         unknown = [path for path in references if path not in allowed]
         if unknown:
             raise ValueError('话术引用需要已声明参数、单实体路径、必选的 in 字面量条件或数值比较：'+'、'.join(unknown))
     refs=group.get('related_entities',[])
     if not isinstance(refs,list):raise ValueError('关联实体必须为列表')
+    old_refs = {ref['id']:ref for ref in old.get('related_entities',[])}
     seen=set()
     for ref in refs:
-        entity_ref(ref,entities)
+        prior = old_refs.get(ref.get('id')) if isinstance(ref,dict) else None
+        if not same_value(ref,prior):
+            entity_ref(ref,{**(retired or {}),**entities} if prior else entities)
         if ref['id'] in seen:raise ValueError('关联实体重复')
         seen.add(ref['id'])
-    if 'expression' not in group and group['conditions']:
-        rules.validate_rule(rules.editor_rule(group,event,entities),event)
+    if 'expression' not in group and validated_conditions:
+        rules.validate_rule(rules.editor_rule({'conditions':validated_conditions},event,{**(retired or {}),**entities}),event)
+
+
+def _bindings_for(paths,group,event):
+    from src.python.condition import entity_utterance_references, literal_in_bindings, numeric_utterance_bindings
+    catalog = rules.library_catalog([event])
+    allowed = entity_utterance_references(paths,event['name'],catalog)
+    if group.get('expression'):
+        allowed.update(literal_in_bindings(group['expression'],event['name'],catalog))
+        allowed.update(numeric_utterance_bindings(group['expression'],event['name'],catalog))
+    return allowed
 
 
 def validate_library(document, entities=None, notes=None, *, retired_entities=None, retired_suggestions=None, previous_scopes=None):

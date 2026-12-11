@@ -61,6 +61,58 @@ class TemplateTests(unittest.TestCase):
     def files(self):
         return {p.relative_to(self.root).as_posix():p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
 
+    def test_manual_edits_preserve_unrelated_legacy_fields_and_rows(self):
+        self.saved()
+        legacy=group()
+        legacy.update(explanation='旧' * 301, tags=['重复','重复'])
+        legacy['utterances'].append({'id':'old','text':'遗留 {missing}', 'fixed':True})
+        self.write('templates/groups/g1.json',legacy)
+        before=store.snapshot(self.root)
+        edited=deepcopy(legacy)
+        edited['utterances'][0]['text']='新话术 {count}'
+        saved=store.apply(self.root,before['revision'],[put('group',edited)])
+        self.assertEqual(json_store.read(self.root/'templates/groups/g1.json'),edited)
+        for field, bad in [('utterances',[{'id':'u1','text':'{new_missing}'},legacy['utterances'][1]]),
+                           ('related_entities',[{'id':'missing','name':'缺失'}])]:
+            with self.assertRaises(ValueError):
+                store.apply(self.root,saved['revision'],[put('group',{**edited,field:bad})])
+        with self.assertRaises(Conflict):
+            store.apply(self.root,saved['revision'],[put('group',{**edited,'utterances':edited['utterances'][:1]})])
+        with self.assertRaises(Conflict):
+            store.apply(self.root,before['revision'],[put('group',edited)])
+
+    def test_event_signature_only_checks_bound_conditions_and_placeholders(self):
+        self.saved()
+        legacy=group()
+        legacy['utterances'].append({'id':'old','text':'{missing}'})
+        legacy['conditions'].append({'id':'range','parameter_key':'count','operator':'gt','value':1})
+        self.write('templates/groups/g1.json',legacy)
+        definition=event()
+        definition['parameters'][0]['name']='新卡牌名'
+        definition['parameters'][2]['type']='boolean'
+        definition['parameters'][2].pop('suggestions')
+        saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('event',definition)])
+        self.assertEqual(saved['groups'][0],legacy)
+        definition['parameters'][1].update(type='text')
+        for k in ['min','max']:definition['parameters'][1].pop(k)
+        with self.assertRaisesRegex(ValueError,'比较'):
+            store.apply(self.root,saved['revision'],[put('event',definition)])
+        self.assertEqual(store.snapshot(self.root)['revision'],saved['revision'])
+
+    def test_edit_keeps_keyed_rule_and_publishes_only_usable_groups(self):
+        current=store.snapshot(self.root)
+        definition=next(e for e in current['events'] if e['name']=='解释为何棋手升级')
+        legacy={**group(),'event_id':definition['id'],'conditions':[], 'scope':{'player_id':None,'lineup_note_id':None},
+                'expression':'','syntax_version':'0.4','extra_key':'5','utterances':[{'id':'line','text':'旧话术'}]}
+        self.write('templates/groups/g1.json',legacy)
+        invalid={**legacy,'id':'invalid','expression':'('}
+        self.write('templates/groups/invalid.json',invalid)
+        value={**legacy,'utterances':[{'id':'line','text':'新话术'}]}
+        saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('group',value)])
+        self.assertEqual(saved['groups'],[value,invalid])
+        published=json_store.read(self.root/store.PUBLISHED)
+        self.assertEqual([row['id'] for row in published['解释事件'][definition['name']]['5']],['g1'])
+
     def test_authoring_import_merges_rules_and_numbers_groups(self):
         event_name='解释为何棋手升级'
         def row(uid, expr, text, **extra):

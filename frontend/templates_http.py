@@ -113,11 +113,14 @@ def _read_projection(server, part, known_generation=None):
                     from src.python.condition import literal_in_bindings
                     for group in data['groups']:
                         refs = {**meta.get('entity_archive',{}).get(group['id'],{}),**catalog}
-                        event = events[group['event_id']]
-                        group.update(library.rules.editor_rule(group,event,refs))
+                        event = events.get(group['event_id'])
+                        if event is None:continue
+                        try:group.update(library.rules.editor_rule(group,event,refs))
+                        except (ValueError,KeyError):pass  # Keep the raw selector rows editable.
                         if (group.get('syntax_version') not in KEYED_SYNTAX_VERSIONS and not group.get('conditions_error')
-                                and 'in' in group['expression']):
-                            bindings = literal_in_bindings(group['expression'],event['name'],data['condition_catalog'])
+                                and 'in' in group.get('expression','')):
+                            try:bindings = literal_in_bindings(group['expression'],event['name'],data['condition_catalog'])
+                            except ValueError:bindings = {}
                             if bindings:
                                 utterance_bindings[group['id']] = bindings
                         player = group['scope']['player_id']

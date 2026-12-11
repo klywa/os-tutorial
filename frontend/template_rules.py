@@ -227,16 +227,14 @@ def diagnose_editor_expression(group, event, previous=None):
     keyed = version in KEYED_SYNTAX_VERSIONS
     if not keyed and version is not None:
         return value
-    if not keyed:
-        catalog = library_catalog([event])
-    elif isinstance(value.get('utterances'), list):
+    if keyed and isinstance(value.get('utterances'), list):
         prior = {row['id']: row['text'] for row in previous.get('utterances', [])} if same_event else {}
         for row in value['utterances']:
             if isinstance(row, dict) and isinstance(row.get('id'), str) and isinstance(row.get('text'), str):
                 if prior.get(row['id']) != row['text']:
                     compile_template(event['name'], row['text'], authoring=True)
-    if unchanged and previous.get('conditions_error'):
-        value['conditions_error'] = previous['conditions_error']
+    if unchanged:
+        if 'conditions_error' in previous:value['conditions_error'] = previous['conditions_error']
         return value
     try:
         if keyed:
@@ -244,7 +242,7 @@ def diagnose_editor_expression(group, event, previous=None):
             if not unchanged:
                 compile_expression(event['name'], expression, authoring=True)
         else:
-            validate_expression(event['name'], expression, catalog)
+            validate_expression(event['name'], expression, library_catalog([event]))
     except ConditionError as error:
         if keyed:
             validate_key(event['name'], value.get('extra_key'))
@@ -252,14 +250,14 @@ def diagnose_editor_expression(group, event, previous=None):
     return value
 
 
-def validate_rule(group, event):
-    if 'publication_hold' in group and (not isinstance(group['publication_hold'],str) or not group['publication_hold'].strip()):
+def validate_rule(group, event, *, check_priority=True, check_hold=True):
+    if check_hold and 'publication_hold' in group and (not isinstance(group['publication_hold'],str) or not group['publication_hold'].strip()):
         raise ValueError('暂停发布原因须为文本')
     if not (RULE_FIELDS-{'publication_hold'}).intersection(group):
         return
     from src.python.condition import validate_expression
     expr = group.get('expression')
-    if not isinstance(expr,str) or len(expr)>100000 or type(group.get('priority',0)) is not int:
+    if not isinstance(expr,str) or len(expr)>100000 or check_priority and type(group.get('priority',0)) is not int:
         raise ValueError('条件文本或优先级无效')
     if 'conditions_error' in group and (not isinstance(group['conditions_error'],str) or not group['conditions_error'].strip()):
         raise ValueError('条件诊断须为非空文本')

@@ -358,6 +358,47 @@ def validate(root, events, groups, *, entities=None, before=None, metadata=None)
                                    previous_scopes={group['id']:group['scope'] for group in (before or {}).get('groups',[])})
 
 
+def validate_changes(root, before, after, *, entities=None, metadata=None):
+    """Check a manual final image against its locked base, without normalizing either image."""
+    schema.fields(after,{'kind','schema_version','events','groups'},{'schema_version','events','groups'})
+    if after.get('kind','speech-template-library')!='speech-template-library' or type(after['schema_version']) is not int or after['schema_version']!=1:
+        raise ValueError('模板库格式或版本无效')
+    schema.unique(after['events'],'事件')
+    schema.unique(after['groups'],'话术组')
+    events = schema.by_id(after['events'])
+    prior_events = schema.by_id(before['events'])
+    old_groups = schema.by_id(before['groups'])
+    changed_events = {uid for uid in events.keys() | prior_events.keys()
+                      if not schema.same_value(events.get(uid),prior_events.get(uid))}
+    targets = [group for group in after['groups'] if group['event_id'] in changed_events
+               or not schema.same_value(group,old_groups.get(group['id']))]
+    scoped = {**before, 'groups':[old_groups[g['id']] for g in targets if g['id'] in old_groups],
+              'events':[prior_events[uid] for uid in changed_events if uid in prior_events]}
+    # Group references need the full original event signatures for archive lookups.
+    catalog,notes,retired = validation_context(root,entities=entities,before={**scoped,'events':before['events']},metadata=metadata)
+    suggestions = event_validation_context(root,before=scoped,metadata=metadata) if changed_events else {}
+    for uid in changed_events & events.keys():
+        event = events[uid]
+        previous = prior_events.get(uid)
+        try:
+            schema.validate_event(event,catalog,previous=previous,retired_suggestions=suggestions.get(uid))
+            if (previous is None or previous['name']!=event['name']) and any(
+                    other['name']==event['name'] and other['id']!=uid for other in after['events']):
+                raise ValueError('事件名称重复，请为事件使用唯一名称')
+        except ValueError as error:
+            raise ValueError(f'事件 {uid}：{error}') from error
+    for group in targets:
+        uid = group['id']
+        previous = old_groups.get(uid)
+        try:
+            schema.validate_group(group,events,catalog,notes,previous=previous,
+                                  previous_event=prior_events.get((previous or {}).get('event_id')),
+                                  previous_scope=(previous or {}).get('scope'),retired=retired.get(uid))
+        except ValueError as error:
+            raise ValueError(f'模板组 {uid}：{error}') from error
+    return after
+
+
 def _suggestion_refs(event):
     return {p['id']:{v['id'] for v in p.get('suggestions',[]) if isinstance(v,dict) and isinstance(v.get('id'),str)}
             for p in event['parameters'] if p['type']=='entity'}
@@ -488,30 +529,22 @@ def _project(root, public, revision, meta, changes, entities=None, allow_conflic
                     and change['value'].get('syntax_version') not in KEYED_SYNTAX_VERSIONS):
                 raise Conflict('正式模板已使用额外信息键。重新预览旧稿后再提交。')
             maps[kind][uid]=deepcopy(change['value'])
+    previous = schema.by_id(public['groups'])
     for kind,uid in seen:
-        if kind=='group' and uid in maps['group']:
-            group=maps['group'][uid]
-            event=maps['event'].get(group.get('event_id'))
-            if event:
-                maps['group'][uid]=upgrade_rule(group,event['name'])
-    groups=[maps['group'][uid] for uid in sorted(maps['group'])]
-    if any(kind=='event' for kind,_ in seen):
-        projected=validate(root,[maps['event'][uid] for uid in sorted(maps['event'])],groups,
-                           entities=entities,before=public,metadata=meta)
-        check_fixed_utterances(public,projected,authorized_fixed=authorized_fixed)
-        return projected
-    targets={uid for _,uid in seen}
-    previous={**public,'groups':[group for group in public['groups'] if group['id'] in targets]}
-    updated=[group for group in groups if group['id'] in targets]
-    if updated:
-        catalog,notes,retired=validation_context(root,entities=entities,before=previous,metadata=meta)
-        previous_scopes={group['id']:group['scope'] for group in previous['groups']}
-        for group in updated:
-            schema.validate_group(group,maps['event'],{**retired.get(group['id'],{}),**catalog},notes,
-                                  previous_scope=previous_scopes.get(group['id']))
-            group.setdefault('related_entities',[])
-    check_fixed_utterances(previous,{'groups':updated},authorized_fixed=authorized_fixed)
-    projected={**public,'groups':groups}
+        if uid not in maps[kind]:continue
+        value=maps[kind][uid]
+        if kind=='event':
+            if uid not in {row['id'] for row in public['events']}:value.setdefault('category','未分类')
+            continue
+        old=previous.get(uid)
+        event=maps['event'].get(value.get('event_id'))
+        if old is None:value.setdefault('related_entities',[])
+        if event and (old is None or schema.changed_fields(old,value) & {'event_id','expression','extra_key','syntax_version'}):
+            maps['group'][uid]=upgrade_rule(value,event['name'])
+    projected = {**public,'groups':[maps['group'][uid] for uid in sorted(maps['group'])],
+                 'events':schema.order_events(maps['event'].values()) if any(kind=='event' for kind,_ in seen) else public['events']}
+    validate_changes(root,public,projected,entities=entities,metadata=meta)
+    check_fixed_utterances(public,projected,authorized_fixed=authorized_fixed)
     return projected
 
 
@@ -628,7 +661,11 @@ def _merge_projected(root, before, after, meta, changes, entities):
             uid = group['id']
             archived = {**meta['baselines'].get(uid, {}), **meta['entity_archive'].get(uid, {})}
             references = {eid: row for eid, row in archived.items() if isinstance(row, dict)}
-            key = formal_merge_key(group, events[group['event_id']], {**references, **catalog}, notes)
+            try:
+                key = formal_merge_key(group, events[group['event_id']], {**references, **catalog}, notes)
+            except (ValueError,KeyError):
+                # Groups without an interpretable rule cannot be proven equivalent.
+                continue
             if key is not None:
                 variants.setdefault(key, []).append(group)
         for equivalent in variants.values():
@@ -662,6 +699,8 @@ def approval_projection(root, revision, changes, *, entities=None, authorized_fi
     projected, aliases, moved_fixed = _merge_projected(root, public, projected, meta, changes, entities)
     if not aliases:
         return projected, changes, {}, authorized_fixed
+    validate_changes(root,public,projected,entities=entities,metadata=meta)
+    check_fixed_utterances(public,projected,authorized_fixed=set(authorized_fixed)|moved_fixed)
     old = {row['id']: row for row in public['groups']}
     new = {row['id']: row for row in projected['groups']}
     actual = [change for change in changes if change['kind']!='group']
@@ -785,7 +824,7 @@ def _commit(root,before,after,meta,actor,changes,*,entities=None,extra_writes=No
     """Caller holds workspace lock. Validate before journal (the commit point)."""
     root=Path(root);actor=_actor(actor)
     if not validated:
-        after=validate(root,after['events'],after['groups'],entities=entities,before=before,metadata=meta)
+        validate_changes(root,before,after,entities=entities,metadata=meta)
         check_fixed_utterances(before,after,authorized_fixed=authorized_fixed)
     newmeta=deepcopy({key:value for key,value in meta.items() if key!='audit'})
     newmeta['audit']=meta['audit']
@@ -798,7 +837,7 @@ def _commit(root,before,after,meta,actor,changes,*,entities=None,extra_writes=No
     for kind,folder in FOLDERS.items():
         old={v['id']:v for v in before[folder]};new={v['id']:v for v in after[folder]}
         for uid in sorted(set(old)|set(new)):
-            if old.get(uid)==new.get(uid):continue
+            if schema.same_value(old.get(uid),new.get(uid)):continue
             change={'kind':kind,'action':'put' if uid in new else 'delete','id':uid}
             if uid in new:change['value']=new[uid]
             changed.append(change)
@@ -842,11 +881,11 @@ def _persist_locked(root,before,after,meta,*,extra_writes=None,entities=None,pre
     for kind,folder in FOLDERS.items():
         old={record['id']:record for record in before[folder]}
         for value in after[folder]:
-            if old.get(value['id'])!=value:writes[_path(kind,value['id'])]=value
+            if not schema.same_value(old.get(value['id']),value):writes[_path(kind,value['id'])]=value
         surviving={v['id'] for v in after[folder]}
         for value in before[folder]:
             if value['id'] not in surviving:deletes.append(_path(kind,value['id']))
-    published=_published_document(root,after,meta,entities)
+    published=_published_after_edit(root,before,after,meta,entities)
     published_path=_safe_path(root,PUBLISHED)
     stamp=_stamp(published_path)
     if stamp is None or published!=_read_record(published_path,stamp):writes[PUBLISHED]=published
@@ -923,7 +962,9 @@ def apply(root,revision,changes,actor='admin',*,entities=None,_allow_conflicts=F
         if editor:
             after,aliases,moved_fixed=_merge_projected(root,public,after,meta,changes,entities)
             if aliases:
-                check_fixed_utterances(public,after,authorized_fixed=set(authorized_fixed)|moved_fixed)
+                authorized_fixed=set(authorized_fixed)|moved_fixed
+                validate_changes(root,public,after,entities=entities,metadata=meta)
+                check_fixed_utterances(public,after,authorized_fixed=authorized_fixed)
         saved=_commit(root,public,after,meta,actor,changes,entities=entities,manual=manual,
                       authorized_fixed=authorized_fixed,validated=True,aliases=aliases)
         return {**saved, 'merged_groups':merged_group_ids(aliases)} if aliases else saved
@@ -965,6 +1006,47 @@ def _exportable(public):
         if utterances:
             groups.append({**group, 'utterances': utterances})
     return {'events': public['events'], 'groups': groups}
+
+
+def _published_after_edit(root,before,after,meta,entities):
+    # The fast path also checks constraints on the complete runtime package.
+    try:
+        return _published_document(root,after,meta,entities)
+    except (ValueError,KeyError):
+        pass
+    # Isolate records already unrepresentable in the base. Retry the complete
+    # package to preserve cross-record constraints and errors from new records.
+    old_events=schema.by_id(before['events'])
+    def usable_events(public):
+        visible=[]
+        for event in public['events']:
+            try:
+                rules.definition(event)
+            except (ValueError,KeyError):
+                prior=old_events.get(event['id'])
+                if prior is None:raise
+                try:rules.definition(prior)
+                except (ValueError,KeyError):continue
+                raise
+            visible.append(event)
+        return visible
+    base_events=usable_events(before)
+    final_events=usable_events(after)
+    old=schema.by_id(before['groups'])
+    final_event_ids={e['id'] for e in final_events}
+    kept=[]
+    for group in after['groups']:
+        if group['event_id'] not in final_event_ids and group['event_id'] in old_events:
+            continue
+        try:
+            _published_document(root,{'events':final_events,'groups':[group]},meta,entities)
+        except (ValueError,KeyError):
+            if group['id'] not in old:raise
+            try:_published_document(root,{'events':base_events,'groups':[old[group['id']]]},meta,entities)
+            except (ValueError,KeyError):continue
+            raise
+        kept.append(group)
+    return _published_document(root,{**after,'events':final_events,'groups':kept},meta,entities)
 
 
 def _for_scope(public,season,mode=None):

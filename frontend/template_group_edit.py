@@ -276,6 +276,8 @@ def identity_changed(before, after, old_event, new_event):
     after_keyed = after.get('syntax_version') in KEYED_SYNTAX_VERSIONS
     if before_keyed or after_keyed:
         return before_keyed!=after_keyed or before.get('extra_key')!=after.get('extra_key')
+    if old_event == new_event and all(before.get(k)==after.get(k) for k in ('conditions','expression')):
+        return False
     old_parameters = {p['key']:p for p in (old_event or {}).get('parameters', [])}
     new_parameters = {p['key']:p for p in (new_event or {}).get('parameters', [])}
     used = used_parameters(before, old_event) | used_parameters(after, new_event)

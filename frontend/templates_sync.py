@@ -316,7 +316,6 @@ def resolve_conflict(root, conflict_id, revision, value, actor, *, entities=None
             if not isinstance(value,dict) or value.get('id')!=item['record_id']:
                 raise ValueError('模板冲突解决身份不一致')
             after[key].append(deepcopy(value))
-        templates_store.validate(root,after['events'],after['groups'],entities=entities)
         changes=[{'kind':item['kind'],'action':'delete' if value is None else 'put','id':item['record_id'],**({'value':value} if value is not None else {})}]
         receipt=_resolution(item,value,actor)
         if item['kind'] == 'group':

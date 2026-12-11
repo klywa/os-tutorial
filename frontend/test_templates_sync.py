@@ -187,6 +187,10 @@ class TemplateMergeTests(unittest.TestCase):
             library.apply(self.root,library.snapshot(self.root)['revision'],[{'kind':'group','action':'put','id':'g','value':incoming}],actor='admin')
         other={**group,'id':'other'}
         library.apply(self.root,library.snapshot(self.root)['revision'],[{'kind':'group','action':'put','id':'other','value':other}],actor='admin')
+        other_path=self.root/'templates/groups/other.json'
+        other.update(explanation='旧' * 301)
+        other_path.write_text(json.dumps(other),encoding='utf-8')
+        original_bytes=other_path.read_bytes()
         with self.assertRaises(Conflict):sync.resolve_conflict(self.root,item['id'],'stale',incoming,'admin')
         result=sync.resolve_conflict(self.root,item['id'],item['revision'],incoming,'admin')
         self.assertEqual(next(g['name'] for g in result['groups'] if g['id']=='g'),'本地')
@@ -195,6 +199,7 @@ class TemplateMergeTests(unittest.TestCase):
         self.assertEqual([(row['group_id'],row['actor'],row['before_group']['name'],
                            row['after_group']['name'],row['batch_id']) for row in resolved],
                          [('g','admin','网站','本地',item['id'])])
+        self.assertEqual(other_path.read_bytes(),original_bytes)
         self.assertFalse(sync.is_blocked(self.root,'group','g'))
         with self.assertRaises(Conflict):sync.resolve_conflict(self.root,item['id'],item['revision'],group,'admin')
 
