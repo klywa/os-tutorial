@@ -73,8 +73,12 @@ def check_title_conflict(root, source, original, edited):
     originals = {row['id']: row for note in original['notes']
                  if isinstance(row := note_metadata(note), dict) and isinstance(row.get('id'), str)}
     candidates = [row for note in edited['notes'] if isinstance(row := note_metadata(note), dict)]
-    changed = [row for row in candidates if isinstance(row.get('id'), str) and (before := originals.get(row['id'])) and
-               (before.get('title') != row.get('title') or membership(before) != membership(row))]
+    def identity(row):
+        return (row.get('type'), row.get('title'), set(membership(row)),
+                row.get('player_id') if row.get('type') == 'player' else None)
+
+    changed = [row for row in candidates if isinstance(row.get('id'), str) and
+               (row['id'] not in originals or identity(originals[row['id']]) != identity(row))]
     if not changed:
         return
     peers = []
