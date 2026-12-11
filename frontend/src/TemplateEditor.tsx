@@ -291,7 +291,7 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
   utterances={<TemplateCardUtterances sectionRef={utteranceSection} heading="全部话术"
    caption={'每条等概率 · 共 '+draft.utterances.length+' 条'} action={addUtterance}>{utterances}</TemplateCardUtterances>}
  />;
- const form=<form aria-label={embedded?title:undefined} className={creating?'template-form template-create-form':'template-form'} onSubmit={e=>{e.preventDefault();void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')??undefined);}}>
+ const form=<form noValidate aria-label={embedded?title:undefined} className={creating?'template-form template-create-form':'template-form'} onSubmit={e=>{e.preventDefault();void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')??undefined);}}>
  <fieldset disabled={busy}>
  {creating?card:<>
   <div className="template-form-grid">{identity}{scopeFields}</div>

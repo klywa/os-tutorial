@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {TemplateGroupCard} from './TemplateLibrary';
-import {ConditionInput,prepareEditorGroup} from './TemplateEditor';
+import TemplateEditor,{ConditionInput,prepareEditorGroup} from './TemplateEditor';
 import {effectiveExpression} from './templates';
 import type {TemplateEvent,TemplateGroup} from './templates';
 describe('manual template form submission',()=>{
@@ -17,6 +17,26 @@ describe('manual template form submission',()=>{
    expect(()=>prepareEditorGroup({...edited,utterances:[base.utterances[0],{id:'edit',text}]},event,base)).toThrow();
   }
   expect(()=>prepareEditorGroup({...edited,explanation:'新'.repeat(301)},event,base)).toThrow(/300/);
+ });
+ it('lets scoped checks handle browser constraints on existing untouched fields',()=>{
+  const html=renderToStaticMarkup(<TemplateEditor embedded group={{...base,name:'',priority:1.5}} events={[event]}
+   lineups={[]} players={[]} annotator={false} onSave={async()=>{}} onClose={()=>{}}/>);
+  expect(html).toMatch(/<form[^>]*noValidate/i);
+  expect(()=>prepareEditorGroup({...base,name:''},event,base)).toThrow(/名称/);
+  expect(()=>prepareEditorGroup({...base,priority:1.5},event,base)).toThrow(/整数/);
+ });
+ it('saves a changed keyed condition when an untouched line has an old invalid slot',()=>{
+  const old:TemplateGroup={...base,syntax_version:'0.5',extra_key:'5',expression:'',conditions:[],
+   utterances:[{id:'stale',text:'{{unknown_slot}}'}]};
+  const edited={...old,expression:'我方.等级 > 2'};
+  const result=prepareEditorGroup(edited,event,old);
+  expect(result.expression).toBe(edited.expression);
+  expect(result.conditions_error).toBeUndefined();
+  expect(result.utterances).toEqual(old.utterances);
+  const legacy={...old,syntax_version:'0.4' as const};
+  const retained=prepareEditorGroup({...legacy,expression:edited.expression},event,legacy);
+  expect(retained.syntax_version).toBe('0.4');
+  expect(retained.expression).toBe(edited.expression);
  });
  it('preserves an existing keyed rule and checks only newly edited wording',()=>{
   const old:TemplateGroup={...base,syntax_version:'0.4',extra_key:'5',expression:'(old',conditions:[],

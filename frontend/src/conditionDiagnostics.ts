@@ -1,4 +1,4 @@
-import {keyedTemplateSyntax,validateExtraKey,validateKeyedConditionExpression,validateV04Template} from './templateV04';
+import {currentTemplateSyntax,keyedTemplateSyntax,validateExtraKey,validateKeyedConditionExpression,validateV04Template} from './templateV04';
 import {upgradeKeyedGroup,type TemplateEvent,type TemplateGroup} from './templates';
 
 const identifier=/^[\p{L}_][\p{L}\p{N}_]*$/u;
@@ -97,6 +97,18 @@ export function prepareConditionDraftGroup(group:TemplateGroup,event:TemplateEve
  if(unchanged)return {...group,conditions_error:previous.conditions_error};
  if(keyed)validateExtraKey(event.name,group.extra_key??'');
  const conditionError=group.editor_mode==='tree'?undefined:conditionExpressionError(raw,event,group,true);
- if(!conditionError)return upgradeKeyedGroup({...group,conditions_error:undefined},event.name);
+ if(!conditionError){
+  const value={...group,conditions_error:undefined};
+  if(previous&&group.syntax_version===currentTemplateSyntax)return value;
+  if(previous&&keyed&&previous.syntax_version===group.syntax_version&&previous.event_id===group.event_id){
+   const old=new Map(previous.utterances.map(row=>[row.id,row.text]));
+   try{
+    for(const row of group.utterances){
+     if(old.get(row.id)===row.text)validateV04Template(event.name,row.text,currentTemplateSyntax);
+    }
+   }catch{return value;} // The stored syntax can keep an old line that cannot migrate.
+  }
+  return upgradeKeyedGroup(value,event.name);
+ }
  return {...group,expression:raw,conditions_error:conditionError};
 }
