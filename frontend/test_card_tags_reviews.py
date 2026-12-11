@@ -61,6 +61,40 @@ class CardTagReviewTests(unittest.TestCase):
             card_tags.mutate(root, admin, review+fresh['id']+'/approve', {})
             self.assertIn('新词', card_tags.read(root, writer, b)['suggestions'])
 
+    def test_retain_or_remove_legacy_tags_in_review(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            path=root/'src/condition/card-tags.json'
+            path.parent.mkdir(parents=True)
+            legacy=['旧、词',' 长空白 ','长'*41]
+            path.write_text(json.dumps({'a':dict(name='甲',type='英雄',tags=legacy)}),'utf8')
+            writer=dict(username='乙',role='annotator')
+            admin=dict(username='甲',role='admin')
+            url='/api/cards/a/tags'
+            revision=card_tags.read(root,writer,url)['revision']
+            with self.assertRaises(ValueError):
+                card_tags.mutate(root,writer,url,dict(revision=revision,tags=[*legacy,'新、词']))
+            proposal=card_tags.mutate(root,writer,url,dict(revision=revision,tags=[*legacy[:2],'新词']))
+            self.assertEqual(proposal['before_tags'],legacy)
+            card_tags.mutate(root,admin,'/api/cards/tag-reviews/'+proposal['id']+'/approve',{})
+            self.assertCountEqual(card_tags.read(root,writer,url)['tags'],[*legacy[:2],'新词'])
+
+    def test_approval_rechecks_new_values_in_stored_proposal(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            path=root/'src/condition/card-tags.json'
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({'a':dict(name='甲',type='英雄',tags=[])}),'utf8')
+            writer=dict(username='乙',role='annotator')
+            admin=dict(username='甲',role='admin')
+            url='/api/cards/a/tags'
+            proposal=card_tags.mutate(root,writer,url,dict(revision=card_tags.read(root,writer,url)['revision'],tags=['新词']))
+            with closing(card_tags.connect(root)) as conn,conn:
+                conn.execute('UPDATE tag_reviews SET after_tags=? WHERE id=?',(json.dumps(['新、词']),proposal['id']))
+            with self.assertRaises(ValueError):
+                card_tags.mutate(root,admin,'/api/cards/tag-reviews/'+proposal['id']+'/approve',{})
+            self.assertEqual(card_tags.read(root,admin,url)['items'][0]['status'],'pending')
+
     def test_public_reviews_and_effective_tags_follow_site_to_new_release(self):
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)

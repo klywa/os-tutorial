@@ -142,6 +142,16 @@ def read(root, identity, path):
         return result
 
 
+def edited_tags(before, values):
+    if not isinstance(values, list) or any(not isinstance(v, str) for v in values):
+        raise ValueError('标签须为文本列表')
+    retained = set(before)
+    added = set(values) - retained
+    if any(not 0 < len(v.strip()) <= 40 or TAG_SEPARATOR.search(v) for v in added):
+        raise ValueError('每个标签须为 1 至 40 字的文本，且不能包含标签分隔符')
+    return sorted({v if v in retained else v.strip() for v in values})
+
+
 def mutate(root, identity, path, data):
     if not identity or identity['role'] not in ('admin', 'annotator'):
         raise PermissionError('需要编写权限')
@@ -155,11 +165,7 @@ def mutate(root, identity, path, data):
             before, base = current(conn, cards, card_id)
             if data.get('revision') != base:
                 raise Conflict('卡牌标签已更新，请刷新后核对')
-            values = data.get('tags')
-            if not isinstance(values, list) or any(not isinstance(v, str) or not 0 < len(v.strip()) <= 40
-                                                   or TAG_SEPARATOR.search(v) for v in values):
-                raise ValueError('每个标签须为 1 至 40 字的文本，且不能包含标签分隔符')
-            after = sorted({v.strip() for v in values})
+            after = edited_tags(before, data.get('tags'))
             if after == sorted(before):
                 raise ValueError('标签没有变化')
             encoded_after = json.dumps(after)
@@ -192,8 +198,12 @@ def mutate(root, identity, path, data):
                 raise Conflict('旧标签体系的提案已失效')
             if row['status'] != 'pending':
                 raise Conflict('提案已经处理')
-            if action == 'approve' and current(conn, cards, row['card_id'])[1] != row['base']:
-                raise Conflict('该卡标签已变更，请核对后重新提案')
+            if action == 'approve':
+                before, base = current(conn, cards, row['card_id'])
+                if base != row['base']:
+                    raise Conflict('该卡标签已变更，请核对后重新提案')
+                after = edited_tags(before, json.loads(row['after_tags']))
+                conn.execute('UPDATE tag_reviews SET after_tags=? WHERE id=?', (json.dumps(after), key))
             conn.execute('UPDATE tag_reviews SET status=?,reviewer=?,reviewed=? WHERE id=?',
                          ('approved' if action == 'approve' else 'rejected', identity['username'], now, key))
         return public_row(conn.execute('SELECT * FROM tag_reviews WHERE id=?', (key,)).fetchone())

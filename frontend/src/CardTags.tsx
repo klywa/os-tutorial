@@ -10,6 +10,15 @@ type Detail={revision:string;tags:string[];suggestions?:string[];items:Review[]}
 const reviewStatus:Record<string,string>={pending:'待审核',approved:'已通过',rejected:'已驳回',expired:'已失效'};
 const parseTags=(value:string)=>[...new Set(value.split(/[、，,\r\n]/u).map(tag=>tag.trim()).filter(Boolean))].sort();
 
+export function openTagDraft(tags:string[]){
+ const editable=(tag:string)=>tag.length>0 && tag.trim()===tag && !/[、，,\r\n]/u.test(tag);
+ return {text:tags.filter(editable).join('、'),retained:tags.filter(tag=>!editable(tag))};
+}
+
+export function readTagDraft(text:string,retained:string[]){
+ return [...new Set([...retained,...parseTags(text)])].sort();
+}
+
 export function CardTagQueue({select,epoch}:{select:(id:string)=>void;epoch:number}){
  const [rows,setRows]=useState<Review[]>([]);
  const [error,setError]=useState('');
@@ -26,6 +35,7 @@ export function CardTags({id,updated,compact=false,season}:{id:string;updated?:(
  const admin=session.role==='admin',editor=admin||session.role==='annotator';
  const [data,setData]=useState<Detail|null>(null),[draft,setDraft]=useState<string|null>(null);
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[epoch,setEpoch]=useState(0);
+ const [retained,setRetained]=useState<string[]>([]);
  const saving=useRef(false);
  const field=useRef<HTMLSpanElement>(null),trigger=useRef<HTMLButtonElement>(null),initialDraft=useRef('');
  const editing=draft!==null;
@@ -60,7 +70,7 @@ export function CardTags({id,updated,compact=false,season}:{id:string;updated?:(
  }
  function submitDraft(restoreFocus=false){
   if(!data||draft===null)return;
-  const tags=parseTags(field.current?.innerText??draft);
+  const tags=readTagDraft(field.current?.innerText??draft,retained);
   if(JSON.stringify(tags)===JSON.stringify([...data.tags].sort())){
    setDraft(null);
    if(restoreFocus)requestAnimationFrame(()=>trigger.current?.focus());
@@ -83,9 +93,12 @@ export function CardTags({id,updated,compact=false,season}:{id:string;updated?:(
    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setDraft(null);setError('');requestAnimationFrame(()=>trigger.current?.focus());}
    if(e.key==='Enter'){e.preventDefault();submitDraft(true);}
   }}/>:<button type="button" ref={trigger} className="card-tag-inline" aria-label="编辑当前形态标签" onClick={()=>{
-   initialDraft.current=data.tags.join('、');setDraft(initialDraft.current);setNotice('');
+   const opened=openTagDraft(data.tags);setRetained(opened.retained);initialDraft.current=opened.text;setDraft(opened.text);setNotice('');
   }}>{data.tags.length?label(data.tags):'＋ 添加标签'}</button>}</p>
- {editing&&!busy&&<MetadataSuggestions scope="card-tags" choices={(data.suggestions??[]).filter(tag=>!completedTags.includes(tag))}
+ {editing&&retained.map(tag=><button type="button" key={tag} disabled={busy} aria-label={'移除标签 '+tag}
+  onMouseDown={e=>e.preventDefault()} onClick={()=>{setRetained(values=>values.filter(v=>v!==tag));field.current?.focus();}}>
+  {tag||'（空标签）'} ×</button>)}
+ {editing&&!busy&&<MetadataSuggestions scope="card-tags" choices={(data.suggestions??[]).filter(tag=>!retained.includes(tag)&&!completedTags.includes(tag)&&openTagDraft([tag]).retained.length===0)}
   query={lastMetadataTerm(draft)} label="匹配标签"
   onPick={tag=>{const value=replaceLastMetadataTerm(draft,tag)+'、';showDraft(value);setDraft(value);}}/>}
  </div>:<p>{label(data.tags)}</p>}
