@@ -104,7 +104,7 @@ def _read_projection(server, part, known_generation=None):
                     data = library._snapshot(public, meta,metadata_digest=cached.get('metadata_digest'))
                     data['read_generation'] = hashlib.sha256(repr(generation).encode()).hexdigest()
                     events = {e['id']:e for e in data['events']}
-                    data['condition_catalog'] = library.rules.library_catalog(events.values(),root=server.root)
+                    data['condition_catalog'] = library.rules.library_catalog(events.values(),root=server.root,editable=True)
                     if meta.get('syntax_version') in KEYED_SYNTAX_VERSIONS:
                         data['syntax_version']=meta['syntax_version']
                     notes = library._notes(server.root)

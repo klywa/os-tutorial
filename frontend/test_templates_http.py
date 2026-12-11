@@ -29,6 +29,23 @@ class TemplateHttpTests(unittest.TestCase):
         code,data,headers=self.call('/os-tutorial/api/auth/login','POST',{'username':name,'password':'aa2025'})
         self.assertEqual(code,200,data);self.cookie=headers['Set-Cookie'].split(';')[0]
 
+    def test_manual_read_and_edit_work_with_an_unrelated_legacy_event_type(self):
+        import json_store
+        import templates_store as library
+        api='/os-tutorial/api/templates'
+        self.user('klywa')
+        bad={'id':'broken','name':'旧事件','parameters':[{'id':'p','key':'bad','name':'旧参数','type':'retired'}]}
+        json_store.write_file(self.http.root/'templates/events/broken.json',bad)
+        json_store.write_file(self.http.root/'templates/groups/example.json',group())
+        code,state,_=self.call(api)
+        self.assertEqual(code,200,state)
+        self.assertIn(bad,state['events'])
+        code,result,_=self.call(api+'/changes','POST',{'revision':state['revision'],
+            'group_patches':[{'id':'example','fields':{'set':{'name':'已编辑'},'remove':[]}}]})
+        self.assertEqual(code,200,result)
+        self.assertEqual(library.snapshot(self.http.root)['groups'][0]['name'],'已编辑')
+        self.assertEqual(json_store.read(self.http.root/'templates/events/broken.json'),bad)
+
     def test_manual_patches_keep_an_unparseable_rule_and_unmodified_sibling_line(self):
         import templates_store as library
         import json_store

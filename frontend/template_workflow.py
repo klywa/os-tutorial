@@ -196,8 +196,11 @@ def prepare(root, current, changes, actor, *, source='editor', entities=None, or
         try:
             versions = schema.group_versions(value)
         except ValueError:
-            if operation != 'editor' or not prior or value.get('version')!=prior.get('version'):raise
-            versions = ((prior.get('entity_snapshot') or {}).get('season','S1'),)
+            if operation != 'editor' or not prior:raise
+            if value.get('version')!=prior.get('version'):schema.validate_range_change(prior,value,'version')
+            usable=schema.project_range(value,'version')
+            versions=schema.group_versions({'version':usable}) if isinstance(usable,list) and usable else (
+                (prior.get('entity_snapshot') or {}).get('season','S1'),)
         supplied_snapshot = supplied.get('entity_snapshot')
         snapshot_season = supplied_snapshot.get('season') if isinstance(supplied_snapshot, dict) else None
         prior_snapshot = prior.get('entity_snapshot', {})
@@ -208,7 +211,7 @@ def prepare(root, current, changes, actor, *, source='editor', entities=None, or
             catalogs[season] = official(root, season, entities) if season in ('S1','S2') else {'season': season, 'items': []}
         value.update(review_status=status, last_modified_by=modifier)
         try:
-            if rules_catalog is None:rules_catalog=store.rules.library_catalog(events.values(),root=root)
+            if rules_catalog is None:rules_catalog=store.rules.library_catalog(events.values(),root=root,editable=operation=='editor')
             file_snapshot=supplied_snapshot if operation in ('file-import','import') else None
             if isinstance(file_snapshot,dict) and file_snapshot.get('season')==season:
                 value['entity_snapshot'] = deepcopy(file_snapshot)

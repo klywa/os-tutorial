@@ -33,6 +33,38 @@ def _group_range(group, key, label, normalize, choices=None):
     raise ValueError(label + '须为不超过 80 字的文本或由有效且不重复的文本组成的非空列表')
 
 
+def project_range(group,key):
+    """Return only usable members of an existing range for read-only projections."""
+    value=group.get(key)
+    if not isinstance(value,list):return value
+    normalize=str.upper if key=='version' else str
+    seen=set()
+    result=[]
+    for member in value:
+        if not isinstance(member,str) or not member.strip() or member.strip()!=member or len(member)>80:continue
+        normalized=normalize(member)
+        if normalized in seen or key=='version' and normalized not in GROUP_SEASONS:continue
+        seen.add(normalized)
+        result.append(member)
+    return result
+
+
+def validate_range_change(previous,group,key):
+    validator=group_versions if key=='version' else group_modes
+    old=(previous or {}).get(key)
+    value=group.get(key)
+    if not isinstance(old,list) or not isinstance(value,list) or not value:
+        validator(group)
+        return
+    added=list(additions(old,value))
+    if added:
+        validator({key:added})
+        normalize=str.upper if key=='version' else str
+        counts=Counter(normalize(item) for item in value if isinstance(item,str))
+        if any(counts[normalize(item)]>1 for item in added):
+            raise ValueError('范围成员重复：'+key)
+
+
 def group_versions(group):
     return _group_range(group, 'version', '版本', str.upper, GROUP_SEASONS) or ('S1',)
 
@@ -158,9 +190,10 @@ def validate_event(event, entities, *, retired_suggestions=None, previous=None):
             if not isinstance(p['suggestions'],list):raise ValueError('参数建议必须为列表')
             scoped={**(retired_suggestions or {}).get(p['id'],{}),**entities}
             prior = (old or {}).get('suggestions', [])
-            values = p['suggestions'] if modified & {'type','entity_categories'} else additions(prior,p['suggestions'])
-            for v in values:
-                typed(v,p,scoped if previous is None or v in prior else entities)
+            if previous is None or modified & {'type','entity_categories'}:
+                for value in p['suggestions']:typed(value,p,scoped)
+            if previous is not None:
+                for value in additions(prior,p['suggestions']):typed(value,p,entities)
 
 
 def validate_group(group, events, entities, notes, *, previous_scope=None, previous=None,
@@ -177,8 +210,8 @@ def validate_group(group, events, entities, notes, *, previous_scope=None, previ
         explanation = group['explanation']
         if not isinstance(explanation, str) or len(explanation) > 300:
             raise ValueError('模板组说明必须为不超过 300 个字符的文本')
-    if 'version' in changed:group_versions(group)
-    if 'mode' in changed:group_modes(group)
+    for key in ('version','mode'):
+        if key in changed:validate_range_change(previous,group,key)
     for key, label in (('tags','标签'), ('batch','批次')):
         if key in changed and key in group:
             values = group[key]
@@ -241,7 +274,9 @@ def validate_group(group, events, entities, notes, *, previous_scope=None, previ
                             check_priority=previous is None or 'priority' in changed,
                             check_hold=previous is None or 'publication_hold' in changed)
     else:
-        if 'priority' in changed and type(group.get('priority',0)) is not int:raise ValueError('条件文本或优先级无效')
+        if 'priority' in changed and 'priority' in group:
+            if type(group['priority']) is not int or not isinstance(group.get('expression'),str):
+                raise ValueError('条件文本或优先级无效')
         if 'publication_hold' in changed and 'publication_hold' in group:
             rules.validate_rule({'publication_hold':group['publication_hold']},event)
     scope=group['scope'];fields(scope,{'player_id','lineup_note_id','lineup_name'},{'player_id','lineup_note_id'})
@@ -294,7 +329,11 @@ def validate_group(group, events, entities, notes, *, previous_scope=None, previ
                 from src.python.condition.v04 import compile_template
                 compile_template(event['name'],u['text'])
         if not keyed and (check_text or parameter_changes or changed & {'expression','conditions_error'}):
-            paths = utterance_references(u['text'])
+            try:paths = utterance_references(u['text'])
+            except ValueError:
+                if check_text:raise
+                # This unchanged, unparseable text had no usable slot binding.
+                paths = ()
             if check_text:
                 references.update(dict.fromkeys(paths))
             else:

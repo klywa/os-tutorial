@@ -69,13 +69,25 @@ def definition(event):
             'parameters':{p['key']:parameter_type(p) for p in event['parameters']}}
 
 
-def library_catalog(events, *, root=None):
+def library_catalog(events, *, root=None, editable=False):
     result = catalog()
     result.pop('card_tags_file', None)
     if root is not None:
         from card_tags import effective_tags
         result['card_tags'] = effective_tags(root)
-    result['events'] = {event['name']:definition(event) for event in events}
+    definitions = {}
+    for event in events:
+        try:entry = definition(event)
+        except (ValueError, KeyError):
+            if not editable:raise
+            # The editor still shows all original parameters. Its derived DSL
+            # catalog exposes just the signatures the interpreter understands.
+            entry = {'category':event.get('category','未分类'),'parameters':{}}
+            for parameter in event['parameters']:
+                try:entry['parameters'].update(definition({**event,'parameters':[parameter]})['parameters'])
+                except (ValueError, KeyError):continue
+        definitions[event['name']] = entry
+    result['events'] = definitions
     return result
 
 

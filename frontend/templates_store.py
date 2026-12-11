@@ -540,7 +540,18 @@ def _project(root, public, revision, meta, changes, entities=None, allow_conflic
         event=maps['event'].get(value.get('event_id'))
         if old is None:value.setdefault('related_entities',[])
         if event and (old is None or schema.changed_fields(old,value) & {'event_id','expression','extra_key','syntax_version'}):
-            maps['group'][uid]=upgrade_rule(value,event['name'])
+            upgraded=upgrade_rule(value,event['name'])
+            if old and old.get('syntax_version')==value.get('syntax_version')!=upgraded.get('syntax_version'):
+                from src.python.condition.v04 import compile_template
+                previous_lines=schema.by_id(old['utterances'])
+                try:
+                    for row in value['utterances']:
+                        if previous_lines.get(row['id'],{}).get('text')==row['text']:
+                            compile_template(event['name'],row['text'])
+                except ValueError:
+                    # Automatic migration is optional; explicit version changes still validate every line.
+                    upgraded=value
+            maps['group'][uid]=upgraded
     projected = {**public,'groups':[maps['group'][uid] for uid in sorted(maps['group'])],
                  'events':schema.order_events(maps['event'].values()) if any(kind=='event' for kind,_ in seen) else public['events']}
     validate_changes(root,public,projected,entities=entities,metadata=meta)
@@ -576,10 +587,15 @@ def _editor_lineup(group, previous, notes):
     if isinstance(note_id,str):
         note=notes.get(note_id,{})
         title=note.get('title') if note.get('type')=='lineup' else None
-        scope={**scope,'lineup_note_id':None}
-        group={**group,'scope':scope}
+        scope_changed=scope!=old.get('scope')
+        if scope_changed:
+            if note.get('type')!='lineup':raise ValueError('适用阵容笔记不存在')
+            if scope.get('lineup_name') is not None:raise ValueError('适用阵容名称和阵容笔记不能同时设置')
+            if not scope.get('player_id') or note.get('player_id')!=scope['player_id']:
+                raise ValueError('阵容笔记与适用棋手不一致')
         if title:
-            scope['lineup_name']=title
+            scope={**scope,'lineup_note_id':None,'lineup_name':title}
+            group={**group,'scope':scope}
         else:
             missing=True
     if missing or missing_previous or held_for_lineup:
@@ -1036,6 +1052,10 @@ def _published_after_edit(root,before,after,meta,entities):
     final_event_ids={e['id'] for e in final_events}
     kept=[]
     for group in after['groups']:
+        for key in ('version','mode'):
+            if isinstance(group.get(key),list):
+                usable=schema.project_range(group,key)
+                if usable and usable!=group[key]:group={**group,key:usable}
         if group['event_id'] not in final_event_ids and group['event_id'] in old_events:
             continue
         try:
