@@ -107,11 +107,12 @@ class CrawlerTests(unittest.TestCase):
         with self.store.db() as db:
             row=json.loads(db.execute('SELECT data FROM creators').fetchone()[0])
             db.execute('UPDATE creators SET data=?',(json.dumps({**row,'keywords':[False,'a']}),))
-        row=self.store.update_creator('123',{'keywords':[False,'b']})
+        row=self.store.update_creator('123',{'keywords':[False,'b'],'min_duration':600})
         self.assertEqual(row['keywords'],[False,'b'])
         self.assertEqual(self.store.next_pending()['config'],before['config'])
         self.store.update_creator('123',{'keywords':['b']})
         self.assertEqual(self.store.next_pending()['config']['keywords'],['b'])
+        self.assertEqual(self.store.next_pending()['config']['min_duration'],600)
 
     def test_inclusive_beijing_dates_and_unknown_numbers(self):
         row = {'published': '2026-10-16', 'view_count': 100, 'duration': 60}
