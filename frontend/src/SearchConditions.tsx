@@ -1,6 +1,14 @@
-export function searchKeywords(rows:string[]):string[]{return [...new Set(rows.map(s=>s.trim()).filter(Boolean))];}
+import type {SearchConfig} from './types';
+
+export function searchConfig(form:SearchConfig,rows:string[]):SearchConfig{
+ const placeholder=rows.length===1&&rows[0]===''&&!form.keywords.includes('');
+ return {...form,keywords:placeholder?[]:rows};
+}
+export function searchKeywords(rows:string[]):string[]{return [...new Set(rows.filter(s=>typeof s==='string').map(s=>s.trim()).filter(Boolean))];}
 export function pasteConditions(rows:string[],index:number,text:string):string[]{
- return searchKeywords([...rows.slice(0,index),...text.split(/\r?\n/),...rows.slice(index+1)]);
+ const before=rows.slice(0,index),after=rows.slice(index+1);
+ const added=searchKeywords(text.split(/\r?\n/)).filter(value=>!before.includes(value)&&!after.includes(value));
+ return [...before,...added,...after];
 }
 export default function SearchConditions({rows,strict,onRows,onStrict}:{rows:string[];strict:boolean;onRows:(rows:string[])=>void;onStrict:(value:boolean)=>void}){
  return <fieldset className="search-conditions"><legend>关键词条件</legend>

@@ -20,3 +20,13 @@ it('shows durable listener states and starts independent tag drafts',()=>{
  expect(creatorStatus({...newCreator(),monitor_state:'waiting'})).toBe('等待下次检查');
  expect(creatorStatus({...newCreator(),monitor_state:'disabled'})).toBe('已停用');
 });
+
+it('lets existing listeners edit another field with an old invalid date or duration',async()=>{
+ const {createElement}=await import('react');
+ const {renderToStaticMarkup}=await import('react-dom/server');
+ const {default:Editor}=await import('./CreatorEditor');
+ const creator={...newCreator(),uid:'123',date_from:'retired',min_duration:-1};
+ const html=renderToStaticMarkup(createElement(Editor,{creator,busy:false,onSave:async()=>{},onClose:()=>{}}));
+ expect(html.match(/<input[^>]*type="date"[^>]*>/)?.[0]).not.toContain('required');
+ expect(html.match(/<input[^>]*type="number"[^>]*>/)?.[0]).not.toContain('min=');
+});

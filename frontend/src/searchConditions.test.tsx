@@ -11,3 +11,10 @@ it('exposes labelled OR rows and strict matching toggle with touch controls',()=
  expect(html).toContain('添加或条件');expect(html).toContain('严格匹配');expect(html).toContain('checked');
  expect(html).toContain('搜索条件 2');expect(html).toContain('删除条件 1');expect(html).toContain('>或<');
 });
+
+it('submits stored filter rows intact and only normalizes pasted additions',async()=>{
+ const {searchConfig}=await import('./SearchConditions');
+ const rows=[' old ','a','a'];
+ expect(searchConfig({keywords:[],strict_match:true,order:'totalrank',mode:'auto',scan_limit:100,process_limit:50},rows).keywords).toEqual(rows);
+ expect(pasteConditions([...rows,''],3,' new \nnew')).toEqual([...rows,'new']);
+});
