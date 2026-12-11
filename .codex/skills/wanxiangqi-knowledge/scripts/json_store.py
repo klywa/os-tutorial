@@ -1044,6 +1044,14 @@ def persist_views(root, views):
     save(root, items)
 
 
+def _bound_evidence_key(claim, nodes, evidence):
+    from tactics import claim_id
+    ref = claim['text_ref']
+    node = nodes[ref]
+    content = (node['key'], node['value']) if node['type'] == 'entry' else (node['title'],)
+    return claim_id(claim), ref, content, digest(evidence)
+
+
 def commit(root, incoming, *, retire=None):
     """Optional explicit retire map: source ID -> {revision, target}."""
     import wxq
@@ -1130,9 +1138,10 @@ def commit(root, incoming, *, retire=None):
                 unknown = set(meta.get(field, [])) - set(old_meta.get(field, [])) - known
                 if unknown:
                     raise ValueError('存在未知实体：' + '、'.join(sorted(map(str, unknown))))
-            from tactics import claim_id
-            retained = Counter((claim_id(claim), claim['text_ref'], digest(evidence))
-                               for claim in old_claims for evidence in claim.get('evidence', [])) if baseline else None
+            retained = None
+            if baseline:
+                retained = Counter(_bound_evidence_key(claim, old_nodes, evidence)
+                                   for claim in old_claims for evidence in claim.get('evidence', []))
             for claim in projected['claims']:
                 if claim.get('kind') not in wxq.KNOWLEDGE_KINDS:
                     raise ValueError('结论类别无效')
@@ -1142,7 +1151,7 @@ def commit(root, incoming, *, retire=None):
                     raise ValueError('知识结论需要可追溯证据')
                 for evidence in claim.get('evidence', []):
                     if retained is not None:
-                        key = (claim_id(claim), claim['text_ref'], digest(evidence))
+                        key = _bound_evidence_key(claim, new_nodes, evidence)
                         if retained[key]:
                             retained[key] -= 1
                             continue
