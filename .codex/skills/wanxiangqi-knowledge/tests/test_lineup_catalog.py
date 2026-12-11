@@ -54,6 +54,19 @@ class LineupCatalogTests(unittest.TestCase):
   self.assertEqual(self.store.roster()[0]['primary_note_id'],'retired')
   with self.store.topics.db() as db:
    self.assertEqual(db.execute('SELECT note FROM lineup_note_exclusions WHERE lineup=?',(a['id'],)).fetchone()[0],'removed')
+ def test_name_changes_preserve_retained_alias_occurrences(self):
+  a,_=self.pair()
+  before=[' padded ','repeat','repeat','']
+  import json
+  with self.store.topics.db() as db:db.execute('UPDATE topic_lineups SET aliases=? WHERE id=?',(json.dumps(before),a['id']))
+  for method in ['save_batch','save_quick_batch','save']:
+   current=self.store.roster()[0]
+   added='new-'+method
+   payload={'id':a['id'],'revision':current['revision'],'common_name':method,'aliases':[*before,' '+added+' ',added]}
+   if method=='save':self.store.save(payload)
+   else:getattr(self.store,method)({'items':[payload],'request_id':method})
+   before=[*before,added]
+   self.assertEqual(self.store.roster()[0]['aliases'],before)
  def test_quick_batch_create_update_retry_and_atomic_errors(self):
   a,b=self.pair()
   payload={'request_id':'request-1','items':[{'id':a['id'],'revision':a['revision'],'common_name':'甲的新名','aliases':[]},{'client_id':'new-1','common_name':'新阵','aliases':['别称']}]}

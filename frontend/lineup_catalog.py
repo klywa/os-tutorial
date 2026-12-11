@@ -3,6 +3,7 @@ import hashlib,json,time,uuid,urllib.request
 from collections import Counter
 from pathlib import Path
 from topics import TopicStore,encode
+from manual_text import edited_text_list
 import wxq,workspace
 
 SITE='https://www.datawxq.com'
@@ -162,8 +163,7 @@ class LineupCatalog:
     aliases=changes['aliases']
     if not isinstance(aliases,list) or any(not isinstance(a,str) for a in aliases):raise ValueError('别称无效')
     previous=old['aliases'] if old else []
-    changes['aliases']=[a for a in dict.fromkeys(a if a in previous else a.strip() for a in aliases)
-                        if a in previous or a and a!=name]
+    changes['aliases']=edited_text_list(previous,aliases,name)
    composition_changed=False
    if 'heroes' in changes:
     heroes=changes['heroes']
@@ -212,7 +212,7 @@ class LineupCatalog:
      if not isinstance(key,str) or not key or key in seen:raise ValueError('行标识缺失或重复')
      seen.add(key);name=item.get('common_name','');aliases=item.get('aliases',[])
      if not isinstance(name,str) or not isinstance(aliases,list) or any(not isinstance(a,str) for a in aliases):raise ValueError('名称与别名格式无效')
-     name=name.strip();aliases=list(dict.fromkeys(a.strip() for a in aliases if a.strip()))
+     name=name.strip();aliases=edited_text_list(rows.get(uid,{}).get('aliases',[]),aliases)
      if uid:
       old=rows.get(uid)
       if not old or old['deleted_at'] or old['merged_into']:raise ValueError('阵容不存在或已删除')
@@ -262,7 +262,7 @@ class LineupCatalog:
     fields=set(old['manual_fields'])
     for key in ('common_name','aliases'):
      if key not in item:continue
-     value=item[key].strip() if key=='common_name' else encode(list(dict.fromkeys(a.strip() for a in item[key] if a.strip() and a.strip()!=old['name'])))
+     value=item[key].strip() if key=='common_name' else encode(edited_text_list(old['aliases'],item[key],old['name']))
      db.execute(f'UPDATE topic_lineups SET {key}=? WHERE id=?',(value,item['id']));fields.add(key)
     db.execute('UPDATE topic_lineups SET manual_fields=?,revision=revision+1 WHERE id=?',(encode(sorted(fields)),item['id']))
    self.bump(db)
