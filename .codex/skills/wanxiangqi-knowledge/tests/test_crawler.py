@@ -21,6 +21,44 @@ class CrawlerTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.store = Store(Path(self.tmp.name))
 
+    def test_settings_read_and_edit_preserves_unrelated_legacy_filters(self):
+        import json
+        legacy={'mode':'retired','min_views':20,'max_views':10}
+        with self.store.db() as db:
+            db.execute('INSERT INTO settings VALUES(?,?)',('search',json.dumps(legacy)))
+        for patch in [None,{'parallelism':3},{'search':{**legacy,'keywords':[' 新词 ']}}]:
+            result=self.store.settings(patch)
+            self.assertEqual({k:result['search'][k] for k in legacy},legacy)
+        self.assertEqual(result['search']['keywords'],['新词'])
+        for invalid in [{'mode':'new-invalid'},{'max_views':15}]:
+            with self.assertRaises(ValueError):self.store.settings({'search':invalid})
+        self.assertEqual(self.store.settings(),result)
+        with self.assertRaises(ValueError):self.store.new_job(result['search'])
+
+    def test_legacy_creator_disables_atomically_and_can_repair_and_resume_same_task(self):
+        import json
+        row=self.store.create_creator({'url':'https://space.bilibili.com/123','date_from':'2026-10-01'})
+        jid=self.store.creators()[0]['job_id']
+        with self.store.db() as db:
+            row=json.loads(db.execute('SELECT data FROM creators').fetchone()[0])
+            row.update(date_from='old-invalid',keywords=[False])
+            db.execute('UPDATE creators SET data=?',(json.dumps(row),))
+        full=self.store.creators()[0]
+        self.store.update_creator('123',{**full,'enabled':False})
+        self.assertEqual(self.store.job(jid,False)['state'],'stopped')
+        self.store=Store(self.store.root)
+        before=self.store.creators()[0]
+        with self.store.db() as db:tags=list(map(tuple,db.execute('SELECT * FROM acquisition_tags')))
+        with self.assertRaises(ValueError):self.store.update_creator('123',{'enabled':True})
+        self.assertEqual(self.store.creators()[0],before)
+        with self.store.db() as db:self.assertEqual(list(map(tuple,db.execute('SELECT * FROM acquisition_tags'))),tags)
+        with self.assertRaises(ValueError):self.store.update_creator('123',{'min_duration':-1})
+        self.store.update_creator('123',{'name':'改名','min_duration':100})
+        self.assertEqual(self.store.creators()[0]['keywords'],[False])
+        self.store.update_creator('123',{'enabled':True,'date_from':'2026-10-11','keywords':['新']})
+        self.assertEqual(self.store.next_pending()['id'],jid)
+        self.assertEqual(self.store.job(jid,False)['config']['min_duration'],100)
+
     def test_inclusive_beijing_dates_and_unknown_numbers(self):
         row = {'published': '2026-10-16', 'view_count': 100, 'duration': 60}
         f = {'date_from': '2026-10-16', 'date_to': '2026-10-16', 'min_views': 100, 'max_duration': 60}

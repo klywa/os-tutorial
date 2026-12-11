@@ -9,57 +9,81 @@ def schema(db):
 class MonitorMixin:
     def job_is_monitor(self,jid,db):
         return bool(db.execute('SELECT 1 FROM jobs WHERE id=? AND creator IS NOT NULL',(jid,)).fetchone())
+    def creator_row(self,db,uid):
+        found=db.execute('SELECT data FROM creators WHERE uid=?',(uid,)).fetchone()
+        if not found:raise KeyError('UP主不存在')
+        return json.loads(found['data'])
+
     def ensure_monitor(self,uid):
-        from crawler import config,encode,now
+        from crawler import monitor_config
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            found=db.execute('SELECT data FROM creators WHERE uid=?',(uid,)).fetchone()
-            if not found:raise KeyError('UP主不存在')
-            row=json.loads(found['data'])
+            row=self.creator_row(db,uid)
             migrated=not row.get('monitor_version')
-            jobs=db.execute("SELECT id,state FROM jobs WHERE creator=? AND state!='deleted' ORDER BY CASE state WHEN 'scanning' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END,created,id",(uid,)).fetchall()
-            jid=row.get('job_id')
-            if jid not in {j['id'] for j in jobs}:jid=jobs[0]['id'] if jobs else uuid.uuid4().hex[:12]
-            filters=config({'date_from':row['date_from'],'keywords':row.get('keywords',[]),'tags':row.get('tags',[]),
-                            'min_duration':row.get('min_duration'),'mode':'auto','scan_limit':10000,'process_limit':10000})
-            db.execute("INSERT OR IGNORE INTO jobs(id,config,state,created,creator) VALUES(?,?,'scanned',?,?)",(jid,encode(filters),now(),uid))
+            filters=None
+            if migrated:
+                try:filters=monitor_config(row)
+                except ValueError:pass  # Retain the historical job snapshot until the listener can run again.
+            jid=self.ensure_monitor_locked(db,row,filters)
+            if migrated and filters is not None:self.queue_creator_tags(uid,db)
+            return jid
+
+    def ensure_monitor_locked(self,db,row,filters=None):
+        from crawler import config,encode,now
+        uid=row['uid']
+        jobs=db.execute("SELECT id,state FROM jobs WHERE creator=? AND state!='deleted' ORDER BY CASE state WHEN 'scanning' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END,created,id",(uid,)).fetchall()
+        jid=row.get('job_id')
+        if jid not in {j['id'] for j in jobs}:jid=jobs[0]['id'] if jobs else uuid.uuid4().hex[:12]
+        if not jobs:
+            db.execute("INSERT INTO jobs(id,config,state,created,creator) VALUES(?,?,'scanned',?,?)",
+                       (jid,encode(filters if filters is not None else config({})),now(),uid))
+        elif filters is not None:
             # A running scan keeps its immutable filter snapshot until the next round.
             db.execute("UPDATE jobs SET config=? WHERE id=? AND state!='scanning'",(encode(filters),jid))
-            for job in jobs:db.execute('INSERT OR REPLACE INTO monitor_members VALUES(?,?)',(job['id'],jid))
-            db.execute("UPDATE jobs SET state='scanned',scan_cancelled=1 WHERE creator=? AND id!=? AND state IN ('pending','scanning')",(uid,jid))
-            db.execute('INSERT OR REPLACE INTO monitor_members VALUES(?,?)',(jid,jid))
-            cooldown=db.execute("SELECT r.* FROM risk_retries r JOIN jobs j ON j.id=r.target WHERE r.kind='job' AND j.creator=? AND r.next_retry_at>? ORDER BY r.next_retry_at DESC LIMIT 1",(uid,now())).fetchone()
-            if cooldown:
-                db.execute("INSERT OR REPLACE INTO risk_retries VALUES('job',?,?,?,?)",(jid,cooldown['attempt'],cooldown['next_retry_at'],cooldown['error']))
-            row.update(job_id=jid,monitor_version=1);db.execute('UPDATE creators SET data=? WHERE uid=?',(encode(row),uid))
-        if migrated:self.queue_creator_tags(uid)
+        for job in jobs:db.execute('INSERT OR REPLACE INTO monitor_members VALUES(?,?)',(job['id'],jid))
+        db.execute("UPDATE jobs SET state='scanned',scan_cancelled=1 WHERE creator=? AND id!=? AND state IN ('pending','scanning')",(uid,jid))
+        db.execute('INSERT OR REPLACE INTO monitor_members VALUES(?,?)',(jid,jid))
+        cooldown=db.execute("SELECT r.* FROM risk_retries r JOIN jobs j ON j.id=r.target WHERE r.kind='job' AND j.creator=? AND r.next_retry_at>? ORDER BY r.next_retry_at DESC LIMIT 1",(uid,now())).fetchone()
+        if cooldown:
+            db.execute("INSERT OR REPLACE INTO risk_retries VALUES('job',?,?,?,?)",(jid,cooldown['attempt'],cooldown['next_retry_at'],cooldown['error']))
+        row.update(job_id=jid,monitor_version=1)
+        db.execute('UPDATE creators SET data=? WHERE uid=?',(encode(row),uid))
         return jid
 
+    def resume_monitor_locked(self,db,jid):
+        db.execute("UPDATE jobs SET state='scanned' WHERE id IN (SELECT job FROM monitor_members WHERE monitor=?) AND id!=? AND state='stopped'",(jid,jid))
+        db.execute("UPDATE jobs SET state='pending',scan_cancelled=0,error='' WHERE id=? AND state!='scanning'",(jid,))
+
     def check_creator(self,uid):
-        jid=self.ensure_monitor(uid)
+        from crawler import monitor_config
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            row=json.loads(db.execute('SELECT data FROM creators WHERE uid=?',(uid,)).fetchone()['data'])
-            if row.get('enabled',True):
-                # Paused tasks require explicit resume; ordinary scheduler checks never undo pause.
-                db.execute("UPDATE jobs SET state='pending',scan_cancelled=0,error='',limited=0 WHERE id=? AND state NOT IN ('pending','scanning','stopped')",(jid,))
+            row=self.creator_row(db,uid)
+            jid=self.ensure_monitor_locked(db,row)
+            state=db.execute('SELECT state FROM jobs WHERE id=?',(jid,)).fetchone()[0]
+            if row.get('enabled',True) and state not in ('pending','scanning','stopped'):
+                filters=monitor_config(row)
+                db.execute("UPDATE jobs SET config=?,state='pending',scan_cancelled=0,error='',limited=0 WHERE id=?",(json.dumps(filters),jid))
         return self.job(jid)
 
     def resume_creators(self):
-        from crawler import now
+        from crawler import now,monitor_config
         for creator in self.creators():
             if not creator.get('enabled',True):continue
-            jid=self.ensure_monitor(creator['uid'])
             with self.db() as db:
                 db.execute('BEGIN IMMEDIATE')
-                # Two clients arriving together share one persisted request window, even if scan completes quickly.
-                row=json.loads(db.execute('SELECT data FROM creators WHERE uid=?',(creator['uid'],)).fetchone()['data'])
+                row=self.creator_row(db,creator['uid'])
+                if not row.get('enabled',True):continue
+                jid=self.ensure_monitor_locked(db,row)
                 last=row.get('last_frontend_resume')
                 state=db.execute('SELECT state FROM jobs WHERE id=?',(jid,)).fetchone()['state']
                 if state!='stopped' and last and datetime.now(BJ)-datetime.fromisoformat(last)<timedelta(seconds=5):continue
-                db.execute("UPDATE jobs SET state='scanned' WHERE id IN (SELECT job FROM monitor_members WHERE monitor=?) AND id!=? AND state='stopped'",(jid,jid))
-                db.execute("UPDATE jobs SET state='pending',scan_cancelled=0,error='',limited=0 WHERE id=? AND state NOT IN ('pending','scanning')",(jid,))
-                row['last_frontend_resume']=now();db.execute('UPDATE creators SET data=? WHERE uid=?',(json.dumps(row,ensure_ascii=False),creator['uid']))
+                if state not in ('pending','scanning'):
+                    filters=monitor_config(row)
+                    db.execute('UPDATE jobs SET config=?,limited=0 WHERE id=?',(json.dumps(filters),jid))
+                    self.resume_monitor_locked(db,jid)
+                row['last_frontend_resume']=now()
+                db.execute('UPDATE creators SET data=? WHERE uid=?',(json.dumps(row,ensure_ascii=False),creator['uid']))
         return self.creators()
 
     def monitor_info(self,row,db):

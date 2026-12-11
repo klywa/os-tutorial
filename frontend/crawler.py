@@ -101,6 +101,49 @@ def config(payload):
     return result
 
 
+def edited_config(before, patch):
+    if not isinstance(patch, dict):
+        raise ValueError('搜索设置须为对象')
+    changed = {k:v for k,v in patch.items() if k not in before or encode(v) != encode(before[k])}
+    dependencies = dict(changed)
+    for low, high in [('date_from','date_to'), ('min_views','max_views'), ('min_duration','max_duration')]:
+        if {low,high} & changed.keys():
+            final = {**before, **changed}
+            if all(final.get(k) not in ('', None) for k in (low, high)):
+                dependencies.update({low:final[low], high:final[high]})
+    validated = config(dependencies)
+    return {**before, **{k:validated[k] for k in changed}}
+
+
+CREATOR_FILTERS = {'date_from', 'keywords', 'tags', 'min_duration'}
+
+
+def validate_creator(row, fields):
+    if 'enabled' in fields and type(row['enabled']) is not bool:
+        raise ValueError('监听启用状态须为布尔值')
+    if 'name' in fields and not isinstance(row.get('name',''), str):
+        raise ValueError('UP主名称须为文字')
+    if 'date_from' in fields:
+        if not isinstance(row.get('date_from'),str) or not row['date_from']:
+            raise ValueError('请选择拉取起始日期')
+        datetime.strptime(row['date_from'], '%Y-%m-%d')
+    if 'min_duration' in fields:
+        duration=row.get('min_duration')
+        if duration is not None and (type(duration) is not int or not 0 <= duration <= 10**15):
+            raise ValueError('最短时长须为非负整数秒')
+    for key,label in [('keywords','关键词'),('tags','标签')]:
+        if key in fields:
+            values=row.get(key,[])
+            if not isinstance(values,list) or any(not isinstance(v,str) for v in values):
+                raise ValueError(label+'须为文字列表')
+
+
+def monitor_config(row):
+    validate_creator(row, CREATOR_FILTERS | {'name'})
+    return config({**{key:row[key] for key in CREATOR_FILTERS if key in row},
+                   'mode':'auto','scan_limit':10000,'process_limit':10000})
+
+
 def due_creators(creators, clock, current=None):
     current = current or datetime.now(BJ)
     hour, minute = map(int, clock.split(':'))
@@ -223,26 +266,36 @@ class Store(MonitorMixin,TagMixin,RetryMixin):
 
     def settings(self, value=None):
         with self.db() as db:
-            if value is not None:
-                if 'parallelism' in value and (type(value['parallelism']) is not int or not 1 <= value['parallelism'] <= 4):
-                    raise ValueError('同时处理视频数须为1至4之间的整数')
-                if 'clock' in value and not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', value['clock']):
-                    raise ValueError('每日时间须为HH:mm')
-                if value.get('cookies') and not Path(value['cookies']).is_file():
-                    raise ValueError('cookies文件不存在')
-                for k in ['clock', 'cookies', 'search', 'parallelism']:
-                    if k in value:
-                        v = config(value[k]) if k == 'search' else value[k]
-                        db.execute('INSERT OR REPLACE INTO settings VALUES(?,?)', (k, encode(v)))
-            result = {'clock': '09:00', 'cookies': '', 'search': config({}), 'parallelism': 2,
-                      **{r['key']: json.loads(r['value']) for r in db.execute('SELECT * FROM settings')}}
-            result['search'] = config(result['search'])
+            if value is not None:db.execute('BEGIN IMMEDIATE')
+            saved = {r['key']:json.loads(r['value']) for r in db.execute('SELECT * FROM settings')}
+            defaults = config({})
+            result = {'clock':'09:00','cookies':'','parallelism':2,**saved,
+                      'search':{**defaults,**saved.get('search',{})}}
+            if value is None:return result
+            changes = {k:v for k,v in value.items() if k in result and encode(v)!=encode(result[k])}
+            if 'search' in value and 'search' not in saved:changes['search']=value['search']
+            if 'parallelism' in changes and (type(changes['parallelism']) is not int or not 1 <= changes['parallelism'] <= 4):
+                raise ValueError('同时处理视频数须为1至4之间的整数')
+            if 'clock' in changes and (not isinstance(changes['clock'],str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', changes['clock'])):
+                raise ValueError('每日时间须为HH:mm')
+            if changes.get('cookies') and not Path(changes['cookies']).is_file():
+                raise ValueError('cookies文件不存在')
+            if 'search' in changes:
+                patch=changes['search']
+                if not isinstance(patch,dict):raise ValueError('搜索设置须为对象')
+                changes['search']=edited_config(saved['search'],patch) if 'search' in saved else config(patch)
+            for key,item in changes.items():
+                db.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',(key,encode(item)))
+            result.update(changes)
+            result['search']={**defaults,**result['search']}
             return result
 
-    def new_job(self, payload, creator=None):
+    def new_job(self, payload, creator=None, *, save_search=False):
         payload = config(payload)
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
+            if save_search:
+                db.execute("INSERT OR REPLACE INTO settings VALUES('search',?)",(encode(payload),))
             if creator:
                 if not db.execute('SELECT 1 FROM creators WHERE uid=?', (creator,)).fetchone():
                     raise KeyError('UP主监听已删除')
@@ -390,10 +443,12 @@ class Store(MonitorMixin,TagMixin,RetryMixin):
         job = self.job(jid, False)
         if job.get('creator'):
             with self.db() as db:
-                creator=db.execute('SELECT data FROM creators WHERE uid=?',(job['creator'],)).fetchone()
-                if not creator or not json.loads(creator['data']).get('enabled',True):raise ValueError('请先启用UP主监听')
-                db.execute("UPDATE jobs SET state='scanned' WHERE id IN (SELECT job FROM monitor_members WHERE monitor=?) AND id!=? AND state='stopped'",(jid,jid))
-                db.execute("UPDATE jobs SET state='pending',scan_cancelled=0,error='' WHERE id=? AND state!='scanning'",(jid,))
+                db.execute('BEGIN IMMEDIATE')
+                row=self.creator_row(db,job['creator'])
+                if not row.get('enabled',True):raise ValueError('请先启用UP主监听')
+                filters=monitor_config(row)
+                db.execute("UPDATE jobs SET config=? WHERE id=? AND state!='scanning'",(encode(filters),jid))
+                self.resume_monitor_locked(db,jid)
             return
         self.update_job(jid, state='scanned' if job.get('scan_cancelled') or job['config'].get('kind')=='links' else 'pending')
 
@@ -592,47 +647,55 @@ class Store(MonitorMixin,TagMixin,RetryMixin):
     def save_creator(self, payload, create=None):
         if create is None:
             create = not bool(payload.get('uid'))
-        uid = creator_uid(payload.get('url', ''))
+        if create or not payload.get('uid'):
+            if not isinstance(payload.get('url'),str):raise ValueError('请输入UP主空间地址')
+            uid=creator_uid(payload['url'])
+        else:
+            uid=payload['uid']
         if payload.get('uid') and payload['uid'] != uid:
             raise ValueError('编辑时不可更换UP主UID，请添加新的监听')
-        if not payload.get('date_from'):
-            raise ValueError('请选择拉取起始日期')
-        datetime.strptime(payload['date_from'], '%Y-%m-%d')
-        if not isinstance(payload.get('name', ''), str) or not isinstance(payload.get('keywords', []), list):
-            raise ValueError('UP主名称或关键词格式无效')
-        if any(not isinstance(k, str) for k in payload.get('keywords', [])):
-            raise ValueError('关键词须为文字')
-        if 'min_duration' in payload:
-            duration = payload['min_duration']
-            if duration is not None and (type(duration) is not int or not 0 <= duration <= 10**15):
-                raise ValueError('最短时长须为非负整数秒')
-        if 'tags' in payload:payload={**payload,'tags':normalize_tags(payload['tags'])}
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
-            old = db.execute('SELECT data FROM creators WHERE uid=?', (uid,)).fetchone()
-            if create and old:
-                error = workspace.Conflict('该UP主已在监听列表中，请编辑已有配置')
-                error.uid = uid
+            found=db.execute('SELECT data FROM creators WHERE uid=?',(uid,)).fetchone()
+            if create and found:
+                error=workspace.Conflict('该UP主已在监听列表中，请编辑已有配置')
+                error.uid=uid
                 raise error
-            if not create and not old:
-                raise KeyError('UP主监听已删除，请刷新列表')
-            row = {**(json.loads(old['data']) if old else {}), **{k: payload[k] for k in
-                   ['name', 'date_from', 'enabled', 'keywords','tags', 'min_duration'] if k in payload},
-                   'uid': uid, 'url': f'https://space.bilibili.com/{uid}'}
-            row.setdefault('enabled', True)
-            row.setdefault('keywords', [])
-            row.setdefault('tags', [])
-            row['keywords'] = list(dict.fromkeys(k.strip() for k in row['keywords'] if k.strip()))
+            if not create and not found:raise KeyError('UP主监听已删除，请刷新列表')
+            old=json.loads(found['data']) if found else {}
+            fields=CREATOR_FILTERS | {'name','enabled'}
+            changes={k:v for k,v in payload.items() if k in fields and (k not in old or encode(v)!=encode(old[k]))}
+            row={**old,**changes,'uid':uid}
+            if create or ('url' in payload and payload['url']!=old.get('url')):
+                if not isinstance(payload.get('url'),str) or creator_uid(payload['url'])!=uid:
+                    raise ValueError('编辑时不可更换UP主UID，请添加新的监听')
+                row['url']=f'https://space.bilibili.com/{uid}'
             if create:
-                db.execute('INSERT INTO creators VALUES(?,?)', (uid, encode(row)))
-            else:
-                db.execute('UPDATE creators SET data=? WHERE uid=?', (encode(row), uid))
-            if not row['enabled']:
+                row.setdefault('enabled',True)
+                row.setdefault('keywords',[])
+                row.setdefault('tags',[])
+            enabling=row.get('enabled',True) and (create or not old.get('enabled',True))
+            validate_creator(row, fields if create or enabling else changes.keys())
+            from manual_text import edited_text_list
+            for key in {'keywords','tags'} & changes.keys():
+                previous=old.get(key)
+                row[key]=edited_text_list(previous if isinstance(previous,list) and all(isinstance(v,str) for v in previous) else [],row[key])
+            filters=monitor_config(row) if create or enabling else None
+            if create:db.execute('INSERT INTO creators VALUES(?,?)',(uid,encode(row)))
+            jid=self.ensure_monitor_locked(db,row,filters)
+            if not row.get('enabled',True):
                 db.execute("UPDATE jobs SET state='stopped',scan_cancelled=1 WHERE creator=? AND state!='deleted'",(uid,))
-                db.execute("UPDATE jobs SET state='scanned',scan_cancelled=1 WHERE creator=? AND state='pending' AND EXISTS(SELECT 1 FROM risk_retries r WHERE r.kind='job' AND r.target=jobs.id)", (uid,))
-        jid=self.ensure_monitor(uid)
-        if row['enabled'] and (not old or not json.loads(old['data']).get('enabled',True)):self.resume(jid)
-        self.queue_creator_tags(uid)
+            elif enabling:
+                self.resume_monitor_locked(db,jid)
+            elif CREATOR_FILTERS & changes.keys():
+                job=db.execute('SELECT state,config FROM jobs WHERE id=?',(jid,)).fetchone()
+                if job['state']!='scanning':
+                    snapshot=json.loads(job['config'])
+                    snapshot.update({key:row[key] for key in CREATOR_FILTERS & changes.keys()})
+                    db.execute('UPDATE jobs SET config=? WHERE id=?',(encode(snapshot),jid))
+            if create or enabling or row.get('enabled',True) and {'tags','name'} & changes.keys():
+                validate_creator(row,{'name','tags'})
+                self.queue_creator_tags(uid,db)
         return row
 
     def delete_creator(self, uid):
@@ -882,7 +945,8 @@ class Runtime:
             if creator.get('monitor_state')=='paused':continue
             if creator.get('last_checked') and current - datetime.fromisoformat(creator['last_checked']) < timedelta(hours=1):
                 continue
-            self.store.check_creator(creator['uid'])
+            try:self.store.check_creator(creator['uid'])
+            except ValueError as exc:self.store.creator_result(creator['uid'],str(exc))
         while len(self.scans) < 2 and not self.closed.is_set():
             pending = self.store.next_pending(exclude=self.scans)
             if not pending:

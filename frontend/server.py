@@ -543,8 +543,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == '/api/crawler/searches' and self.command == 'POST':
                 if not payload.get('keywords'):
                     raise ValueError('请填写搜索关键词')
-                store.settings({'search': payload})
-                result = store.new_job(payload)
+                result = store.new_job(payload,save_search=True)
             elif self.command == 'DELETE' and path.startswith('/api/crawler/creators/'):
                 result = store.delete_creator(path.split('/')[-1])
             elif path == '/api/crawler/creators' and self.command == 'POST':
