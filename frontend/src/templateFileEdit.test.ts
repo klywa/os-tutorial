@@ -244,3 +244,17 @@ it('does not store a generated legacy group ID when auto-merge is enabled for an
  expect(put({...group,utterances:[{...group.utterances[0],text:'更新。'}]}).groups).toEqual([{...row,utterances:['更新。']}]);
  expect(put({...group,name:'新名'}).groups[0]).toMatchObject({id:group.id,name:'新名'});
 });
+
+it('rejects undeclared entity literal fields and retains an unrelated old literal',()=>{
+ const event={...legacyEvent,parameters:[{...legacyEvent.parameters[0],type:'entity',dsl_type:'英雄'}]};
+ const valid='target is {"类型":"英雄","名称":"白起","等级":1}';
+ const invalid='target is {"类型":"英雄","名称":"白起","未知字段":1}';
+ const stale={...legacy,id:'stale',expression:invalid};
+ const local=parseTemplateFile(JSON.stringify({...document([legacy,stale]),events:[event]}),{},'edit');
+ const [group,old]=local.snapshot.groups;
+ const put=(value:typeof group)=>writeTemplateDocument(local,[{kind:'group',action:'put',id:value.id,value}]);
+ expect(()=>put({...group,expression:invalid})).toThrow(/条件/);
+ expect(put({...group,expression:valid}).groups[0]).toMatchObject({expression:valid});
+ expect(local.groupDiagnostics).toMatchObject([{groupId:'stale',field:'expression'}]);
+ expect(put({...old,name:'改名'}).groups[1]).toEqual({...stale,name:'改名'});
+});

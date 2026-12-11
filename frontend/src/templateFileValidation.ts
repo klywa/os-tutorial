@@ -72,7 +72,8 @@ function valueType(value:unknown,catalog:ConditionCatalog):string|typeof invalid
  }
  if(record(value)&&typeof value.类型==='string'){
   const type=Object.hasOwn(catalog.aliases,value.类型)?catalog.aliases[value.类型]:value.类型;
-  if(Object.hasOwn(catalog.types,type)&&nonblank(value.名称??value.name))return type;
+  if(Object.hasOwn(catalog.types,type)&&nonblank(value.名称??value.name)&&
+   Object.keys(value).every(key=>key==='类型'||key==='name'||Object.hasOwn(catalog.types[type],key)))return type;
  }
  return invalidLiteral;
 }
