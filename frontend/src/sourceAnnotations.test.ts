@@ -22,3 +22,10 @@ it('does not silently retry a conflict or replace an external revision',async()=
  await expect(queue.save(source,{tags:['草稿']})).rejects.toThrow('资料已修改');expect(count).toBe(1);
  await queue.save({...source,revision:'external'},{notes:'重新核对'});expect(revisions).toEqual(['r0','external']);
 });
+
+it('preserves exact old list occurrences in source form drafts',async()=>{
+ const {sourceListDraft}=await import('./annotationSaving');
+ const before=[' two ','','old','old','embedded\nline'];
+ expect(sourceListDraft(before.join('\n'),before)).toEqual(before);
+ expect(sourceListDraft(' two \n\nold\nold\nnew',[' two ','','old','old'])).toEqual([' two ','','old','old','new']);
+});

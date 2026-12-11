@@ -33,7 +33,7 @@ function useField(source:Source,field:Field,save:SaveSource){
  async function commit(retry=false){
   if(!active.current&&!retry)return;
   active.current=false;setEditing(false);
-  const next=field==='tags'?normalizeTags(current.current as string[]):current.current;
+  const next=current.current;
   const original=retry?source:base.current;const token=version.current;
   if(!retry&&JSON.stringify(next)===JSON.stringify(valueOf(original,field))){drafts.delete(key);return;}
   const submitted={value:next,base:original};drafts.set(key,submitted);setPending(n=>n+1);setError('');
@@ -48,7 +48,7 @@ function useField(source:Source,field:Field,save:SaveSource){
 export function TagInput({value,choices,onChange,autoFocus=true,hint='可多选；点击区域外自动保存，Esc 取消。'}:{value:string[];choices:string[];onChange:(value:string[])=>void;autoFocus?:boolean;hint?:string}){
  const [query,setQuery]=useState('');const input=useRef<HTMLInputElement>(null);const text=query.trim();
  const options=normalizeTags([...value,...choices]).filter(tag=>tag.toLocaleLowerCase().includes(text.toLocaleLowerCase()));
- function create(){if(text){onChange(normalizeTags([...value,text]));setQuery('');input.current?.focus();}}
+ function create(){if(text){onChange(value.includes(text)?value:[...value,text]);setQuery('');input.current?.focus();}}
  return <div className="annotation-tags-editor" role="group" aria-label="标签编辑">
   <div className="annotation-tag-chips">{value.map(tag=><button type="button" key={tag} aria-label={'移除标签 '+tag} onMouseDown={e=>e.preventDefault()} onClick={()=>{onChange(value.filter(v=>v!==tag));input.current?.focus();}}>{tag} ×</button>)}</div>
   <input ref={input} autoFocus={autoFocus} aria-label="搜索或创建标签" placeholder="搜索标签，输入新标签后回车创建" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();create();}}}/>

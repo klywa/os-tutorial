@@ -3,6 +3,7 @@ import math
 import uuid
 from datetime import datetime
 from pathlib import Path
+from manual_text import edited_text_list
 import wxq
 import workspace
 from bilibili import BJ, creator_uid
@@ -34,24 +35,25 @@ def save_metadata(root, sid, payload, store):
                 if not isinstance(v,bool):raise ValueError('忽略状态须为布尔值')
             elif k in TOPIC_FIELDS:
                 if not isinstance(v,list) or any(not isinstance(x,str) for x in v):raise ValueError('主题实体须为列表')
-                added=set(v)-set(current[k])
+                raw=current.get('manual_values',{}).get(k)
+                added=set(v)-set(current[k])-set(raw or [])
                 if added:
                     if choices is None:choices=catalog(root)
-                    if added-{e['id'] for e in choices[k]}:raise ValueError('主题实体或阵容不在名单中')
+                    valid={e['id'] for e in choices[k]}
+                    if added-valid:raise ValueError('主题实体或阵容不在名单中')
                 changes[k]=list(dict.fromkeys(v))
-                raw=current.get('manual_values',{}).get(k)
                 if k=='topic_lineups' and raw is not None and raw!=current[k]:
                     from topics import TopicStore
                     redirects={r['id']:r['merged_into'] for r in TopicStore(root).roster() if r.get('merged_into')}
                     retained={}
                     for value in raw:retained.setdefault(redirects.get(value,value),[]).append(value)
-                    changes[k]=[value for target in changes[k] for value in retained.get(target,[target])]
+                    changes[k]=list(dict.fromkeys(value for target in changes[k] for value in retained.get(target,[target])))
             elif k in ['view_count','duration']:
                 if v is not None and (isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) or v<0):raise ValueError('播放量和时长必须为非负数字')
                 if k=='view_count' and v is not None and int(v)!=v:raise ValueError('播放量必须为整数')
             elif k in ['keywords','batches','tags']:
                 if not isinstance(v,list) or any(not isinstance(x,str) for x in v):raise ValueError('关键词和批次必须为文字列表')
-                changes[k]=list(dict.fromkeys(x.strip() for x in v if x.strip()))
+                changes[k]=edited_text_list(current.get(k,[]),v)
             elif not isinstance(v,str):raise ValueError('资料字段必须为文字')
         if changes.get('published'):datetime.strptime(changes['published'],'%Y-%m-%d')
         if changes.get('collected_at'):

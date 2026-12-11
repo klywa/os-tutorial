@@ -1,7 +1,7 @@
 import TopicPicker from './TopicPicker';
 import {TagInput} from './SourceAnnotations';
 import type {SaveSource} from './annotationSaving';
-import {normalizeTags} from './annotationSaving';
+import {sourceListDraft} from './annotationSaving';
 import {useEffect,useRef,useState} from 'react';
 import {api} from './model';
 import type {Source,TopicCatalog,TopicKey} from './types';
@@ -21,7 +21,7 @@ export default function SourceEditor({source,onClose,onRefresh,catalog,onSave,ta
  async function save(){setBusy(true);setError('');setMessage('');try{
   if(tab==='metadata'){
    const values=Object.fromEntries(fields.map(([key])=>[key,draft[key]??(['view_count','duration'].includes(key)?null:'')]));
-   const all={...values,...Object.fromEntries(dirtyTopics.map(k=>[k,draft[k]??[]])),ignored:!!draft.ignored,keywords:normalizeTags(keywords.split('\n')),batches:normalizeTags(batches.split('\n')),notes:draft.notes??'',tags:normalizeTags(draft.tags??[])};
+   const all={...values,...Object.fromEntries(dirtyTopics.map(k=>[k,draft[k]??[]])),ignored:!!draft.ignored,keywords:sourceListDraft(keywords,baseline.current.keywords),batches:sourceListDraft(batches,baseline.current.batches),notes:draft.notes??'',tags:draft.tags??[]};
    const changed=Object.fromEntries(Object.entries(all).filter(([key,value])=>JSON.stringify(value)!==JSON.stringify(baseline.current[key as keyof Source]??(Array.isArray(value)?[]:typeof value==='boolean'?false:value===null?null:''))));
    const saved=await onSave({...source,revision},changed);
    baseline.current=saved;setDraft({...saved});setKeywords((saved.keywords??[]).join('\n'));setBatches((saved.batches??[]).join('\n'));setRevision(saved.revision??'');setManualTopics(saved.topic_manual??[]);setDirtyTopics([]);setMessage('资料已保存');

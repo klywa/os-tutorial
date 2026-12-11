@@ -48,10 +48,23 @@ class SourceEditTests(unittest.TestCase):
         self.assertEqual(wxq.read_json(path)[0]['manual_values']['topic_lineups'],[a['id']])
         result=save_metadata(self.root,self.sid,{'revision':result['revision'],'topic_lineups':[b['id'],c['id']]},self.store)
         self.assertEqual(wxq.read_json(path)[0]['manual_values']['topic_lineups'],[a['id'],c['id']])
+        result=save_metadata(self.root,self.sid,{'revision':result['revision'],'topic_lineups':[a['id'],b['id']]},self.store)
+        self.assertEqual(result['topic_lineups'],[b['id']])
+        self.assertEqual(wxq.read_json(path)[0]['manual_values']['topic_lineups'],[a['id']])
         self.assertEqual(result['topic_heroes'],['retired'])
         with self.assertRaises(ValueError):
             save_metadata(self.root,self.sid,{'revision':result['revision'],'topic_heroes':['retired','unknown']},self.store)
         self.assertEqual(source_rows(self.root,self.store)[0]['revision'],result['revision'])
+
+    def test_adding_to_legacy_text_lists_preserves_existing_occurrences(self):
+        path=self.root/'knowledge/source-registry.json'
+        rows=wxq.read_json(path)
+        fields=('tags','keywords','batches')
+        before=[' padded ','','repeat','repeat']
+        rows[0]['manual_values']={key:before for key in fields}
+        wxq.atomic_json(path,rows)
+        saved=save_metadata(self.root,self.sid,{'revision':'',**{k:[*before,' new ','new'] for k in fields}},self.store)
+        for key in fields:self.assertEqual(saved[key],[*before,'new'])
 
     def test_identity_validation(self):
         revision=source_rows(self.root,self.store)[0]['revision']
