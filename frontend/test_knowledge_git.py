@@ -143,6 +143,18 @@ class KnowledgeGitTests(unittest.TestCase):
         result = manager.retry_canonical()
         self.assertEqual(result['state'],'synced',result)
         self.assertIn('有效编辑',git(self.origin,'show','master:knowledge/other/a.json'))
+        published = git(self.origin,'rev-parse','master')
+        lineup = store.load_record(self.left,'b')
+        lineup['body']['semantics']['core_heroes'] = []
+        store.save(self.left,[lineup],partial=True)
+        git(self.left,'add','knowledge','knowledge-history');git(self.left,'commit','-m','remove retired hero')
+        lineup['body']['semantics']['core_heroes'] = ['retired']
+        store.save(self.left,[lineup],partial=True)
+        for _ in range(2):
+            result = FixtureSync(self.left,self.base/'state').retry_canonical()
+            self.assertEqual(result['state'],'conflict',result)
+            self.assertIn('retired',result['error'])
+            self.assertEqual(git(self.origin,'rev-parse','master'),published)
 
     def manager(self):
         class FixtureSync(SyncManager):

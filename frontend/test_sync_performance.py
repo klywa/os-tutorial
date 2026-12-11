@@ -42,6 +42,14 @@ class ValidationPerformanceTests(unittest.TestCase):
         self.assertEqual(website_data.sync_check(self.root),{'valid':True,'notes':1})
         self.assertTrue((self.root/'entities/heroes.json').exists())
 
+    def commit_baseline(self):
+        git(self.root,'init','-b','master')
+        git(self.root,'config','user.name','Test');git(self.root,'config','user.email','test@example.invalid')
+        git(self.root,'add','knowledge')
+        if (self.root/'templates').exists():git(self.root,'add','templates')
+        git(self.root,'commit','-m','before save')
+        return git(self.root,'rev-parse','HEAD')
+
     def test_publication_checks_changes_and_removed_note_dependencies(self):
         record = store.load_record(self.root,'sample')
         record['metadata'].update(id='lineup',type='lineup',player_id='pending:player',path='knowledge/lineups/sample.json')
@@ -49,10 +57,7 @@ class ValidationPerformanceTests(unittest.TestCase):
             'compositions':{'early':[],'middle':[],'late':[]},'ban_conditions':[],
             'matchups':[{'target':'sample','text':'正文'}]}
         store.save(self.root,[record],partial=True)
-        git(self.root,'init','-b','master')
-        git(self.root,'config','user.name','Test');git(self.root,'config','user.email','test@example.invalid')
-        git(self.root,'add','knowledge');git(self.root,'commit','-m','before save')
-        baseline = git(self.root,'rev-parse','HEAD')
+        baseline = self.commit_baseline()
         record['body']['nodes'][-1]['value'] = '人工改写'
         store.save(self.root,[record],partial=True)
         with self.assertRaisesRegex(ValueError,'retired-hero'):
@@ -73,6 +78,20 @@ class ValidationPerformanceTests(unittest.TestCase):
     def test_fast_validation_still_rejects_package_corruption(self):
         (self.root/'website-data/cards.json').write_text('corrupt',encoding='utf-8')
         with self.assertRaises(ValueError):website_data.validate(self.root)
+
+    def test_merged_note_retirement_rechecks_existing_template_scope(self):
+        lineup = store.load_record(self.root,'sample')
+        lineup['metadata'].update(id='lineup',type='lineup',player_id='p',path='knowledge/lineups/l.json')
+        lineup['body']['semantics'] = {'players':['p'],'required_factions':[],'core_heroes':[],
+            'compositions':{'early':[],'middle':[],'late':[]},'ban_conditions':[],'matchups':[]}
+        store.save(self.root,[lineup],partial=True)
+        group = {'id':'g','name':'组','event_id':'auction_start','scope':{'player_id':'p','lineup_note_id':'lineup'},
+                 'conditions':[],'utterances':[{'id':'u','text':'刷新'}]}
+        store.write_file(self.root/'templates/groups/g.json',group)
+        baseline = self.commit_baseline()
+        store.save(self.root,[store.load_record(self.root,'sample')])
+        with self.assertRaisesRegex(ValueError,'适用阵容笔记不存在'):
+            website_data.sync_check(self.root,baselines=[baseline])
 
     def test_fast_validation_still_rejects_invalid_canonical_reference(self):
         path=self.root/'knowledge/other/样例.json'

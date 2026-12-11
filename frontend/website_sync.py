@@ -40,6 +40,7 @@ class StaleSync(SyncBlocked):
 
 
 SAVE_LOCK_WAIT_SECONDS = 3
+SAVE_COMMIT_MESSAGE = 'website: save knowledge edits'
 
 
 def _stop_child(process):
@@ -282,6 +283,21 @@ class SyncManager:
         if result.returncode:
             raise ValueError(result.stderr.strip() or result.stdout.strip() or 'Knowledge validation failed')
 
+    def _validate_unpublished_saves(self, candidate, local_head, remote_head):
+        # The first parent of a website save remains available after a crash,
+        # an offline fetch, or a failed candidate. Compare the latest saved
+        # image so a later correction can repair an earlier rejected edit.
+        parents = git(candidate,'log','--first-parent','--format=%P','--grep=^'+SAVE_COMMIT_MESSAGE+'$',
+                      local_head,'^'+remote_head).stdout.splitlines()
+        bases = dict.fromkeys(line.split()[0] for line in parents if line and line.split()[0]!=remote_head)
+        if bases:self._validate(candidate,*bases)
+
+    def _validate_outgoing(self,candidate,local_head,remote_head):
+        published = git(candidate,'rev-parse','HEAD').stdout.strip()
+        baselines=(remote_head,local_head) if published!=local_head and local_head!=remote_head else (remote_head,)
+        self._validate(candidate,*baselines)
+        return published
+
     def record_save(self):
         from knowledge_git import canonical
         if canonical(self.root):return self.enqueue()
@@ -313,13 +329,14 @@ class SyncManager:
             # Durable journals are not tracked. Replay them before selecting the
             # files to commit, otherwise a valid overlay can hide missing disk writes.
             self._phase('validating')
-            self._validate(self.root)
+            before_save=self._head()
+            self._validate(self.root,before_save)
             paths = [p for p in self._changed() if allowed_path(p)]
             if paths:
                 # --only ensures unrelated staged changes cannot enter this commit.
                 self._phase('committing')
                 from git_paths import commit_selected
-                commit_selected(self.root,paths,'website: save knowledge edits',lambda *args:git(self.root,*args))
+                commit_selected(self.root,paths,SAVE_COMMIT_MESSAGE,lambda *args:git(self.root,*args))
         except SyncCancelled:
             return self._state('pending',phase='queued')
         except Exception as exc:
@@ -330,7 +347,7 @@ class SyncManager:
             upstream = git(self.root, 'remote', 'get-url', 'origin').stdout.strip()
             git(self.root,'fetch','origin',self.branch)
             remote_head=git(self.root,'rev-parse','FETCH_HEAD').stdout.strip()
-            if git(self.root,'merge-base','--is-ancestor',remote_head,local_head,check=False).returncode==0:
+            if remote_head==before_save:
                 self._phase('pushing')
                 git(self.root,'push','origin',f'{local_head}:refs/heads/{self.branch}')
                 return self._state('synced',published_head=local_head,head=local_head)
@@ -344,14 +361,14 @@ class SyncManager:
                     configured = git(self.root, 'config', '--get', key).stdout.strip()
                     git(candidate, 'config', key, configured)
                 git(candidate, 'fetch', 'origin', self.branch)
+                self._validate_unpublished_saves(candidate,local_head,remote_head)
                 # Fetch the same branch but keep the originally verified snapshot.
                 self._phase('merging')
                 merge = git(candidate, 'merge', '--no-edit', remote_head, check=False)
                 if merge.returncode:
                     return self._state('conflict', merge.stderr or merge.stdout)
                 self._phase('validating')
-                self._validate(candidate)
-                published = git(candidate, 'rev-parse', 'HEAD').stdout.strip()
+                published = self._validate_outgoing(candidate,local_head,remote_head)
                 self._phase('pushing')
                 git(candidate, 'push', 'origin', f'{published}:refs/heads/{self.branch}')
             if published != local_head:
@@ -391,10 +408,9 @@ class SyncManager:
                     from website_data import recover
                     recover(self.root)
                     paths=[p for p in self._changed() if allowed_path(p)]
-                    before_save=self._head() if paths else None
                     if paths:
                         from git_paths import commit_selected
-                        commit_selected(self.root,paths,'website: save knowledge edits',lambda *args:git(self.root,*args))
+                        commit_selected(self.root,paths,SAVE_COMMIT_MESSAGE,lambda *args:git(self.root,*args))
                     local_head=self._head()
                     self._phase('fetching')
                 upstream=git(self.root,'remote','get-url','origin').stdout.strip()
@@ -408,12 +424,9 @@ class SyncManager:
                     for key in ('user.name','user.email'):
                         git(candidate,'config',key,git(self.root,'config','--get',key).stdout.strip())
                     git(candidate,'fetch','origin',self.branch)
-                    if before_save and before_save!=remote_head:
-                        self._validate(candidate,before_save)
+                    self._validate_unpublished_saves(candidate,local_head,remote_head)
                     merge_branches(candidate,local_head,remote_head,preferred='left',origin='website')
-                    published=git(candidate,'rev-parse','HEAD').stdout.strip()
-                    baselines=(remote_head,local_head) if published!=local_head and local_head!=remote_head else (remote_head,)
-                    self._validate(candidate,*baselines)
+                    published=self._validate_outgoing(candidate,local_head,remote_head)
                     self._assert_active()
                     git(candidate,'push','origin',f'{published}:refs/heads/{self.branch}')
                     with wait_sync_lock(self.state_dir):

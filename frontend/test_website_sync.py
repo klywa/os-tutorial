@@ -17,7 +17,7 @@ def git(root, *args):
 
 
 class FixtureSync(SyncManager):
-    def _validate(self, root):
+    def _validate(self, root, *baselines):
         for path in (root / 'knowledge').rglob('*.json'):
             json.loads(path.read_text(encoding='utf-8'))
 
@@ -64,14 +64,41 @@ class SyncTests(unittest.TestCase):
         self.assertIn('README.md', git(self.root, 'diff', '--cached', '--name-only'))
         self.assertEqual(git(self.root, 'rev-parse', 'HEAD'), git(self.origin, 'rev-parse', 'master'))
 
+    def test_legacy_worker_publishes_template_rename_and_rejects_bad_outgoing_commit(self):
+        import website_data
+        import json_store
+        website_data.export(self.root)
+        path = self.root/'templates/groups/legacy.json'
+        group = {'id':'legacy','name':'旧组','event_id':'auction_start',
+                 'scope':{'player_id':'retired-player','lineup_note_id':None},
+                 'conditions':[],'utterances':[{'id':'u','text':'刷新'}]}
+        json_store.write_file(path,group)
+        git(self.root,'add','website-data','templates');git(self.root,'commit','-m','trusted site data')
+        git(self.root,'push')
+        class PackageSync(SyncManager):
+            def _validate(self,root,*baselines):
+                website_data.sync_check(root,baselines=baselines)
+        manager = PackageSync(self.root,self.base/'state')
+        group['name'] = '改名'
+        json_store.write_file(path,group)
+        with sync_lock(manager.state_dir):result=manager.record_save()
+        self.assertEqual(result['state'],'synced',result)
+        published=git(self.origin,'rev-parse','master')
+        group['scope']['player_id'] = 'unknown-new-player'
+        json_store.write_file(path,group)
+        git(self.root,'add','templates/groups/legacy.json');git(self.root,'commit','-m','saved offline')
+        with sync_lock(manager.state_dir):result=manager.retry()
+        self.assertEqual(result['state'],'conflict',result)
+        self.assertEqual(git(self.origin,'rev-parse','master'),published)
+
     def test_recovery_runs_before_changed_files_are_selected(self):
         validate=self.sync._validate
         recovered=[]
-        def recover_and_validate(root):
+        def recover_and_validate(root,*baselines):
             if root==self.root and not recovered:
                 (root/'knowledge/players/a.json').write_text('{"value": 99}\n')
                 recovered.append(True)
-            validate(root)
+            validate(root,*baselines)
         self.sync._validate=recover_and_validate
         with sync_lock(self.sync.state_dir):self.sync.retry()
         self.assertEqual(json.loads(git(self.origin,'show','master:knowledge/players/a.json'))['value'],99)
