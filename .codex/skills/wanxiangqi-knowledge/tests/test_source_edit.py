@@ -32,6 +32,27 @@ class SourceEditTests(unittest.TestCase):
         with self.assertRaises(workspace.Conflict):save_metadata(self.root,self.sid,{'revision':row['revision'],'title':'旧草稿'},self.store)
         self.assertNotEqual(edited['revision'],row['revision'])
 
+    def test_full_payload_preserves_retired_topics_and_rejects_new_ones(self):
+        from lineup_catalog import LineupCatalog
+        lineups=LineupCatalog(self.root)
+        for name in ('旧','新','另一个'):lineups.save({'name':name})
+        a,b,c=lineups.roster()
+        lineups.merge({'source':a['id'],'target':b['id'],'source_revision':a['revision'],'target_revision':b['revision']})
+        path=self.root/'knowledge/source-registry.json'
+        rows=wxq.read_json(path)
+        rows[0]['manual_values']={'topic_heroes':['retired'],'topic_lineups':[a['id']]}
+        wxq.atomic_json(path,rows)
+        current=source_rows(self.root,self.store)[0]
+        result=save_metadata(self.root,self.sid,{'revision':current['revision'],'title':'改名',
+                 'topic_heroes':['retired'],'topic_lineups':[b['id']]},self.store)
+        self.assertEqual(wxq.read_json(path)[0]['manual_values']['topic_lineups'],[a['id']])
+        result=save_metadata(self.root,self.sid,{'revision':result['revision'],'topic_lineups':[b['id'],c['id']]},self.store)
+        self.assertEqual(wxq.read_json(path)[0]['manual_values']['topic_lineups'],[a['id'],c['id']])
+        self.assertEqual(result['topic_heroes'],['retired'])
+        with self.assertRaises(ValueError):
+            save_metadata(self.root,self.sid,{'revision':result['revision'],'topic_heroes':['retired','unknown']},self.store)
+        self.assertEqual(source_rows(self.root,self.store)[0]['revision'],result['revision'])
+
     def test_identity_validation(self):
         revision=source_rows(self.root,self.store)[0]['revision']
         for changes in [{'view_count':-1},{'duration':float('nan')},{'published':'2026-02-31'},{'uid':123},{'space_url':'https://example.com/123'},{'url':'https://www.bilibili.com/video/BV0000000000'}]:
