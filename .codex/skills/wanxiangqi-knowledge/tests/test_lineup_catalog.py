@@ -19,6 +19,41 @@ class LineupCatalogTests(unittest.TestCase):
   first=next(r for r in result['items'] if r['name']=='主名');self.assertEqual(first['heroes'],['card:1','card:2']);self.assertIn('低热名',first['aliases'])
  def pair(self):
   self.store.save({'name':'甲阵','heroes':['card:1']});self.store.save({'name':'乙阵','heroes':['card:2']});return self.store.roster()
+ def test_edit_keeps_retired_members_and_preexisting_duplicate_composition(self):
+  a,b=self.pair()
+  with self.store.topics.db() as db:
+   db.execute('UPDATE topic_lineups SET heroes=?',('["retired","card:1"]',))
+  a,b=self.store.roster()
+  for patch in [{'sort_order':4},{'common_name':'别名'},{'heroes':['card:1','retired']}]:
+   self.store.save({**a,**patch})
+   a=next(row for row in self.store.roster() if row['id']==a['id'])
+  with self.assertRaises(workspace.Conflict):self.store.save({**a,'revision':0})
+  with self.assertRaises(ValueError):self.store.save({**a,'heroes':['card:1','new-invalid']})
+  self.store.save({**a,'heroes':['card:1']})
+  with self.assertRaises(ValueError):self.store.save({**b,'heroes':['card:1']})
+ def test_retained_variant_preserves_import_provenance_and_rejects_spoofed_id(self):
+  a,_=self.pair()
+  with self.store.topics.db() as db:
+   self.store.put_variant(db,a['id'],{'heroes':['retired','card:1'],'sources':[{'games':51}]})
+  original,=self.store.variants(a['id'])
+  payload={'lineup':a['id'],'revision':a['revision']}
+  self.store.save_variants({**payload,'variants':[{'heroes':list(reversed(original['heroes']))},{'heroes':['card:2']}]})
+  self.assertIn(original,self.store.variants(a['id']))
+  payload['revision']+=1
+  with self.assertRaises(ValueError):
+   self.store.save_variants({**payload,'variants':[{**original,'heroes':['new-invalid']}]})
+  self.store.save_variants({**payload,'variants':[original]})
+  self.assertEqual(self.store.variants(a['id']),[original])
+ def test_unbind_another_note_preserves_retired_link_and_role(self):
+  a,_=self.pair()
+  with self.store.topics.db() as db:
+   for nid,role in [('retired','primary'),('removed','variant')]:
+    db.execute('INSERT INTO lineup_notes VALUES(?,?)',(a['id'],nid))
+    db.execute('INSERT INTO lineup_note_roles VALUES(?,?,?)',(a['id'],nid,role))
+  self.store.bind({'lineup':a['id'],'revision':a['revision'],'note_ids':['retired']})
+  self.assertEqual(self.store.roster()[0]['primary_note_id'],'retired')
+  with self.store.topics.db() as db:
+   self.assertEqual(db.execute('SELECT note FROM lineup_note_exclusions WHERE lineup=?',(a['id'],)).fetchone()[0],'removed')
  def test_quick_batch_create_update_retry_and_atomic_errors(self):
   a,b=self.pair()
   payload={'request_id':'request-1','items':[{'id':a['id'],'revision':a['revision'],'common_name':'甲的新名','aliases':[]},{'client_id':'new-1','common_name':'新阵','aliases':['别称']}]}

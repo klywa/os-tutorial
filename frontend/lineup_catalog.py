@@ -1,5 +1,6 @@
 """Versioned lineup roster and website provenance; never writes knowledge bodies."""
 import hashlib,json,time,uuid,urllib.request
+from collections import Counter
 from pathlib import Path
 from topics import TopicStore,encode
 import wxq,workspace
@@ -79,13 +80,24 @@ class LineupCatalog:
   return [{**dict(r),'heroes':json.loads(r['heroes']),'sources':json.loads(r['sources']),'manual':bool(r['manual'])} for r in db.execute('SELECT v.*,l.sources,l.manual FROM lineup_variants v JOIN lineup_variant_links l ON v.id=l.variant WHERE l.lineup=? ORDER BY v.id',(uid,))]
  def save_variants(self,payload):
   uid=payload.get('lineup');items=payload.get('variants',[])
-  if not isinstance(items,list) or any(not isinstance(v,dict) or not isinstance(v.get('heroes'),list) or not v['heroes'] or any(h not in self.hero_ids() for h in v['heroes']) or len(set(v['heroes']))!=len(v['heroes']) for v in items):raise ValueError('变阵英雄组成无效')
   with self.topics.db() as db:
    db.execute('BEGIN IMMEDIATE');row=db.execute('SELECT * FROM topic_lineups WHERE id=?',(uid,)).fetchone()
    if not row or row['merged_into'] or row['deleted_at']:raise KeyError('主阵容不存在')
    if payload.get('revision')!=row['revision']:raise workspace.Conflict('主阵容已更新，请刷新后重试')
-   db.execute('DELETE FROM lineup_variant_links WHERE lineup=?',(uid,))
-   for v in items:self.put_variant(db,uid,v,True)
+   if not isinstance(items,list):raise ValueError('变阵列表无效')
+   existing={tuple(sorted(v['heroes'])):v['id'] for v in self.variants(uid,db)}
+   retained=set()
+   for v in items:
+    heroes=v.get('heroes') if isinstance(v,dict) else None
+    if not isinstance(heroes,list) or any(not isinstance(h,str) for h in heroes):raise ValueError('变阵英雄组成无效')
+    composition=tuple(sorted(heroes))
+    if composition in existing:
+     retained.add(existing[composition])
+    else:
+     if not heroes or len(set(heroes))!=len(heroes) or set(heroes)-self.hero_ids():raise ValueError('变阵英雄组成无效')
+     self.put_variant(db,uid,v,True)
+   db.executemany('DELETE FROM lineup_variant_links WHERE lineup=? AND variant=?',
+                  [(uid,vid) for vid in set(existing.values())-retained])
    db.execute('UPDATE topic_lineups SET revision=revision+1,manual_fields=? WHERE id=?',(encode(list(set(json.loads(row['manual_fields']))|{'variants'})),uid));self.bump(db,True)
   return self.roster()
  def put_variant(self,db,uid,item,manual=False):
@@ -128,35 +140,57 @@ class LineupCatalog:
    db.execute('UPDATE lineup_naming SET state=?,revision=revision+1 WHERE id=?',('rejected' if action=='reject' else 'accepted',cid))
   return self.naming()
  def save(self,payload):
-  raw_name=payload.get('name','')
-  if not isinstance(raw_name,str):raise ValueError('阵容名称无效')
-  name=raw_name.strip();heroes=payload.get('heroes',[]);aliases=payload.get('aliases',[])
-  if 'common_name' in payload and not isinstance(payload['common_name'],str):raise ValueError('常用名必须为文字')
-  if not name or not isinstance(heroes,list) or any(not isinstance(h,str) or h not in self.hero_ids() for h in heroes):raise ValueError('阵容名称或英雄成员无效')
-  if len(set(heroes))!=len(heroes) or not isinstance(aliases,list) or any(not isinstance(a,str) for a in aliases):raise ValueError('成员重复或别称无效')
-  if not isinstance(payload.get('enabled',True),bool) or not isinstance(payload.get('sort_order',0),int) or payload.get('sort_order',0)<0:raise ValueError('启用状态或排序无效')
-  aliases=list(dict.fromkeys(a.strip() for a in aliases if a.strip() and a.strip()!=name))
   with self.topics.db() as db:
    db.execute('BEGIN IMMEDIATE');rows=self.roster(db);old=next((r for r in rows if r['id']==payload.get('id')),None)
    if payload.get('id') and not old:raise KeyError('阵容不存在')
    if old and payload.get('revision')!=old['revision']:raise workspace.Conflict('阵容已更新，请刷新后重试；草稿保留')
    if old and old['merged_into']:raise ValueError('该阵容已合并')
    if old and old['deleted_at']:raise ValueError('阵容已删除，请先恢复')
+   defaults={'name':'','heroes':[],'aliases':[],'sort_order':0,'enabled':True,'common_name':''}
+   fields={key:payload.get(key,value) for key,value in defaults.items() if not old or key in payload}
+   changes={key:value for key,value in fields.items() if not old or type(value)!=type(old[key]) or value!=old[key]}
+   if 'name' in changes:
+    if not isinstance(changes['name'],str) or not changes['name'].strip():raise ValueError('阵容名称无效')
+    changes['name']=changes['name'].strip()
+   name=changes.get('name',old['name'] if old else '')
+   if 'common_name' in changes:
+    if not isinstance(changes['common_name'],str):raise ValueError('常用名必须为文字')
+    changes['common_name']=changes['common_name'].strip()
+   if 'enabled' in changes and not isinstance(changes['enabled'],bool):raise ValueError('启用状态无效')
+   if 'sort_order' in changes and (type(changes['sort_order'])!=int or changes['sort_order']<0):raise ValueError('排序无效')
+   if 'aliases' in changes:
+    aliases=changes['aliases']
+    if not isinstance(aliases,list) or any(not isinstance(a,str) for a in aliases):raise ValueError('别称无效')
+    previous=old['aliases'] if old else []
+    changes['aliases']=[a for a in dict.fromkeys(a if a in previous else a.strip() for a in aliases)
+                        if a in previous or a and a!=name]
+   composition_changed=False
+   if 'heroes' in changes:
+    heroes=changes['heroes']
+    if not isinstance(heroes,list) or any(not isinstance(h,str) for h in heroes):raise ValueError('英雄成员无效')
+    before=Counter(old['heroes'] if old else [])
+    counts=Counter(heroes)
+    added=set(counts)-set(before)
+    if added and added-self.hero_ids():raise ValueError('英雄成员无效')
+    if any(n>max(1,before[h]) for h,n in counts.items()):raise ValueError('英雄成员重复')
+    composition_changed=set(counts)!=set(before)
    for r in rows:
     if old and r['id']==old['id'] or r['merged_into']:continue
-    unchanged_name=old and name==old['name']
-    if not unchanged_name and name==r['name']:raise ValueError('原名重复，请编辑原项或明确合并')
-    if heroes and set(heroes)==set(r['heroes']):raise ValueError('相同英雄组成已存在，请使用合并')
+    if 'name' in changes and (not old or name!=old['name']) and name==r['name']:raise ValueError('原名重复，请编辑原项或明确合并')
+    if composition_changed and heroes and set(heroes)==set(r['heroes']):raise ValueError('相同英雄组成已存在，请使用合并')
    uid=old['id'] if old else 'lineup:'+uuid.uuid4().hex
-   values=[name,encode(aliases),int(payload.get('enabled',True)),encode(heroes),payload.get('sort_order',0),encode(sorted(set(['name','aliases','heroes','sort_order','enabled'])|set(old['manual_fields'] if old else [])))]
-   if old:db.execute('UPDATE topic_lineups SET name=?,aliases=?,enabled=?,heroes=?,sort_order=?,manual_fields=?,revision=revision+1 WHERE id=?',(*values,uid))
-   else:db.execute('INSERT INTO topic_lineups(id,name,aliases,enabled,heroes,sort_order,manual_fields) VALUES(?,?,?,?,?,?,?)',(uid,*values))
-   if 'common_name' in payload:
-    fields=set(values[-1] and json.loads(values[-1]))|{'common_name'}
-    if old:fields.update(old['manual_fields'])
-    db.execute('UPDATE topic_lineups SET common_name=?,manual_fields=? WHERE id=?',(payload['common_name'].strip(),encode(sorted(fields)),uid))
-   if old and set(old['heroes'])!=set(heroes):db.execute("UPDATE topic_candidates SET state='pending',target=NULL WHERE target=? AND resolution='auto'",(uid,))
-   self.bump(db,bool(old and set(old['heroes'])!=set(heroes)))
+   owned=set(old['manual_fields'] if old else defaults.keys()-{'common_name'}) | (defaults.keys() & payload.keys())
+   changes['manual_fields']=encode(sorted(owned))
+   for key in ('heroes','aliases'):
+    if key in changes:changes[key]=encode(changes[key])
+   if old:
+    assignments=','.join(key+'=?' for key in changes)
+    db.execute(f'UPDATE topic_lineups SET {assignments},revision=revision+1 WHERE id=?',(*changes.values(),uid))
+   else:
+    columns=','.join(changes);marks=','.join('?' for _ in changes)
+    db.execute(f'INSERT INTO topic_lineups(id,{columns}) VALUES(?,{marks})',(uid,*changes.values()))
+   if old and composition_changed:db.execute("UPDATE topic_candidates SET state='pending',target=NULL WHERE target=? AND resolution='auto'",(uid,))
+   self.bump(db,bool(old and composition_changed))
   return self.roster()
  def save_quick_batch(self,payload):
   items=payload.get('items');request=payload.get('request_id')
@@ -302,18 +336,23 @@ class LineupCatalog:
   return result
  def bind(self,payload):
   uid=payload.get('lineup');ids=payload.get('note_ids',[])
-  valid={n['id'] for n in workspace.notes(self.root) if n['type']=='lineup'}
-  if not isinstance(ids,list) or any(i not in valid for i in ids):raise ValueError('只能关联现有阵容笔记')
   with self.topics.db() as db:
    db.execute('BEGIN IMMEDIATE');row=db.execute('SELECT * FROM topic_lineups WHERE id=?',(uid,)).fetchone()
    if not row:raise KeyError('阵容不存在')
    if payload.get('revision')!=row['revision']:raise workspace.Conflict('阵容已更新，请刷新后重试')
    if row['merged_into'] or row['deleted_at']:raise ValueError('阵容已合并或删除')
    previous=set(x['note'] for x in __import__('note_links').links(db,uid))
-   if previous and set(ids)-previous:raise workspace.Conflict('请通过关联弹窗选择主笔记或变体，不能批量覆盖')
-   for old in previous-set(ids):db.execute('INSERT OR IGNORE INTO lineup_note_exclusions VALUES(?,?)',(uid,old))
-   db.execute('DELETE FROM lineup_note_roles WHERE lineup=? AND note NOT IN ('+','.join('?' for _ in ids)+')',(uid,*ids)) if ids else db.execute('DELETE FROM lineup_note_roles WHERE lineup=?',(uid,))
-   db.execute('DELETE FROM lineup_notes WHERE lineup=?',(uid,));db.executemany('INSERT INTO lineup_notes VALUES(?,?)',[(uid,i) for i in set(ids)])
+   if not isinstance(ids,list) or any(not isinstance(i,str) for i in ids):raise ValueError('只能关联现有阵容笔记')
+   added=set(ids)-previous
+   if added:
+    valid={n['id'] for n in workspace.notes(self.root) if n['type']=='lineup'}
+    if added-valid:raise ValueError('只能关联现有阵容笔记')
+    if previous:raise workspace.Conflict('请通过关联弹窗选择主笔记或变体，不能批量覆盖')
+   removed=[(uid,note) for note in previous-set(ids)]
+   db.executemany('INSERT OR IGNORE INTO lineup_note_exclusions VALUES(?,?)',removed)
+   db.executemany('DELETE FROM lineup_note_roles WHERE lineup=? AND note=?',removed)
+   db.executemany('DELETE FROM lineup_notes WHERE lineup=? AND note=?',removed)
+   db.executemany('INSERT INTO lineup_notes VALUES(?,?)',[(uid,i) for i in added])
    db.execute('UPDATE topic_lineups SET revision=revision+1 WHERE id=?',(uid,));self.bump(db)
   return self.roster()
  def merge(self,payload):
