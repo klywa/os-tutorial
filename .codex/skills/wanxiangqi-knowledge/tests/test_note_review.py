@@ -78,11 +78,16 @@ class ReviewTests(unittest.TestCase):
             json_store.commit(self.root, [record])
         saved = json_store.records(self.root)[0]
         self.assertEqual(saved['body']['nodes'][-1]['value'], '待确认')
-        with patch('wxq.validate_store', return_value={'errors': []}):
-            payload = {'revision': comment['revision'], 'result_revision': saved['metadata']['revision'], 'result': '已标记缺项'}
-            done = note_review.complete(self.root, comment['id'], payload)
-            self.assertEqual(done['status'], 'resolved')
-            self.assertEqual(note_review.complete(self.root, comment['id'], payload)['revision'], done['revision'])
+        other = {'body': json_document.parse('# 旁注\n\n待核对。'),
+                 'metadata': {'id': 'other', 'type': 'other', 'title': '旁注', 'path': 'knowledge/other/旁注.json'}}
+        other['metadata']['claim_annotations'] = [{'id': 'other-claim', 'kind': 'mechanic',
+            'text_ref': other['body']['nodes'][-1]['id'], 'evidence': [{'source': 'BV1234567890:p1'}]}]
+        json_store.save(self.root, [other], partial=True)
+        self.assertTrue(any('BV1234567890' in error for error in json_store.validate_evidence(self.root)['errors']))
+        payload = {'revision': comment['revision'], 'result_revision': saved['metadata']['revision'], 'result': '已标记缺项'}
+        done = note_review.complete(self.root, comment['id'], payload)
+        self.assertEqual(done['status'], 'resolved')
+        self.assertEqual(note_review.complete(self.root, comment['id'], payload)['revision'], done['revision'])
 
     def test_history_restores_evidence_only_for_exact_historical_content(self):
         record = json_store.records(self.root)[0]
