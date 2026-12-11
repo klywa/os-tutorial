@@ -531,7 +531,7 @@ def _season_validation_entities(paths):
 
 
 def validate_meta(root, meta, *, seasons=('S1',), previous=None, previous_seasons=None,
-                  claims=None, previous_claims=None):
+                  claims=None, previous_claims=None, removed_note_ids=()):
     from semantic_changes import affected_references, rows_by_key
     from tactics import validate as validate_tactics
     from overview import validate as validate_overview
@@ -550,7 +550,7 @@ def validate_meta(root, meta, *, seasons=('S1',), previous=None, previous_season
     root = Path(root)
     entities = {}
     seasonal = {}
-    if previous != meta or recheck_entities:
+    if previous != meta or recheck_entities or removed_note_ids:
         signature = []
         for category in wxq.CATEGORIES:
             path = root / 'entities' / (category + '.json')
@@ -607,7 +607,8 @@ def validate_meta(root, meta, *, seasons=('S1',), previous=None, previous_season
         prior = old_branches.get(branch['id'])
         validate_meta(root, branch_meta(meta, branch), seasons=seasons,
                       previous=branch_meta(old, prior) if prior is not None else None,
-                      previous_seasons=previous_seasons, claims=claims, previous_claims=previous_claims)
+                      previous_seasons=previous_seasons, claims=claims, previous_claims=previous_claims,
+                      removed_note_ids=removed_note_ids)
     for field, category in [('required_factions', 'factions'), ('players', 'players'), ('core_heroes', 'heroes')]:
         if not isinstance(meta[field], list):
             raise ValueError('实体选择应为列表')
@@ -635,6 +636,7 @@ def validate_meta(root, meta, *, seasons=('S1',), previous=None, previous_season
         if condition.get('status') not in ['playable', 'unplayable', 'unknown']:
             raise ValueError('禁用适用状态无效')
     old_matchups = rows_by_key(old.get('matchups', []), 'target')
+    existing_targets = old_matchups.keys() - set(removed_note_ids)
     targets = []
     for matchup in meta['matchups']:
         if not isinstance(matchup, dict):
@@ -646,7 +648,7 @@ def validate_meta(root, meta, *, seasons=('S1',), previous=None, previous_season
         if not text.strip() and not any(prior.get('target') == target and prior.get('text') == text
                                         for prior in old.get('matchups', [])):
             raise ValueError('针对策略需要正文：' + str(target))
-        targets.extend(affected([target], old_matchups))
+        targets.extend(affected([target], existing_targets))
     if targets:
         import json_store
         if json_store.enabled(root):

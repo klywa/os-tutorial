@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from test_website_sync import git
 
 import website_data
 import json_store as store
@@ -40,6 +41,34 @@ class ValidationPerformanceTests(unittest.TestCase):
     def test_combined_sync_check_recovers_prepares_and_validates(self):
         self.assertEqual(website_data.sync_check(self.root),{'valid':True,'notes':1})
         self.assertTrue((self.root/'entities/heroes.json').exists())
+
+    def test_publication_checks_changes_and_removed_note_dependencies(self):
+        record = store.load_record(self.root,'sample')
+        record['metadata'].update(id='lineup',type='lineup',player_id='pending:player',path='knowledge/lineups/sample.json')
+        record['body']['semantics'] = {'players':['pending:player'],'required_factions':[],'core_heroes':['retired-hero'],
+            'compositions':{'early':[],'middle':[],'late':[]},'ban_conditions':[],
+            'matchups':[{'target':'sample','text':'正文'}]}
+        store.save(self.root,[record],partial=True)
+        git(self.root,'init','-b','master')
+        git(self.root,'config','user.name','Test');git(self.root,'config','user.email','test@example.invalid')
+        git(self.root,'add','knowledge');git(self.root,'commit','-m','before save')
+        baseline = git(self.root,'rev-parse','HEAD')
+        record['body']['nodes'][-1]['value'] = '人工改写'
+        store.save(self.root,[record],partial=True)
+        with self.assertRaisesRegex(ValueError,'retired-hero'):
+            website_data.sync_check(self.root)
+        self.assertEqual(website_data.sync_check(self.root,baselines=[baseline])['notes'],2)
+        record['body']['semantics']['core_heroes'].append('new-bad-hero')
+        store.save(self.root,[record],partial=True)
+        with self.assertRaisesRegex(ValueError,'new-bad-hero'):
+            website_data.sync_check(self.root,baselines=[baseline])
+        record['body']['semantics']['core_heroes'].pop()
+        store.save(self.root,[record])
+        with self.assertRaisesRegex(ValueError,'sample'):
+            website_data.sync_check(self.root,baselines=[baseline])
+        (self.root/'website-data/cards.json').write_text('corrupt',encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'cards.json'):
+            website_data.sync_check(self.root,baselines=[baseline])
 
     def test_fast_validation_still_rejects_package_corruption(self):
         (self.root/'website-data/cards.json').write_text('corrupt',encoding='utf-8')

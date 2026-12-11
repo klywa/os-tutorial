@@ -169,6 +169,45 @@ def _load(root,*,renamed=None,retired=None,migrate_events=False,locked=False,met
     if STATE in overlay:meta={**meta,**deepcopy(overlay[STATE])}
     if not isinstance(meta,dict) or meta.get('schema_version')!=1:raise ValueError('模板元数据版本无效')
     for key,default in _meta().items():meta.setdefault(key,deepcopy(default))
+    public = _public_library(meta, lambda folder: _record_values(root,folder,overlay,deleted), renamed=renamed,
+                             retired=retired, migrate_events=migrate_events)
+    if locked:return public,meta
+    if journal is None and ((root/JOURNAL).exists() or generation!=(_stamp(root/GENERATION),_stamp(root/META),_stamp(root/STATE))):
+        return _load(root,renamed=renamed,retired=retired,migrate_events=migrate_events)
+    return public,meta
+
+
+def _record_values(root,folder,overlay,deleted):
+    template_dir=(root/'templates').resolve()
+    location=(template_dir/folder).resolve()
+    if not location.is_relative_to(template_dir):raise ValueError('模板事务路径无效')
+    records={}
+    if location.is_dir():
+        with os.scandir(location) as entries:
+            for entry in entries:
+                if Path(entry.name).suffix.lower()!='.json':continue
+                try:state=entry.stat(follow_symlinks=False)
+                except FileNotFoundError:continue
+                records[f'templates/{folder}/{entry.name}']=(Path(entry.path),state)
+    relatives=set(records)
+    relatives.update(p for p in overlay if p.startswith(f'templates/{folder}/'))
+    for relative in sorted(relatives-deleted):
+        if not schema.ID.fullmatch(Path(relative).stem):raise ValueError('模板事务路径无效')
+        if relative in overlay:
+            path=_safe_path(root,relative)
+            value=deepcopy(overlay[relative])
+        else:
+            path,state=records[relative]
+            if stat.S_ISLNK(state.st_mode) or getattr(state,'st_file_attributes',0)&stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                path=_safe_path(root,relative)
+                stamp=_stamp(path)
+            else:stamp=_file_stamp(state)
+            value=_read_record(path,stamp)
+        if not isinstance(value,dict) or value.get('id')!=path.stem:raise ValueError('模板文件身份与路径不一致')
+        yield relative,value
+
+
+def _public_library(meta,record_values,*,renamed=None,retired=None,migrate_events=False):
     unavailable = set(schema.RETIRED_BUILTIN_IDS)
     unavailable.update(uid for uid,entry in meta['tombstones']['event'].items()
                        if entry.get('actor') == '事件目录迁移')
@@ -177,32 +216,7 @@ def _load(root,*,renamed=None,retired=None,migrate_events=False,locked=False,met
         values={e['id']:e for e in schema.builtin_events()} if kind=='event' else {}
         defaults=dict(values)
         for uid in meta['tombstones'].get(kind,{}):values.pop(uid,None)
-        template_dir=(root/'templates').resolve()
-        location=(template_dir/folder).resolve()
-        if not location.is_relative_to(template_dir):raise ValueError('模板事务路径无效')
-        records={}
-        if location.is_dir():
-            with os.scandir(location) as entries:
-                for entry in entries:
-                    if Path(entry.name).suffix.lower()!='.json':continue
-                    try:state=entry.stat(follow_symlinks=False)
-                    except FileNotFoundError:continue
-                    records[f'templates/{folder}/{entry.name}']=(Path(entry.path),state)
-        relatives=set(records)
-        relatives.update(p for p in overlay if p.startswith(f'templates/{folder}/'))
-        for relative in sorted(relatives-deleted):
-            if not schema.ID.fullmatch(Path(relative).stem):raise ValueError('模板事务路径无效')
-            if relative in overlay:
-                path=_safe_path(root,relative)
-                value=deepcopy(overlay[relative])
-            else:
-                path,state=records[relative]
-                if stat.S_ISLNK(state.st_mode) or getattr(state,'st_file_attributes',0)&stat.FILE_ATTRIBUTE_REPARSE_POINT:
-                    path=_safe_path(root,relative)
-                    stamp=_stamp(path)
-                else:stamp=_file_stamp(state)
-                value=_read_record(path,stamp)
-            if not isinstance(value,dict) or value.get('id')!=path.stem:raise ValueError('模板文件身份与路径不一致')
+        for relative,value in record_values(folder):
             if kind == 'event' and value['name'].endswith('（旧版）'):
                 unavailable.add(value['id'])
                 values.pop(value['id'],None)
@@ -224,8 +238,6 @@ def _load(root,*,renamed=None,retired=None,migrate_events=False,locked=False,met
             changes=rules.disambiguate_existing(values.values(),defaults)
             if renamed is not None:renamed.update(changes)
         public[folder]=schema.order_events(values.values()) if kind=='event' else sorted(values.values(),key=lambda row:row['id'])
-    # A writer that started after the first journal read owns the complete logical
-    # after-image; retry instead of exposing a partially replaced file batch.
     if meta.get('syntax_version') in KEYED_SYNTAX_VERSIONS or any(group.get('syntax_version') in KEYED_SYNTAX_VERSIONS for group in public['groups']):
         from template_v04 import catalog
         registered={event['name'] for event in public['events']}
@@ -233,10 +245,7 @@ def _load(root,*,renamed=None,retired=None,migrate_events=False,locked=False,met
             if name not in registered:
                 uid='v04_'+hashlib.sha256(name.encode()).hexdigest()[:16]
                 public['events'].append({'id':uid,'name':name,'category':'解释类','parameters':[]})
-    if locked:return public,meta
-    if journal is None and ((root/JOURNAL).exists() or generation!=(_stamp(root/GENERATION),_stamp(root/META),_stamp(root/STATE))):
-        return _load(root,renamed=renamed,retired=retired,migrate_events=migrate_events)
-    return public,meta
+    return public
 
 
 def _revision(public,meta,*,metadata_digest=None):
@@ -358,7 +367,13 @@ def validate(root, events, groups, *, entities=None, before=None, metadata=None)
                                    previous_scopes={group['id']:group['scope'] for group in (before or {}).get('groups',[])})
 
 
-def validate_changes(root, before, after, *, entities=None, metadata=None):
+class RecordValidationError(ValueError):
+    def __init__(self, kind, uid, detail):
+        self.kind, self.uid = kind, uid
+        super().__init__(f'{"事件" if kind=="event" else "模板组"} {uid}：{detail}')
+
+
+def validate_changes(root, before, after, *, entities=None, metadata=None, previous_notes=None):
     """Check a manual final image against its locked base, without normalizing either image."""
     schema.fields(after,{'kind','schema_version','events','groups'},{'schema_version','events','groups'})
     if after.get('kind','speech-template-library')!='speech-template-library' or type(after['schema_version']) is not int or after['schema_version']!=1:
@@ -370,7 +385,12 @@ def validate_changes(root, before, after, *, entities=None, metadata=None):
     old_groups = schema.by_id(before['groups'])
     changed_events = {uid for uid in events.keys() | prior_events.keys()
                       if not schema.same_value(events.get(uid),prior_events.get(uid))}
+    notes = _notes(root)
+    changed_lineups = {uid for uid,old_note in (previous_notes or {}).items()
+                       if old_note.get('type')=='lineup' and
+                       (notes.get(uid,{}).get('type'),notes.get(uid,{}).get('player_id')) != ('lineup',old_note.get('player_id'))}
     targets = [group for group in after['groups'] if group['event_id'] in changed_events
+               or (changed_lineups and group['scope'].get('lineup_note_id') in changed_lineups)
                or not schema.same_value(group,old_groups.get(group['id']))]
     scoped = {**before, 'groups':[old_groups[g['id']] for g in targets if g['id'] in old_groups],
               'events':[prior_events[uid] for uid in changed_events if uid in prior_events]}
@@ -386,16 +406,17 @@ def validate_changes(root, before, after, *, entities=None, metadata=None):
                     other['name']==event['name'] and other['id']!=uid for other in after['events']):
                 raise ValueError('事件名称重复，请为事件使用唯一名称')
         except ValueError as error:
-            raise ValueError(f'事件 {uid}：{error}') from error
+            raise RecordValidationError('event',uid,error) from error
     for group in targets:
         uid = group['id']
         previous = old_groups.get(uid)
         try:
             schema.validate_group(group,events,catalog,notes,previous=previous,
+                                  recheck_lineup=bool(changed_lineups and group['scope'].get('lineup_note_id') in changed_lineups),
                                   previous_event=prior_events.get((previous or {}).get('event_id')),
                                   previous_scope=(previous or {}).get('scope'),retired=retired.get(uid),editable_catalog=True)
         except ValueError as error:
-            raise ValueError(f'模板组 {uid}：{error}') from error
+            raise RecordValidationError('group',uid,error) from error
     return after
 
 

@@ -274,9 +274,10 @@ class SyncManager:
     def _phase(self,phase):
         return self._state('pending',phase=phase)
 
-    def _validate(self, root):
+    def _validate(self, root, *baselines):
+        options=[arg for ref in baselines for arg in ('--publication-base',ref)]
         result = run_process([sys.executable,str(root/'frontend/website_data.py'),
-                              'sync-check','--root',str(root)],capture_output=True,
+                              'sync-check','--root',str(root),*options],capture_output=True,
                              encoding='utf-8',errors='replace',timeout=300)
         if result.returncode:
             raise ValueError(result.stderr.strip() or result.stdout.strip() or 'Knowledge validation failed')
@@ -390,6 +391,7 @@ class SyncManager:
                     from website_data import recover
                     recover(self.root)
                     paths=[p for p in self._changed() if allowed_path(p)]
+                    before_save=self._head() if paths else None
                     if paths:
                         from git_paths import commit_selected
                         commit_selected(self.root,paths,'website: save knowledge edits',lambda *args:git(self.root,*args))
@@ -406,9 +408,12 @@ class SyncManager:
                     for key in ('user.name','user.email'):
                         git(candidate,'config',key,git(self.root,'config','--get',key).stdout.strip())
                     git(candidate,'fetch','origin',self.branch)
+                    if before_save and before_save!=remote_head:
+                        self._validate(candidate,before_save)
                     merge_branches(candidate,local_head,remote_head,preferred='left',origin='website')
-                    self._validate(candidate)
                     published=git(candidate,'rev-parse','HEAD').stdout.strip()
+                    baselines=(remote_head,local_head) if published!=local_head and local_head!=remote_head else (remote_head,)
+                    self._validate(candidate,*baselines)
                     self._assert_active()
                     git(candidate,'push','origin',f'{published}:refs/heads/{self.branch}')
                     with wait_sync_lock(self.state_dir):

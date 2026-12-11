@@ -271,6 +271,32 @@ class TemplateMergeTests(unittest.TestCase):
         self.assertTrue(sync.is_blocked(self.root,'group','g'))
         self.assertFalse(sync.is_blocked(self.root,'event','e'))
 
+    def test_website_merge_preserves_stale_reference_while_pinning_new_dependency_conflict(self):
+        import templates_store as library
+        import json_store
+        event = {'id':'e','name':'测试','parameters':[{'id':'pa','key':'a','name':'数值','type':'number'}]}
+        group = {'id':'g','name':'组','event_id':'e','scope':{'player_id':None,'lineup_note_id':None},
+                 'conditions':[],'utterances':[{'id':'u','text':'刷新'}]}
+        stale = {**group,'id':'old','scope':{'player_id':'retired-player','lineup_note_id':None}}
+        events = 'templates/events/e.json'
+        groups = 'templates/groups/g.json'
+        old = 'templates/groups/old.json'
+        base = {events:event,groups:group,old:stale}
+        left = {**base,events:{**event,'parameters':[]}}
+        right = {**base,groups:{**group,'conditions':[{'id':'c','parameter_key':'a','operator':'eq','value':1}]},
+                 old:{**stale,'name':'旧组的新标题'}}
+        added = {**group,'id':'fresh','conditions':[], 'scope':{'player_id':'available','lineup_note_id':None}}
+        right['templates/groups/fresh.json'] = added
+        json_store.write_file(self.root/'website-data/entities/players.json',[{'id':'available'}])
+        trees = {'base':base,'left':left,'right':right}
+        with patch.object(sync,'_tree',side_effect=lambda root,ref:trees[ref]):
+            sync.integrate(self.root,'base','left','right',preferred='left',origin='website')
+        self.assertTrue(sync.is_blocked(self.root,'group','g'))
+        self.assertFalse(sync.is_blocked(self.root,'group','old'))
+        self.assertEqual(json_store.read(self.root/old)['name'],'旧组的新标题')
+        self.assertEqual(json_store.read(self.root/groups)['conditions'],[])
+        self.assertEqual(json_store.read(self.root/'templates/groups/fresh.json'),added)
+
     def test_virtual_builtin_delete_edit_conflict_does_not_resurrect_deleted_event(self):
         import templates_store as library
         git(self.root,'init','-b','master');git(self.root,'config','user.name','Test');git(self.root,'config','user.email','test@example.invalid')

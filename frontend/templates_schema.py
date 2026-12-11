@@ -201,7 +201,7 @@ def validate_event(event, entities, *, retired_suggestions=None, previous=None):
 
 
 def validate_group(group, events, entities, notes, *, previous_scope=None, previous=None,
-                   previous_event=None, retired=None, editable_catalog=False):
+                   previous_event=None, retired=None, editable_catalog=False, recheck_lineup=False):
     fields(group,{'id','name','ignored','event_id','scope','conditions','utterances','related_entities'} | GROUP_METADATA | rules.RULE_FIELDS,
            {'id','name','event_id','scope','conditions','utterances'})
     changed = changed_fields(previous,group)
@@ -295,10 +295,10 @@ def validate_group(group, events, entities, notes, *, previous_scope=None, previ
         if lineup is not None:raise ValueError('适用阵容名称和阵容笔记不能同时设置')
     if player is not None and 'player_id' in scope_changes:
         if not isinstance(player,str) or player not in entities or entities[player].get('category')!='players':raise ValueError('适用棋手不存在')
-    if lineup is not None and scope_changes & {'lineup_note_id','player_id'}:
+    if lineup is not None and (recheck_lineup or scope_changes & {'lineup_note_id','player_id'}):
         note=notes.get(lineup) if isinstance(lineup,str) else None
         if note is None or note.get('type')!='lineup':
-            if not isinstance(lineup,str) or scope!=previous_scope:raise ValueError('适用阵容笔记不存在')
+            if recheck_lineup or not isinstance(lineup,str) or scope!=previous_scope:raise ValueError('适用阵容笔记不存在')
         elif player is None or note.get('player_id')!=player:raise ValueError('阵容笔记与适用棋手不一致')
     unique(group['conditions'],'条件')
     old_conditions = by_id(old.get('conditions',[]))

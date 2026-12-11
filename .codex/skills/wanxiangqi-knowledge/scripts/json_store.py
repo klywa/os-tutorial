@@ -510,7 +510,7 @@ def structure_labels(record):
     return record
 
 
-def validate_semantics(root, record, *, previous=None, require_claim_refs=False):
+def validate_semantics(root, record, *, previous=None, require_claim_refs=False, removed_note_ids=()):
     if record['metadata']['type'] != 'lineup':
         return
     from workspace import validate_meta
@@ -531,7 +531,7 @@ def validate_semantics(root, record, *, previous=None, require_claim_refs=False)
             prior = project(previous, public=True)
             validate_meta(root, selected(current), seasons=seasons, claims=current['claims'],
                           previous=selected(prior), previous_seasons=membership(previous['metadata']),
-                          previous_claims=prior['claims'])
+                          previous_claims=prior['claims'], removed_note_ids=removed_note_ids)
     except (TypeError, AttributeError, KeyError) as exc:
         raise ValueError('阵容结构格式无效，请检查阶段成员与运营条件') from exc
 
