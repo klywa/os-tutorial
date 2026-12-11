@@ -25,6 +25,19 @@ describe('manual template form submission',()=>{
   expect(()=>prepareEditorGroup({...base,name:''},event,base)).toThrow(/名称/);
   expect(()=>prepareEditorGroup({...base,priority:1.5},event,base)).toThrow(/整数/);
  });
+ it('retains stored range members when adding a mode',()=>{
+  const old={...base,mode:['普通','  旧模式 ','']};
+  const edited={...old,mode:[...old.mode,' 娱乐 ']};
+  expect(prepareEditorGroup(edited,event,old).mode).toEqual(['普通','  旧模式 ','','娱乐']);
+ });
+ it('validates fractional integer literals only on newly edited leaves',()=>{
+  const definition={...event,parameters:[{id:'a',name:'数量',key:'count',type:'number' as const,dsl_type:'int'}]};
+  const leaf={kind:'leaf' as const,left:'count',operator:'>',right:'1.5'};
+  const old={...base,conditions:[],editor_mode:'tree' as const,condition_tree:{kind:'all' as const,children:[leaf]}};
+  const withLeaf=(right:string)=>({...old,condition_tree:{kind:'all' as const,children:[leaf,{...leaf,right}]}});
+  expect(()=>prepareEditorGroup(withLeaf('2'),definition,old)).not.toThrow();
+  expect(()=>prepareEditorGroup(withLeaf('2.5'),definition,old)).toThrow(/整数/);
+ });
  it('saves a changed keyed condition when an untouched line has an old invalid slot',()=>{
   const old:TemplateGroup={...base,syntax_version:'0.5',extra_key:'5',expression:'',conditions:[],
    utterances:[{id:'stale',text:'{{unknown_slot}}'}]};
@@ -37,6 +50,10 @@ describe('manual template form submission',()=>{
   const retained=prepareEditorGroup({...legacy,expression:edited.expression},event,legacy);
   expect(retained.syntax_version).toBe('0.4');
   expect(retained.expression).toBe(edited.expression);
+  for(const text of [' ','a'.repeat(100001)]){
+   const base={...legacy,utterances:[{id:'plain',text}]};
+   expect(prepareEditorGroup({...base,expression:edited.expression},event,base).syntax_version).toBe('0.4');
+  }
  });
  it('preserves an existing keyed rule and checks only newly edited wording',()=>{
   const old:TemplateGroup={...base,syntax_version:'0.4',extra_key:'5',expression:'(old',conditions:[],

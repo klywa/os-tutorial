@@ -104,7 +104,9 @@ export function prepareConditionDraftGroup(group:TemplateGroup,event:TemplateEve
    const old=new Map(previous.utterances.map(row=>[row.id,row.text]));
    try{
     for(const row of group.utterances){
-     if(old.get(row.id)===row.text)validateV04Template(event.name,row.text,currentTemplateSyntax);
+     if(old.get(row.id)!==row.text)continue;
+     if(!row.text.trim()||Array.from(row.text).length>100000)return value;
+     validateV04Template(event.name,row.text,currentTemplateSyntax);
     }
    }catch{return value;} // The stored syntax can keep an old line that cannot migrate.
   }

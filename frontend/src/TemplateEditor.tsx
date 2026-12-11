@@ -10,7 +10,7 @@ import {prepareConditionDraftGroup} from './conditionDiagnostics';
 import TemplateScopeFields from './TemplateScopeFields';
 import {fileTemplateScopeName} from './templateFile';
 import TemplateRuleEditor from './TemplateRuleEditor';
-import {completeTree,emptyTree,listPaths,newLeaf,renderRule,treeEntities,type ConditionCatalog,type ConditionNode} from './templateRules';
+import {completeTree,emptyTree,findPathOption,listPaths,newLeaf,renderRule,treeEntities,type ConditionCatalog,type ConditionNode} from './templateRules';
 import {useContext,useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import MetadataSuggestions,{TemplateMetadataChoices,templateMetadataScope} from './MetadataSuggestions';
 import {categoryNames,EntityChip,ReadingCards,useCards} from './EntityCards';
@@ -74,9 +74,14 @@ function TemplateTagInput({tags,onChange,label='标签'}:{tags:string[];onChange
  </div>;
 }
 
-function trimRange(value:TemplateRange|undefined):TemplateRange|undefined{
+function trimRange(value:TemplateRange|undefined,previous?:TemplateRange):TemplateRange|undefined{
  if(!Array.isArray(value))return value?.trim();
- const values=value.map(item=>item.trim()).filter(Boolean);
+ const prior=Array.isArray(previous)?[...previous]:[];
+ const values=value.flatMap(item=>{
+  const index=prior.indexOf(item);
+  if(index>=0){prior.splice(index,1);return [item];}
+  return item.trim()?[item.trim()]:[];
+ });
  return values.length?values:undefined;
 }
 
@@ -93,6 +98,19 @@ export function prepareEditorGroup(draft:TemplateGroup,event:TemplateEvent,previ
   throw new Error('至少填写一条完整话术');
  if((changedEvent||changed('editor_mode')||changed('condition_tree'))&&draft.editor_mode!=='text'&&draft.condition_tree&&!completeTree(draft.condition_tree))
   throw new Error('请填写完整的条件，并为每个子组添加条件');
+ if(draft.editor_mode!=='text'&&draft.condition_tree&&(changedEvent||changed('condition_tree')||changed('editor_mode'))){
+  const paths=listPaths(event,options.catalog);
+  function leaves(tree:ConditionNode):Extract<ConditionNode,{kind:'leaf'}>[]{
+   return tree.kind==='leaf'?[tree]:tree.children.flatMap(leaves);
+  }
+  const prior=previous?.condition_tree&&!changedEvent&&!changed('editor_mode')?leaves(previous.condition_tree).map(row=>JSON.stringify(row)):[];
+  for(const row of leaves(draft.condition_tree)){
+   const i=prior.indexOf(JSON.stringify(row));
+   if(i>=0){prior.splice(i,1);continue;}
+   if(row.operator&&row.operator!=='in'&&!findPathOption(paths,row.right)&&findPathOption(paths,row.left)?.type==='int'
+      &&!Number.isInteger(Number(row.right)))throw new Error('该条件需要整数');
+  }
+ }
  if(changed('priority')&&!Number.isSafeInteger(draft.priority??0))throw new Error('优先级必须是整数');
  const priorConditions=new Map(previous?.conditions.map(row=>[row.id,row]));
  const conditions=draft.conditions.map(condition=>{
@@ -117,7 +135,7 @@ export function prepareEditorGroup(draft:TemplateGroup,event:TemplateEvent,previ
  const value={...draft,conditions};
  if(!previous)value.name=canonicalTemplateName(draft,event)??event.name;
  else if(changed('name'))value.name=draft.name.trim();
- for(const field of ['mode','version'] as const)if(changed(field))value[field]=trimRange(draft[field]);
+ for(const field of ['mode','version'] as const)if(changed(field))value[field]=trimRange(draft[field],previous?.[field]);
  return prepareConditionDraftGroup(value,event,previous);
 }
 
