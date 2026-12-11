@@ -86,19 +86,17 @@ export function prepareConditionDraftGroup(group:TemplateGroup,event:TemplateEve
  const raw=group.expression??'';
  const unchanged=previous&&raw===(previous.expression??'')&&group.event_id===previous.event_id&&
   group.editor_mode===previous.editor_mode&&group.syntax_version===previous.syntax_version&&group.extra_key===previous.extra_key;
- if(keyedTemplateSyntax(group.syntax_version))validateExtraKey(event.name,group.extra_key??'');
- const conditionError=group.editor_mode==='tree'?undefined:
-  (unchanged?previous.conditions_error:undefined)??conditionExpressionError(raw,event,group,!unchanged);
- if(keyedTemplateSyntax(group.syntax_version)){
-  const sameEvent=group.event_id===previous?.event_id;
+ const keyed=keyedTemplateSyntax(group.syntax_version);
+ if(keyed){
+  const sameSyntax=group.event_id===previous?.event_id&&group.syntax_version===previous.syntax_version;
   const prior=new Map(previous?.utterances.map(row=>[row.id,row.text]));
   for(const row of group.utterances){
-   if(!sameEvent||prior.get(row.id)!==row.text)validateV04Template(event.name,row.text,group.syntax_version,true);
+   if(!sameSyntax||prior.get(row.id)!==row.text)validateV04Template(event.name,row.text,group.syntax_version,true);
   }
  }
+ if(unchanged)return {...group,conditions_error:previous.conditions_error};
+ if(keyed)validateExtraKey(event.name,group.extra_key??'');
+ const conditionError=group.editor_mode==='tree'?undefined:conditionExpressionError(raw,event,group,true);
  if(!conditionError)return upgradeKeyedGroup({...group,conditions_error:undefined},event.name);
- if(keyedTemplateSyntax(group.syntax_version)){
-  for(const row of group.utterances)validateV04Template(event.name,row.text,group.syntax_version);
- }
  return {...group,expression:raw,conditions_error:conditionError};
 }

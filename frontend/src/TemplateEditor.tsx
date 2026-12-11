@@ -80,6 +80,47 @@ function trimRange(value:TemplateRange|undefined):TemplateRange|undefined{
  return values.length?values:undefined;
 }
 
+export function prepareEditorGroup(draft:TemplateGroup,event:TemplateEvent,previous?:TemplateGroup,
+ options:{localFile?:boolean;catalog?:ConditionCatalog}={}):TemplateGroup{
+ const changed=(field:keyof TemplateGroup)=>!previous||JSON.stringify(draft[field])!==JSON.stringify(previous[field]);
+ const changedEvent=changed('event_id'),changedSyntax=changed('syntax_version');
+ if(changed('explanation')&&Array.from(draft.explanation??'').length>templateExplanationLimit)
+  throw new Error('说明与依据最多可填写 300 字');
+ if(previous&&changed('name')&&!draft.name.trim())throw new Error('请填写模板组名称');
+ const previousLines=new Map(previous?.utterances.map(row=>[row.id,row.text]));
+ const lines=draft.utterances.filter(row=>changedEvent||changedSyntax||previousLines.get(row.id)!==row.text);
+ if((changed('utterances')&&!draft.utterances.length)||lines.some(row=>!row.text.trim()))
+  throw new Error('至少填写一条完整话术');
+ if((changedEvent||changed('editor_mode')||changed('condition_tree'))&&draft.editor_mode!=='text'&&draft.condition_tree&&!completeTree(draft.condition_tree))
+  throw new Error('请填写完整的条件，并为每个子组添加条件');
+ if(changed('priority')&&!Number.isSafeInteger(draft.priority??0))throw new Error('优先级必须是整数');
+ const priorConditions=new Map(previous?.conditions.map(row=>[row.id,row]));
+ const conditions=draft.conditions.map(condition=>{
+  if(!changedEvent&&JSON.stringify(priorConditions.get(condition.id))===JSON.stringify(condition))return condition;
+  const parameter=event.parameters.find(row=>row.key===condition.parameter_key);
+  if(!parameter)throw new Error('条件引用了不存在的参数');
+  const value=condition.value,range=Array.isArray(value)?value:[],entity=value as {id?:string;name?:string}|null;
+  return {...condition,value:parseConditionValue(parameter.type,condition.operator,
+   parameter.type==='entity'?String(entity?.id??''):String(condition.operator==='between'?range[0]??'':value??''),
+   parameter.type==='entity'?String(entity?.name??''):String(range[1]??''))};
+ });
+ if(!keyedTemplateSyntax(draft.syntax_version)){
+  for(const {text} of lines){
+   const unknown=placeholderKeys(text).filter(key=>!event.parameters.some(parameter=>parameter.key===key));
+   if(unknown.length)throw new Error('话术引用未知参数：'+unknown.join('、'));
+   if(options.localFile){
+    const invalid=invalidDirectPaths(text,event,options.catalog);
+    if(invalid.length)throw new Error('话术引用需要可用的单值路径：'+[...new Set(invalid)].join('、'));
+   }
+  }
+ }
+ const value={...draft,conditions};
+ if(!previous)value.name=canonicalTemplateName(draft,event)??event.name;
+ else if(changed('name'))value.name=draft.name.trim();
+ for(const field of ['mode','version'] as const)if(changed(field))value[field]=trimRange(draft[field]);
+ return prepareConditionDraftGroup(value,event,previous);
+}
+
 export type TemplateEditorScratch={draft?:TemplateGroup;conditionText?:string;addedParameters?:TemplateParameter[];parameterAdding?:boolean;resolve?:boolean;error?:string;busy?:boolean;onComplete?:()=>void};
 export default function TemplateEditor({group,review=false,creating=false,embedded=false,localFile=false,allowEventParameters=true,scopeName,entities:archivedEntities=[],conditionLinks={},catalog,events,players,lineups,annotator,onSave,onSaveAllConditions,onSaveAndApprove,onClose,onDirty,onOpenEventSettings,formalConflict,scratch}:{group:TemplateGroup;scratch?:TemplateEditorScratch;review?:boolean;creating?:boolean;embedded?:boolean;localFile?:boolean;allowEventParameters?:boolean;scopeName?:(id:string|null)=>string;catalog?:ConditionCatalog;entities?:{id:string;name:string}[];conditionLinks?:Record<string,{id:string;name:string}[]>;events:TemplateEvent[];players:Entity[];lineups:Note[];annotator:boolean;onSave:(group:TemplateGroup,event?:TemplateEvent,resolve?:boolean)=>Promise<void>;onSaveAllConditions?:(group:TemplateGroup)=>Promise<void>;onSaveAndApprove?:(group:TemplateGroup,event?:TemplateEvent,resolve?:boolean)=>Promise<void>;formalConflict?:string;onClose:()=>void;onDirty?:(dirty:boolean)=>void;onOpenEventSettings?:()=>void}){
  const [draft,setDraft]=useState(()=>scratch?.draft??structuredClone(group)),[busy,setBusy]=useState(!!scratch?.busy),[error,setError]=useState(scratch?.error??'');const cards=useCards(),lastText=useRef<HTMLTextAreaElement|null>(null);
@@ -137,22 +178,12 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
  const onlyConditionEdits=!addedParameters.length&&!parameterAdding&&draft.extra_key===group.extra_key&&
   groupDiffKeys(group,draft).every(key=>key==='rule'||key==='scope');
  async function save(action?:string){if(busy||action==='all'&&!onlyConditionEdits)return;setError('');try{
-  if(explanationLength>templateExplanationLimit)throw new Error('说明与依据最多可填写 300 字');
   if(parameterAdding)throw new Error('请先添加事件参数，或取消新增参数');
-  if(!creating&&!draft.name.trim())throw new Error('请填写模板组名称');if(!event)throw new Error('请选择事件');if(!draft.utterances.length||draft.utterances.some(u=>!u.text.trim()))throw new Error('至少填写一条完整话术');
-  if(draft.editor_mode!=='text'&&draft.condition_tree&&!completeTree(draft.condition_tree))throw new Error('请填写完整的条件，并为每个子组添加条件');
-  if(!Number.isSafeInteger(draft.priority??0))throw new Error('优先级必须是整数');
-  const conditions=draft.conditions.map(c=>{const p=event.parameters.find(p=>p.key===c.parameter_key);if(!p)throw new Error('条件引用了不存在的参数');const v=c.value,range=Array.isArray(v)?v:[];return {...c,value:parseConditionValue(p.type,c.operator,p.type==='entity'?String((v as {id?:string})?.id??''):String(c.operator==='between'?range[0]??'':v??''),p.type==='entity'?String((v as {name?:string})?.name??''):String(range[1]??''))};});
-  for(const u of v04?[]:draft.utterances){const unknown=placeholderKeys(u.text).filter(k=>!event.parameters.some(p=>p.key===k));if(unknown.length)throw new Error('话术引用未知参数：'+unknown.join('、'));}
-  if(localFile&&!v04){
-   const invalid=draft.utterances.flatMap(({text})=>invalidDirectPaths(text,event,catalog));
-   if(invalid.length)throw new Error('话术引用需要可用的单值路径：'+[...new Set(invalid)].join('、'));
-  }
+  if(!event)throw new Error('请选择事件');
+  const value=prepareEditorGroup(creating?{...conditionDraft,
+   related_entities:[...new Map([...draft.related_entities,...detectedCards].map(card=>[card.id,card])).values()]}:conditionDraft,
+   event,creating?undefined:group,{localFile,catalog});
   setSaving(true);
-  const value=prepareConditionDraftGroup({...conditionDraft,
-   name:creating?(canonicalTemplateName(conditionDraft,event)??event.name):draft.name.trim(),
-   related_entities:creating?[...new Map([...draft.related_entities,...detectedCards].map(card=>[card.id,card])).values()]:draft.related_entities,
-   version:trimRange(draft.version),mode:trimRange(draft.mode),conditions},event,group);
   const addedEvent=addedParameters.length?event:undefined;
   if(action==='all'&&onSaveAllConditions)await onSaveAllConditions(value);
   else if(action==='approve'&&onSaveAndApprove)await onSaveAndApprove(value,addedEvent,!!formalConflict&&resolve);

@@ -1,9 +1,31 @@
 import {describe,it,expect} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {TemplateGroupCard} from './TemplateLibrary';
-import {ConditionInput} from './TemplateEditor';
+import {ConditionInput,prepareEditorGroup} from './TemplateEditor';
 import {effectiveExpression} from './templates';
 import type {TemplateEvent,TemplateGroup} from './templates';
+describe('manual template form submission',()=>{
+ const event:TemplateEvent={id:'evt',name:'解释为何棋手升级',parameters:[]};
+ const base:TemplateGroup={id:'g',name:'  原名  ',mode:'  旧模式 ',event_id:event.id,
+  scope:{player_id:null,lineup_note_id:null},explanation:'旧'.repeat(301),related_entities:[],
+  conditions:[{id:'old',parameter_key:'missing',operator:'eq',value:'old'}],
+  utterances:[{id:'stale',text:'{retired}'},{id:'edit',text:'原稿'}]};
+ it('sends an edited line while preserving other stored fields and lines verbatim',()=>{
+  const edited={...base,utterances:[base.utterances[0],{id:'edit',text:'新话术'}]};
+  expect(prepareEditorGroup(edited,event,base)).toEqual(edited);
+  for(const text of ['  ','{bad}']){
+   expect(()=>prepareEditorGroup({...edited,utterances:[base.utterances[0],{id:'edit',text}]},event,base)).toThrow();
+  }
+  expect(()=>prepareEditorGroup({...edited,explanation:'新'.repeat(301)},event,base)).toThrow(/300/);
+ });
+ it('preserves an existing keyed rule and checks only newly edited wording',()=>{
+  const old:TemplateGroup={...base,syntax_version:'0.4',extra_key:'5',expression:'(old',conditions:[],
+   utterances:[{id:'stale',text:'{{unavailable}}'},{id:'edit',text:'原稿'}]};
+  const edited={...old,utterances:[old.utterances[0],{id:'edit',text:'新话术'}]};
+  expect(prepareEditorGroup(edited,event,old)).toEqual(edited);
+  expect(()=>prepareEditorGroup({...edited,utterances:[old.utterances[0],{id:'edit',text:'{{changedBad}}'}]},event,old)).toThrow();
+ });
+});
 describe('template group reading',()=>{
  it.each([[undefined,'arg1','arg2'],['0.4','动作.目标英雄','动作.装备']] as const)(
   'shows action parameters in the syntax of the template %s', (syntax_version,hero,equipment)=>{
