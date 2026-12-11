@@ -88,6 +88,20 @@ class NoteBundleTests(unittest.TestCase):
         summary = next(row for row in catalog['notes'] if row['id'] == 'note-new')
         self.assertEqual(summary['modes'], ['万象速决'])
 
+    def test_approval_rejects_an_older_pending_lineup_with_a_dangling_claim(self):
+        lineup = self.s2_lineup()
+        pid, = self.submit(self.bundle(lineup))['ids']
+        with self.store._db() as conn:
+            row = self.store._get(conn, pid)
+            stage = row['_created_record']['body']['semantics']['overview']['presets'][0]['stages']['late']
+            stage['claim_refs'] = ['removed-claim']
+            self.store._put(conn, row)
+        with self.assertRaisesRegex(ValueError, 'removed-claim'):
+            self.action(self.store.get(ADMIN, pid))
+        self.assertEqual(self.store.get(ADMIN, pid)['status'], 'pending')
+        self.assertIsNone(test_proposals.json_store.load_record(self.root, 'note-new'))
+
+
     def test_existing_lineup_bundle_cannot_omit_or_change_structured_overview(self):
         lineup = self.s2_lineup()
         pid, = self.submit(self.bundle(lineup))['ids']

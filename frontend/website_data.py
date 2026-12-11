@@ -168,7 +168,55 @@ def validate(root=ROOT):
     return _validate_records(root)
 
 
-def _validate_records(root):
+def publication_entities(root):
+    categories=[{**row,'category':category} for category in wxq.CATEGORIES
+                for row in store.read(root/FOLDER/'entities'/(category+'.json'),[])]
+    entities={row['id']:row for row in categories}
+    entities.update({row['id']:row for row in store.read(root/FOLDER/'cards.json',[])})
+    return categories,entities
+
+
+def _publication_changes(root, ref, records, templates, metadata, entities):
+    import knowledge_git
+    import templates_store, templates_sync
+    # Only immutable commit IDs supplied by the publication worker are baselines.
+    if not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}',ref):raise ValueError('发布校验需要完整 Git 提交标识')
+    index = knowledge_git._blob(root,ref,store.INDEX) or {'notes':[]}
+    previous_notes = {row['id']:row for row in index['notes']}
+    store.validate_identity_changes(index['notes'], (record['metadata'] for record in records))
+    removed = previous_notes.keys() - {record['metadata']['id'] for record in records}
+    paths = ('knowledge','templates')
+    tracked = knowledge_git._git(root,'diff','--no-renames','--name-only','-z',ref,'--',*paths).stdout
+    untracked = knowledge_git._git(root,'ls-files','--others','--exclude-standard','-z','--',*paths).stdout
+    changed = set((tracked+untracked).split('\0'))
+    for record in records:
+        meta = record['metadata']
+        if meta['type']!='lineup':continue
+        row = previous_notes.get(meta['id'])
+        path = meta['path']
+        if row is None:
+            store.validate_semantics(root,record,require_claim_refs=True)
+            continue
+        if row['path'] != path or path in changed or store.meta_path(path) in changed:
+            previous = {'body':knowledge_git._blob(root,ref,row['path']),
+                        'metadata':knowledge_git._blob(root,ref,store.meta_path(row['path']))}
+        elif removed and any(m.get('target') in removed for m in store.project(record,public=True)['meta'].get('matchups',[])):
+            previous = record
+        else:continue
+        store.validate_semantics(root,record,previous=previous,require_claim_refs=True,removed_note_ids=removed)
+
+    def library_path(path):
+        return (path in (templates_store.META,templates_store.STATE) or
+                path.startswith(('templates/events/','templates/groups/')))
+    before, before_meta = templates, metadata
+    if any(library_path(path) for path in changed):
+        tree = {path:(knowledge_git._blob(root,ref,path) if path in changed else store.read(root/path))
+                for path in templates_sync.known_paths(root,ref) if library_path(path)}
+        before,before_meta = templates_sync._public_at(tree)
+    templates_store.validate_changes(root,before,templates,entities=entities,metadata=before_meta,previous_notes=previous_notes)
+
+
+def _validate_records(root, *, baselines=()):
     # Validation is read-only: private history never needs to be copied or
     # rendered. Keep the same structural/reference checks as store.validate.
     records=store.records(root,clone=False)
@@ -186,28 +234,29 @@ def _validate_records(root):
         if path.is_file() and path.suffix!='.json':
             raise ValueError('知识库含非JSON文件：'+str(path))
     # Validate against published entities without requiring previously hydrated caches.
-    categories=[{**row,'category':category} for category in wxq.CATEGORIES for row in store.read(root/FOLDER/'entities'/(category+'.json'),[])]
+    categories,entities=publication_entities(root)
     from unittest.mock import patch
-    with patch.object(wxq,'entities',return_value=categories):
-        for record in records:store.validate_semantics(root,record)
     from usage_matches import read
     read(root)
     import templates_store,templates_sync
-    templates=templates_store._load(root)[0]
-    cards=store.read(root/FOLDER/'cards.json',[])
-    entities={row['id']:row for row in categories}
-    entities.update({row['id']:row for row in cards})
-    templates_store.validate(root,templates['events'],templates['groups'],entities=entities)
+    templates,metadata=templates_store._load(root)
+    with patch.object(wxq,'entities',return_value=categories):
+        if baselines:
+            for ref in dict.fromkeys(baselines):
+                _publication_changes(root,ref,records,templates,metadata,entities)
+        else:
+            for record in records:store.validate_semantics(root,record)
+            templates_store.validate(root,templates['events'],templates['groups'],entities=entities)
     templates_sync.validate_events(root)
     return {'valid':True,'notes':len(records)}
 
 
-def sync_check(root=ROOT):
+def sync_check(root=ROOT, *, baselines=()):
     root=Path(root)
     recover(root)
     manifest=verify_package(root)
     _prepare_verified(root,manifest)
-    return _validate_records(root)
+    return _validate_records(root,baselines=baselines)
 
 
 def recover(root=ROOT):
@@ -229,6 +278,10 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command',choices=['export','validate','prepare','recover','sync-check'])
     parser.add_argument('--root',type=Path,default=ROOT)
+    parser.add_argument('--publication-base',action='append',default=[])
     args=parser.parse_args()
-    try:print(json.dumps(globals()[args.command.replace('-','_')](args.root),ensure_ascii=False))
+    if args.publication_base and args.command!='sync-check':parser.error('--publication-base requires sync-check')
+    try:
+        options = {'baselines':args.publication_base} if args.command=='sync-check' else {}
+        print(json.dumps(globals()[args.command.replace('-','_')](args.root,**options),ensure_ascii=False))
     except (OSError,ValueError,KeyError,TypeError) as exc:parser.exit(1,str(exc)+'\n')

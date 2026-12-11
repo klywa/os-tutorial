@@ -29,6 +29,45 @@ class TemplateHttpTests(unittest.TestCase):
         code,data,headers=self.call('/os-tutorial/api/auth/login','POST',{'username':name,'password':'aa2025'})
         self.assertEqual(code,200,data);self.cookie=headers['Set-Cookie'].split(';')[0]
 
+    def test_manual_read_and_edit_work_with_an_unrelated_legacy_event_type(self):
+        import json_store
+        import templates_store as library
+        api='/os-tutorial/api/templates'
+        self.user('klywa')
+        bad={'id':'broken','name':'旧事件','parameters':[{'id':'p','key':'bad','name':'旧参数','type':'retired'}]}
+        json_store.write_file(self.http.root/'templates/events/broken.json',bad)
+        json_store.write_file(self.http.root/'templates/groups/example.json',group())
+        code,state,_=self.call(api)
+        self.assertEqual(code,200,state)
+        self.assertIn(bad,state['events'])
+        code,result,_=self.call(api+'/changes','POST',{'revision':state['revision'],
+            'group_patches':[{'id':'example','fields':{'set':{'name':'已编辑'},'remove':[]}}]})
+        self.assertEqual(code,200,result)
+        self.assertEqual(library.snapshot(self.http.root)['groups'][0]['name'],'已编辑')
+        self.assertEqual(json_store.read(self.http.root/'templates/events/broken.json'),bad)
+
+    def test_manual_patches_keep_an_unparseable_rule_and_unmodified_sibling_line(self):
+        import templates_store as library
+        import json_store
+        api='/os-tutorial/api/templates'
+        self.user('klywa')
+        base=group()
+        base.update(version=['S2','S2'],expression='(in @',editor_mode='text',
+                    utterances=[{'id':'legacy','text':'{missing}'},{'id':'line','text':'原稿'}])
+        path=self.http.root/'templates/groups/example.json'
+        json_store.write_file(path,base)
+        state=library.snapshot(self.http.root)
+        for fields in ({'name':'新名称'}, {'utterances':[base['utterances'][0],{'id':'line','text':'改稿'}]}):
+            code,saved,_=self.call(api+'/changes','POST',{'revision':state['revision'],
+                'group_patches':[{'id':'example','fields':{'set':fields,'remove':[]}}]})
+            self.assertEqual(code,200,saved)
+            state=library.snapshot(self.http.root)
+            value=json_store.read(path)
+            self.assertEqual((value['expression'],value['version'],value['utterances'][0]),
+                             (base['expression'],base['version'],base['utterances'][0]))
+            self.assertNotIn('conditions_error',value)
+            self.assertEqual(self.call(api)[0],200)
+
     def test_guests_viewers_and_origin(self):
         self.assertEqual(self.call('/os-tutorial/api/templates')[0],401)
         self.user('reader')

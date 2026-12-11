@@ -35,7 +35,11 @@ def equivalent(previous, incoming, events, catalog):
             value.update(projection)
         return value
 
-    return author_content(previous)==author_content(incoming)
+    try:
+        return schema.same_value(author_content(previous),author_content(incoming))
+    except (ValueError, KeyError):
+        # Legacy authoring values may have no normalized display form.
+        return schema.same_value(content(previous),content(incoming))
 
 
 def official(root, season, entities=None):
@@ -189,7 +193,14 @@ def prepare(root, current, changes, actor, *, source='editor', entities=None, or
                 prior.get(key) != value.get(key) for key in REVIEWED_EDIT_FIELDS):
             status = prior['review_status']
             value.update({key: prior[key] for key in ('reviewed_by', 'reviewed_at') if key in prior})
-        versions = schema.group_versions(value)
+        try:
+            versions = schema.group_versions(value)
+        except ValueError:
+            if operation != 'editor' or not prior:raise
+            if value.get('version')!=prior.get('version'):schema.validate_range_change(prior,value,'version')
+            usable=schema.project_range(value,'version')
+            versions=schema.group_versions({'version':usable}) if isinstance(usable,list) and usable else (
+                (prior.get('entity_snapshot') or {}).get('season','S1'),)
         supplied_snapshot = supplied.get('entity_snapshot')
         snapshot_season = supplied_snapshot.get('season') if isinstance(supplied_snapshot, dict) else None
         prior_snapshot = prior.get('entity_snapshot', {})
@@ -200,12 +211,20 @@ def prepare(root, current, changes, actor, *, source='editor', entities=None, or
             catalogs[season] = official(root, season, entities) if season in ('S1','S2') else {'season': season, 'items': []}
         value.update(review_status=status, last_modified_by=modifier)
         try:
-            if rules_catalog is None:rules_catalog=store.rules.library_catalog(events.values(),root=root)
+            if rules_catalog is None:rules_catalog=store.rules.library_catalog(events.values(),root=root,editable=operation=='editor')
             file_snapshot=supplied_snapshot if operation in ('file-import','import') else None
             if isinstance(file_snapshot,dict) and file_snapshot.get('season')==season:
                 value['entity_snapshot'] = deepcopy(file_snapshot)
             else:
-                value['entity_snapshot'] = _snapshot(value, events, catalogs[season], rules_catalog)
+                try:
+                    value['entity_snapshot'] = _snapshot(value, events, catalogs[season], rules_catalog)
+                except ValueError:
+                    if operation != 'editor' or not prior or any(value.get(key)!=prior.get(key) for key in
+                            ('event_id','expression','syntax_version','extra_key','conditions_error')):raise
+                    # An uninterpretable old rule contributes no new expression-derived links.
+                    snapshot=_snapshot({**value,'conditions_error':True},events,catalogs[season],rules_catalog)
+                    snapshot['entities']={**prior_snapshot.get('entities',{}),**snapshot['entities']}
+                    value['entity_snapshot']=snapshot
         except (KeyError, AttributeError) as exc:
             raise ValueError('模板组关联实体格式无效') from exc
         result.append({**change, 'value': value})

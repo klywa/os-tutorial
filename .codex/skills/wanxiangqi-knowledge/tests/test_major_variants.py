@@ -41,6 +41,30 @@ class MajorVariantsTests(unittest.TestCase):
   for key in ('condition_refs','baseline_refs','claim_refs','late_variant_ids','operation_route_ids'):
    m=copy.deepcopy(n['meta']);m['major_variants'][0][key]=['absent']
    with self.assertRaises(ValueError):tactics.validate(m,lambda _:None,n['claims'])
+ def test_scope_checks_support_when_a_comparison_is_activated(self):
+  n = note()
+  previous = n['meta']
+  claims = n['claims']
+  differences = previous['major_variants'][0]['differences']
+  differences['skills'] = {'status': 'unknown', 'claim_refs': ['missing']}
+  differences['tempo'] = {'status': 'different', 'claim_refs': []}
+  candidate = copy.deepcopy(previous)
+  candidate['major_variants'][0]['name'] = '新的变阵名称'
+  tactics.validate(candidate, lambda _: None, claims, previous=previous, previous_claims=claims)
+
+  changed = candidate['major_variants'][0]['differences']
+  changed['skills']['status'] = 'different'
+  with self.assertRaisesRegex(ValueError, 'missing'):
+   tactics.validate(candidate, lambda _: None, claims, previous=previous, previous_claims=claims)
+
+  changed['tempo']['status'] = 'unknown'
+  changed['skills']['status'] = 'unknown'
+  tactics.validate(candidate, lambda _: None, claims, previous=previous, previous_claims=claims)
+
+  previous['major_variants'][0]['differences']['skills']['status'] = 'different'
+  tactics.validate(candidate, lambda _: None, claims, previous=previous, previous_claims=claims)
+
+
  def test_remap_nested_refs_and_clear_marks_unknown(self):
   m=note()['meta'];tactics.remap_claims(m,{'change'},'manual')
   v=m['major_variants'][0];self.assertEqual(v['condition_refs'],['manual']);self.assertEqual(v['differences']['mechanism']['claim_refs'],['manual'])

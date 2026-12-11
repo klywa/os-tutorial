@@ -28,6 +28,24 @@ class OverviewTests(unittest.TestCase):
         entry['value'] = '修改后的建议'
         self.assertIn('修改后的建议', doc.reading(body, note)['overview_operations']['early'][0]['markdown'])
 
+    def test_overview_checks_new_claim_refs_and_claims_removed_by_the_edit(self):
+        from copy import deepcopy
+        from overview import default_overview, validate
+
+        meta = {'overview': default_overview({})}
+        stage = meta['overview']['presets'][0]['stages']['early']
+        stage['claim_refs'] = ['formerly-missing', 'deleted']
+        previous = deepcopy(meta)
+        claims = [{'id': 'deleted'}]
+        with self.assertRaisesRegex(ValueError, '不存在的结论.*deleted'):
+            validate(meta, [], [], previous=previous, previous_claims=claims)
+        stage['claim_refs'] = ['formerly-missing']
+        validate(meta, [], [], previous=previous, previous_claims=claims)
+        stage['claim_refs'].append('new-missing')
+        with self.assertRaisesRegex(ValueError, '不存在的结论.*new-missing'):
+            validate(meta, [], [], previous=previous, previous_claims=claims)
+
+
     def test_non_lineup_has_no_overview(self):
         body = doc.parse('# 棋手\n\n## 前期\n\n说明\n')
         result = doc.reading(body, {'id':'player','revision':'r','type':'player'})

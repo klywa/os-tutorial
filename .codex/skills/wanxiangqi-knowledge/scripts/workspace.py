@@ -530,88 +530,136 @@ def _season_validation_entities(paths):
     return {row['id']: row for path, _ in paths for row in wxq.read_json(path, [])}
 
 
-def validate_meta(root, meta, *, seasons=('S1',)):
+def validate_meta(root, meta, *, seasons=('S1',), previous=None, previous_seasons=None,
+                  claims=None, previous_claims=None, removed_note_ids=()):
+    from semantic_changes import affected_references, rows_by_key
+    from tactics import validate as validate_tactics
+    from overview import validate as validate_overview
+
     if not isinstance(meta, dict):
         raise ValueError('阵容信息必须为对象')
     expected = {'required_factions', 'players', 'core_heroes', 'compositions', 'ban_conditions', 'matchups'}
     if not expected.issubset(meta) or set(meta) - expected - {'operation_routes', 'late_variants', 'overview', 'major_variants','common_claim_refs','player_branches','assessment'} or not isinstance(meta['compositions'], dict) or set(meta['compositions']) != {'early', 'middle', 'late'}:
         raise ValueError('阵容信息缺失必需字段或阶段')
-    if not isinstance(meta['ban_conditions'], list) or not isinstance(meta['matchups'], list):
+    if (not isinstance(meta['ban_conditions'], list) or not isinstance(meta['matchups'], list)):
         raise ValueError('适用条件和针对策略须为列表')
-    root=Path(root)
-    signature=[]
-    for category in wxq.CATEGORIES:
-        path=root/'entities'/(category+'.json')
-        try:
-            stat=path.stat();signature.append((stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size))
-        except FileNotFoundError:signature.append(None)
-    from note_seasons import SEASONS
-    from reader_store import signature as file_signature
-    seasonal_paths = [root.resolve()/'website-data'/'seasons'/season/'cards.json'
-                      for season in SEASONS if season in seasons]
-    seasonal = _season_validation_entities(tuple((path, tuple(stamp)) for path in seasonal_paths
-                                                  if (stamp := file_signature(path)) is not None))
-    # The legacy catalog covers S1. Player identities are shared by all seasons.
-    entities = {e['id']: e for e in _validation_entities(root.resolve(),tuple(signature))
-                if 'S1' in seasons or e.get('category') == 'players'}
-    entities.update(seasonal)
+    if any(not isinstance(members, list) for members in meta['compositions'].values()):
+        raise ValueError('阶段组成无效')
+    recheck_entities = previous_seasons is not None and set(seasons) != set(previous_seasons)
+    old = previous or {}
+    root = Path(root)
+    entities = {}
+    seasonal = {}
+    if previous != meta or recheck_entities or removed_note_ids:
+        signature = []
+        for category in wxq.CATEGORIES:
+            path = root / 'entities' / (category + '.json')
+            try:
+                stat = path.stat()
+                signature.append((stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
+            except FileNotFoundError:
+                signature.append(None)
+        from note_seasons import SEASONS
+        from reader_store import signature as file_signature
+        seasonal_paths = [root.resolve() / 'website-data' / 'seasons' / season / 'cards.json'
+                          for season in SEASONS if season in seasons]
+        seasonal = _season_validation_entities(tuple((path, tuple(stamp)) for path in seasonal_paths
+                                                    if (stamp := file_signature(path)) is not None))
+        # The legacy catalog covers S1. Player identities are shared by all seasons.
+        entities = {e['id']: e for e in _validation_entities(root.resolve(), tuple(signature))
+                    if 'S1' in seasons or e.get('category') == 'players'}
+        entities.update(seasonal)
+
+    faction_ids = {f['id'] for f in FACTIONS}
+
     def reference(value, category=None):
         if not isinstance(value, str) or not value or len(value) > 160:
             raise ValueError('实体引用无效')
-        if value not in entities and not value.startswith('pending:') and value not in {f['id'] for f in FACTIONS}:
-            raise ValueError('未知实体，请选择已有实体或以 pending: 标记待确认名称')
+        if value not in entities and not value.startswith('pending:') and value not in faction_ids:
+            raise ValueError('未知实体，请选择已有实体或以 pending: 标记待确认名称：' + value)
         if category and value in seasonal and seasonal[value]['category'] != category:
             raise ValueError('阵容实体类别无效：' + value)
-    from tactics import validate as validate_tactics
-    from overview import validate as validate_overview
-    validate_overview(meta, entities.values())
-    validate_tactics(meta, reference, category_reference=reference)
-    for b in meta.get('player_branches',[]):
-        local={k:deepcopy(meta[k]) for k in expected};local['players']=[b['player']]
-        if 'late_variants' in meta:local['late_variants']=[deepcopy(v) for v in meta['late_variants'] if v['id'] in b.get('late_variant_ids',[])]
-        for key,value in b.get('overrides',{}).items():
-            if key=='compositions':local[key].update(deepcopy(value))
-            else:local[key]=deepcopy(value)
-        validate_meta(root,local,seasons=seasons)
+
+    def affected(values, old_values):
+        if any(not isinstance(value, str) for value in values):
+            raise ValueError('实体引用无效')
+        return affected_references(values, () if recheck_entities else old_values)
+
+    validate_overview(meta, entities.values(), claims, previous=previous, previous_claims=previous_claims,
+                      recheck_entities=recheck_entities, reference=reference)
+    validate_tactics(meta, reference, claims, category_reference=reference, previous=previous,
+                     previous_claims=previous_claims, recheck_entities=recheck_entities, check_overview=False)
+
+    def branch_meta(source, branch):
+        local = {key: deepcopy(source[key]) for key in expected}
+        local['players'] = [branch['player']]
+        if 'late_variants' in source:
+            local['late_variants'] = [deepcopy(v) for v in source['late_variants'] if v['id'] in branch.get('late_variant_ids', [])]
+        for key, value in branch.get('overrides', {}).items():
+            if key == 'compositions':
+                local[key].update(deepcopy(value))
+            else:
+                local[key] = deepcopy(value)
+        return local
+
+    old_branches = rows_by_key(old.get('player_branches', []))
+    for branch in meta.get('player_branches', []):
+        prior = old_branches.get(branch['id'])
+        validate_meta(root, branch_meta(meta, branch), seasons=seasons,
+                      previous=branch_meta(old, prior) if prior is not None else None,
+                      previous_seasons=previous_seasons, claims=claims, previous_claims=previous_claims,
+                      removed_note_ids=removed_note_ids)
     for field, category in [('required_factions', 'factions'), ('players', 'players'), ('core_heroes', 'heroes')]:
-        if not isinstance(meta.get(field, []), list):
+        if not isinstance(meta[field], list):
             raise ValueError('实体选择应为列表')
-        for value in meta.get(field, []):
+        for value in affected(meta[field], old.get(field, [])):
             reference(value, category)
-    for stage, members in meta.get('compositions', {}).items():
-        if stage not in ['early', 'middle', 'late'] or not isinstance(members, list):
-            raise ValueError('阶段组成无效')
+    for stage, members in meta['compositions'].items():
+        prior_members = old.get('compositions', {}).get(stage, [])
         for member in members:
             if not isinstance(member, dict) or not member.get('hero'):
                 raise ValueError('请选择阶段英雄，或移除空成员')
-            reference(member['hero'], 'heroes')
+            hero = member['hero']
+            for value in affected([hero], [m['hero'] for m in prior_members]):
+                reference(value, 'heroes')
             if member.get('necessity') not in ['required', 'optional']:
                 raise ValueError('成员须标记必需或可选')
             if member.get('replaces'):
-                reference(member['replaces'], 'heroes')
-    for condition in meta.get('ban_conditions', []):
+                for value in affected([member['replaces']], [m.get('replaces') for m in prior_members if m['hero'] == hero]):
+                    reference(value, 'heroes')
+    old_bans = rows_by_key(old.get('ban_conditions', []), 'faction')
+    for condition in meta['ban_conditions']:
         if not isinstance(condition, dict) or not condition.get('faction'):
             raise ValueError('禁用条件缺少阵营')
-        reference(condition['faction'], 'factions')
+        for value in affected([condition['faction']], old_bans):
+            reference(value, 'factions')
         if condition.get('status') not in ['playable', 'unplayable', 'unknown']:
             raise ValueError('禁用适用状态无效')
-    note_ids = set()
-    if meta.get('matchups'):
-        import json_store
-        if json_store.enabled(root):
-            pending = json_store.read(Path(root) / json_store.JOURNAL)
-            index = pending['index'] if pending else json_store.read(Path(root) / json_store.INDEX, {'notes':[]})
-            note_ids = {n['id'] for n in index['notes']}
-        else:
-            note_ids = {n['id'] for n in notes(root)}
-    for matchup in meta.get('matchups', []):
+    old_matchups = rows_by_key(old.get('matchups', []), 'target')
+    existing_targets = old_matchups.keys() - set(removed_note_ids)
+    targets = []
+    for matchup in meta['matchups']:
         if not isinstance(matchup, dict):
             raise ValueError('针对策略无效')
         target = matchup.get('target', '')
-        if target not in note_ids:
-            reference(target)
-        if not isinstance(matchup.get('text'), str) or not matchup['text'].strip():
+        text = matchup.get('text')
+        if not isinstance(text, str):
             raise ValueError('针对策略需要正文')
+        if not text.strip() and not any(prior.get('target') == target and prior.get('text') == text
+                                        for prior in old.get('matchups', [])):
+            raise ValueError('针对策略需要正文：' + str(target))
+        targets.extend(affected([target], existing_targets))
+    if targets:
+        import json_store
+        if json_store.enabled(root):
+            pending = json_store.read(root / json_store.JOURNAL)
+            index = pending['index'] if pending else json_store.read(root / json_store.INDEX, {'notes': []})
+            note_ids = {n['id'] for n in index['notes']}
+        else:
+            note_ids = {n['id'] for n in notes(root)}
+        for target in targets:
+            if target not in note_ids:
+                reference(target)
 
 
 def edit_locked(root, nid, payload, recover_first=True):
@@ -660,11 +708,11 @@ def edit(root, nid, payload, _locked=False, _recover_first=True, _dry_run=False)
                 apply_sections(note,update['scope'],update['sections'])
             note['entity_names']=deepcopy(before.get('entity_names',{}))
             if 'meta' in payload and payload['meta'] != note['meta']:
-                validate_meta(root,payload['meta']);note['meta'] = deepcopy(payload['meta']);note['manual_meta'] = True
+                note['meta'] = deepcopy(payload['meta'])
+                note['manual_meta'] = True
+            validate_meta(root, note['meta'], previous=before.get('meta'),
+                          claims=note['claims'], previous_claims=before['claims'])
             validate_branches(note)
-            validate_meta(root,note['meta'])
-            from tactics import validate as validate_tactics
-            validate_tactics(note['meta'],lambda value:None,note['claims'])
             if 'title' in payload and payload['title']!=note['title']:
                 note['title']=payload['title']
                 note['manual_fields']=sorted(set(note.get('manual_fields',[])+['title']))
@@ -703,16 +751,24 @@ def edit(root, nid, payload, _locked=False, _recover_first=True, _dry_run=False)
                     note['manual_meta'] = True
             note['manual_sections'] = sorted(set(note.get('manual_sections', []) + [section]))
         if note['type'] == 'lineup' and 'meta' in payload and payload['meta'] != note['meta']:
-            validate_meta(root, payload['meta'])
+            if not isinstance(payload['meta'], dict):
+                raise ValueError('阵容信息必须为对象')
             note['meta'] = deepcopy(payload['meta'])
             from tactics import claim_id, remap_claims
             for section, text in sections.items():
                 old_claims = [c for c in before['claims'] if c['section'] == section]
                 if '\n\n'.join(c['text'] for c in old_claims) != text.strip():
                     new_claim = next((c for c in note['claims'] if c['section'] == section), None)
-                    remap_claims(note['meta'], {claim_id(c) for c in old_claims}, claim_id(new_claim) if new_claim else None)
+                    try:
+                        remap_claims(note['meta'], {claim_id(c) for c in old_claims},
+                                     claim_id(new_claim) if new_claim else None)
+                    except (AttributeError, KeyError, TypeError) as exc:
+                        raise ValueError('阵容结构格式无效，请检查阶段成员与运营条件') from exc
             note['manual_meta'] = True
-        if note.get('meta'):
+        if note['type'] == 'lineup' and ('meta' in payload or note.get('meta')):
+            validate_meta(root, note.get('meta'), previous=before.get('meta'),
+                          claims=note['claims'], previous_claims=before['claims'])
+        elif note.get('meta'):
             from tactics import validate as validate_tactics
             validate_tactics(note['meta'], lambda value: None, note['claims'])
         for key in ['title', 'aliases']:

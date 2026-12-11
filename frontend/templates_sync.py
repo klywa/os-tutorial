@@ -316,7 +316,6 @@ def resolve_conflict(root, conflict_id, revision, value, actor, *, entities=None
             if not isinstance(value,dict) or value.get('id')!=item['record_id']:
                 raise ValueError('模板冲突解决身份不一致')
             after[key].append(deepcopy(value))
-        templates_store.validate(root,after['events'],after['groups'],entities=entities)
         changes=[{'kind':item['kind'],'action':'delete' if value is None else 'put','id':item['record_id'],**({'value':value} if value is not None else {})}]
         receipt=_resolution(item,value,actor)
         if item['kind'] == 'group':
@@ -388,12 +387,19 @@ def _metadata(trees, *, preferred='left'):
     return result
 
 
-def _pin_dependencies(root, trees, meta, preferred):
+def _public_at(tree):
+    import templates_store as library
+    meta = {**library._meta(), **tree.get(_META,{}), **tree.get(_STATE,{})}
+    def records(folder):
+        return ((path,deepcopy(tree[path])) for path in sorted(tree) if path.startswith(f'templates/{folder}/'))
+    return library._public_library(meta,records),meta
+
+
+def _pin_dependencies(root, trees, meta, preferred, baselines=()):
     """Turn incompatible independent definition/group edits into record conflicts."""
     import templates_schema as schema
     import templates_store as library
     serving=trees[1 if preferred=='left' else 2]
-    catalog,notes,retired=library.validation_context(root)
     def group_catalog(group):
         return {**retired.get(group['id'],{}),**catalog}
     def pin(kind,rid):
@@ -411,6 +417,29 @@ def _pin_dependencies(root, trees, meta, preferred):
             _write(Path(root)/path,value);meta['tombstones'][kind].pop(rid,None)
         _write(Path(root)/'templates/library.meta.json',meta)
         return True
+    if baselines:
+        from website_data import publication_entities
+        entities = publication_entities(root)[1] if (root/'website-data').is_dir() else None
+        # Compare each merge input with the final combination. A repaired event
+        # can change another group's meaning, so restart after every actual pin.
+        while True:
+            candidate = library._load(root)[0]
+            for previous, metadata in baselines:
+                try:
+                    library.validate_changes(root,previous,candidate,metadata=metadata,entities=entities)
+                except library.RecordValidationError as error:
+                    if error.kind == 'group':
+                        current = serving.get('templates/groups/'+error.uid+'.json')
+                        if current is not None:
+                            trial = {**candidate,'groups':[current]}
+                            try:
+                                library.validate_changes(root,previous,trial,metadata=metadata,entities=entities)
+                            except library.RecordValidationError:
+                                if pin('event',current['event_id']):break
+                    if pin(error.kind,error.uid):break
+                    raise
+            else:return
+    catalog,notes,retired=library.validation_context(root)
     public=library._load(root)[0]
     retired_suggestions=library.event_validation_context(root)
     for event in public['events']:
@@ -445,6 +474,7 @@ def integrate(root, base_ref, left_ref, right_ref, *, preferred='left', origin='
     """Replace handled files after Git merge, preserving the serving side on conflicts."""
     root=Path(root);trees=[_tree(root,ref) for ref in (base_ref,left_ref,right_ref)]
     if not any(trees):return {'conflict_template_ids':[row['id'] for row in list_conflicts(root)['items']]}
+    baselines = [_public_at(tree) for tree in trees[1:]] if validate and origin=='website' else []
     trees=[_effective(tree) for tree in trees]
     paths=set().union(*(tree.keys() for tree in trees))
     for tree in trees:
@@ -487,7 +517,8 @@ def integrate(root, base_ref, left_ref, right_ref, *, preferred='left', origin='
         (root/_STATE).unlink(missing_ok=True)
     if validate and paths:
         import templates_store
-        _pin_dependencies(root,trees,meta,preferred)
-        snapshot=templates_store._load(root)[0]
-        templates_store.validate(root,snapshot['events'],snapshot['groups'])
+        _pin_dependencies(root,trees,meta,preferred,baselines)
+        if not baselines:
+            snapshot=templates_store._load(root)[0]
+            templates_store.validate(root,snapshot['events'],snapshot['groups'])
     return {'conflict_template_ids':[row['id'] for row in list_conflicts(root)['items']]}

@@ -1,6 +1,6 @@
 import {invalidDirectPaths,TemplateUtteranceSlots} from './TemplateUtteranceSlots';
 import {UtteranceLength} from './TemplateUtterances';
-import {effectiveExpression,groupDiffKeys,orderTemplateEvents,templateExplanationFields,templateGameModes,templateRangeValues} from './templates';
+import {effectiveExpression,groupDiffKeys,orderTemplateEvents,templateExplanationFields,templateGameModes,templateRangeValues,selectedTemplateVersions} from './templates';
 import {seasons} from './seasons';
 import {keyedTemplateSyntax,registeredEvent,slotToken,wildcardKey} from './templateV04';
 import {TemplateConditionPreview} from './TemplateConditionPreview';
@@ -10,7 +10,7 @@ import {prepareConditionDraftGroup} from './conditionDiagnostics';
 import TemplateScopeFields from './TemplateScopeFields';
 import {fileTemplateScopeName} from './templateFile';
 import TemplateRuleEditor from './TemplateRuleEditor';
-import {completeTree,emptyTree,listPaths,newLeaf,renderRule,treeEntities,type ConditionCatalog,type ConditionNode} from './templateRules';
+import {completeTree,emptyTree,findPathOption,listPaths,newLeaf,renderRule,treeEntities,type ConditionCatalog,type ConditionNode} from './templateRules';
 import {useContext,useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import MetadataSuggestions,{TemplateMetadataChoices,templateMetadataScope} from './MetadataSuggestions';
 import {categoryNames,EntityChip,ReadingCards,useCards} from './EntityCards';
@@ -74,10 +74,69 @@ function TemplateTagInput({tags,onChange,label='标签'}:{tags:string[];onChange
  </div>;
 }
 
-function trimRange(value:TemplateRange|undefined):TemplateRange|undefined{
+function trimRange(value:TemplateRange|undefined,previous?:TemplateRange):TemplateRange|undefined{
  if(!Array.isArray(value))return value?.trim();
- const values=value.map(item=>item.trim()).filter(Boolean);
+ const prior=templateRangeValues(previous);
+ const values=value.flatMap(item=>{
+  const index=prior.indexOf(item);
+  if(index>=0){prior.splice(index,1);return [item];}
+  return item.trim()?[item.trim()]:[];
+ });
  return values.length?values:undefined;
+}
+
+export function prepareEditorGroup(draft:TemplateGroup,event:TemplateEvent,previous?:TemplateGroup,
+ options:{localFile?:boolean;catalog?:ConditionCatalog}={}):TemplateGroup{
+ const changed=(field:keyof TemplateGroup)=>!previous||JSON.stringify(draft[field])!==JSON.stringify(previous[field]);
+ const changedEvent=changed('event_id'),changedSyntax=changed('syntax_version');
+ if(changed('explanation')&&Array.from(draft.explanation??'').length>templateExplanationLimit)
+  throw new Error('说明与依据最多可填写 300 字');
+ if(previous&&changed('name')&&!draft.name.trim())throw new Error('请填写模板组名称');
+ const previousLines=new Map(previous?.utterances.map(row=>[row.id,row.text]));
+ const lines=draft.utterances.filter(row=>changedEvent||changedSyntax||previousLines.get(row.id)!==row.text);
+ if((changed('utterances')&&!draft.utterances.length)||lines.some(row=>!row.text.trim()))
+  throw new Error('至少填写一条完整话术');
+ if((changedEvent||changed('editor_mode')||changed('condition_tree'))&&draft.editor_mode!=='text'&&draft.condition_tree&&!completeTree(draft.condition_tree))
+  throw new Error('请填写完整的条件，并为每个子组添加条件');
+ if(draft.editor_mode!=='text'&&draft.condition_tree&&(changedEvent||changed('condition_tree')||changed('editor_mode'))){
+  const paths=listPaths(event,options.catalog);
+  function leaves(tree:ConditionNode):Extract<ConditionNode,{kind:'leaf'}>[]{
+   return tree.kind==='leaf'?[tree]:tree.children.flatMap(leaves);
+  }
+  const prior=previous?.condition_tree&&!changedEvent&&!changed('editor_mode')?leaves(previous.condition_tree).map(row=>JSON.stringify(row)):[];
+  for(const row of leaves(draft.condition_tree)){
+   const i=prior.indexOf(JSON.stringify(row));
+   if(i>=0){prior.splice(i,1);continue;}
+   if(row.operator&&row.operator!=='in'&&!findPathOption(paths,row.right)&&findPathOption(paths,row.left)?.type==='int'
+      &&!Number.isInteger(Number(row.right)))throw new Error('该条件需要整数');
+  }
+ }
+ if(changed('priority')&&!Number.isSafeInteger(draft.priority??0))throw new Error('优先级必须是整数');
+ const priorConditions=new Map(previous?.conditions.map(row=>[row.id,row]));
+ const conditions=draft.conditions.map(condition=>{
+  if(!changedEvent&&JSON.stringify(priorConditions.get(condition.id))===JSON.stringify(condition))return condition;
+  const parameter=event.parameters.find(row=>row.key===condition.parameter_key);
+  if(!parameter)throw new Error('条件引用了不存在的参数');
+  const value=condition.value,range=Array.isArray(value)?value:[],entity=value as {id?:string;name?:string}|null;
+  return {...condition,value:parseConditionValue(parameter.type,condition.operator,
+   parameter.type==='entity'?String(entity?.id??''):String(condition.operator==='between'?range[0]??'':value??''),
+   parameter.type==='entity'?String(entity?.name??''):String(range[1]??''))};
+ });
+ if(!keyedTemplateSyntax(draft.syntax_version)){
+  for(const {text} of lines){
+   const unknown=placeholderKeys(text).filter(key=>!event.parameters.some(parameter=>parameter.key===key));
+   if(unknown.length)throw new Error('话术引用未知参数：'+unknown.join('、'));
+   if(options.localFile){
+    const invalid=invalidDirectPaths(text,event,options.catalog);
+    if(invalid.length)throw new Error('话术引用需要可用的单值路径：'+[...new Set(invalid)].join('、'));
+   }
+  }
+ }
+ const value={...draft,conditions};
+ if(!previous)value.name=canonicalTemplateName(draft,event)??event.name;
+ else if(changed('name'))value.name=draft.name.trim();
+ for(const field of ['mode','version'] as const)if(changed(field))value[field]=trimRange(draft[field],previous?.[field]);
+ return prepareConditionDraftGroup(value,event,previous);
 }
 
 export type TemplateEditorScratch={draft?:TemplateGroup;conditionText?:string;addedParameters?:TemplateParameter[];parameterAdding?:boolean;resolve?:boolean;error?:string;busy?:boolean;onComplete?:()=>void};
@@ -137,22 +196,12 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
  const onlyConditionEdits=!addedParameters.length&&!parameterAdding&&draft.extra_key===group.extra_key&&
   groupDiffKeys(group,draft).every(key=>key==='rule'||key==='scope');
  async function save(action?:string){if(busy||action==='all'&&!onlyConditionEdits)return;setError('');try{
-  if(explanationLength>templateExplanationLimit)throw new Error('说明与依据最多可填写 300 字');
   if(parameterAdding)throw new Error('请先添加事件参数，或取消新增参数');
-  if(!creating&&!draft.name.trim())throw new Error('请填写模板组名称');if(!event)throw new Error('请选择事件');if(!draft.utterances.length||draft.utterances.some(u=>!u.text.trim()))throw new Error('至少填写一条完整话术');
-  if(draft.editor_mode!=='text'&&draft.condition_tree&&!completeTree(draft.condition_tree))throw new Error('请填写完整的条件，并为每个子组添加条件');
-  if(!Number.isSafeInteger(draft.priority??0))throw new Error('优先级必须是整数');
-  const conditions=draft.conditions.map(c=>{const p=event.parameters.find(p=>p.key===c.parameter_key);if(!p)throw new Error('条件引用了不存在的参数');const v=c.value,range=Array.isArray(v)?v:[];return {...c,value:parseConditionValue(p.type,c.operator,p.type==='entity'?String((v as {id?:string})?.id??''):String(c.operator==='between'?range[0]??'':v??''),p.type==='entity'?String((v as {name?:string})?.name??''):String(range[1]??''))};});
-  for(const u of v04?[]:draft.utterances){const unknown=placeholderKeys(u.text).filter(k=>!event.parameters.some(p=>p.key===k));if(unknown.length)throw new Error('话术引用未知参数：'+unknown.join('、'));}
-  if(localFile&&!v04){
-   const invalid=draft.utterances.flatMap(({text})=>invalidDirectPaths(text,event,catalog));
-   if(invalid.length)throw new Error('话术引用需要可用的单值路径：'+[...new Set(invalid)].join('、'));
-  }
+  if(!event)throw new Error('请选择事件');
+  const value=prepareEditorGroup(creating?{...conditionDraft,
+   related_entities:[...new Map([...draft.related_entities,...detectedCards].map(card=>[card.id,card])).values()]}:conditionDraft,
+   event,creating?undefined:group,{localFile,catalog});
   setSaving(true);
-  const value=prepareConditionDraftGroup({...conditionDraft,
-   name:creating?(canonicalTemplateName(conditionDraft,event)??event.name):draft.name.trim(),
-   related_entities:creating?[...new Map([...draft.related_entities,...detectedCards].map(card=>[card.id,card])).values()]:draft.related_entities,
-   version:trimRange(draft.version),mode:trimRange(draft.mode),conditions},event,group);
   const addedEvent=addedParameters.length?event:undefined;
   if(action==='all'&&onSaveAllConditions)await onSaveAllConditions(value);
   else if(action==='approve'&&onSaveAndApprove)await onSaveAndApprove(value,addedEvent,!!formalConflict&&resolve);
@@ -181,9 +230,9 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
  const identity=!embedded&&<>
   <label>模板组名称<input value={draft.name} onChange={e=>patch({name:e.target.value})} required/></label>{eventField}
  </>;
- const versions=draft.version===undefined?['S1']:templateRangeValues(draft.version).map(value=>value.toUpperCase());
+ const versions=draft.version===undefined?['S1']:templateRangeValues(draft.version).map(value=>value.trim().toUpperCase());
  const modes=templateRangeValues(draft.mode);
- const versionField=<TemplateRangeChoices label="版本" options={seasons} selected={versions} onChange={version=>patch({version})}/>;
+ const versionField=<TemplateRangeChoices label="版本" options={seasons} selected={versions} onChange={selected=>patch({version:selectedTemplateVersions(draft.version,selected)})}/>;
  const modeField=<TemplateRangeChoices label="模式" options={[...new Set([...templateGameModes,...templateRangeValues(group.mode),...modes])]}
   selected={modes} onChange={mode=>patch({mode})}/>;
  const priorityField=<label>优先级<input type="number" step="1" value={draft.priority??0} onChange={e=>patch({priority:Number(e.target.value)})}/></label>;
@@ -260,7 +309,7 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
   utterances={<TemplateCardUtterances sectionRef={utteranceSection} heading="全部话术"
    caption={'每条等概率 · 共 '+draft.utterances.length+' 条'} action={addUtterance}>{utterances}</TemplateCardUtterances>}
  />;
- const form=<form aria-label={embedded?title:undefined} className={creating?'template-form template-create-form':'template-form'} onSubmit={e=>{e.preventDefault();void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')??undefined);}}>
+ const form=<form noValidate aria-label={embedded?title:undefined} className={creating?'template-form template-create-form':'template-form'} onSubmit={e=>{e.preventDefault();void save((e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')??undefined);}}>
  <fieldset disabled={busy}>
  {creating?card:<>
   <div className="template-form-grid">{identity}{scopeFields}</div>

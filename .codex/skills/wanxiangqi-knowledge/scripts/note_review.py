@@ -242,9 +242,15 @@ def complete(root, aid, payload):
         receipt = {'id': aid, 'revision': row['revision']}
         if receipt not in meta.get('review_receipts', []):
             raise ValueError('当前正文未通过该批注授权提交')
-        validation = wxq.validate_store(Path(root))
-        if validation.get('errors'):
-            raise ValueError('知识校验未通过，批注保持待处理')
+        store.check_record(record)
+        display_refs = store.document.claim_display_refs(record['body'],store.project(record,public=True)['claims'])
+        targets = {node['id'] for node in scope(record['body'], row['node_id'])}
+        for claim in meta.get('claim_annotations', []):
+            if claim['text_ref'] in targets or display_refs.get(claim['id']) in targets:
+                if claim.get('kind') not in wxq.KNOWLEDGE_KINDS:
+                    raise ValueError('结论类别无效')
+                for evidence in claim.get('evidence', []):
+                    store.check_evidence(root, evidence)
         row.setdefault('history', []).append({k: deepcopy(v) for k, v in row.items() if k != 'history'})
         row.update(status='resolved', result=str(payload.get('result', '')).strip(), result_revision=meta['revision'],
                    result_version=versions(root, row['note_id'], _locked=True)[0]['id'], updated_at=wxq.now(), revision=uuid.uuid4().hex)

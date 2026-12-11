@@ -3,7 +3,7 @@ import OfficialSync from './OfficialSync';
 import {contentTitle} from './acquisition';
 import LinkInput from './LinkInput';
 import QuickVideoSearch from './QuickVideoSearch';
-import SearchConditions,{searchKeywords} from './SearchConditions';
+import SearchConditions,{searchConfig,searchKeywords} from './SearchConditions';
 import {creatorUID,newCreator,creatorMatches,creatorJobs,creatorStatus} from './creators';
 import RetryStatus from './RetryStatus';
 import TaskIcon from './TaskIcon';
@@ -38,7 +38,7 @@ export default function Crawler({seed,onSeedUsed}:{seed?:Partial<Creator>;onSeed
   }),[]);
   useEffect(()=>{
     let alive=true;
-    void api<CrawlSettings>('crawler/settings').then(s=>{if(alive){setSettings(s);setForm({...s.search,strict_match:s.search.strict_match??true});setKeywords(s.search.keywords.length?s.search.keywords:['']);}}).catch(e=>setError(e.message));
+    void api<CrawlSettings>('crawler/settings').then(s=>{if(alive){setSettings(s);setForm(s.search);setKeywords(s.search.keywords.length?s.search.keywords:['']);}}).catch(e=>setError(e.message));
     void refresh().catch(e=>setError(e.message));
     const timer=setInterval(()=>void refresh().catch(e=>setError(e.message)),2000);
     return()=>{alive=false;clearInterval(timer);};
@@ -63,7 +63,7 @@ export default function Crawler({seed,onSeedUsed}:{seed?:Partial<Creator>;onSeed
     return()=>{alive=false;clearInterval(timer);};
   },[active]);
   async function act(action:()=>Promise<void>){setBusy(true);setError('');setMessage('');try{await action();await refresh();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
-  const config=()=>({...form,keywords:searchKeywords(keywords)});
+  const config=()=>searchConfig(form,keywords);
   async function start(){await act(async()=>{const job=await api<CrawlJob>('crawler/searches','POST',config());setActive(job.id);setMessage('采集任务已创建，关闭网页后服务会继续处理。');});}
   async function jobAction(op:string,bvids?:string[]){await act(async()=>{const job=await api<CrawlJob>(`crawler/jobs/${active}/${op}`,'POST',{bvids});showDetail(job);if(activeRef.current===job.id)setSelected([]);});}
   async function deleteJob(id:string){await act(async()=>{await api(`crawler/jobs/${id}`,'DELETE',{});if(active===id){setActive('');setDetail(null);setSelected([]);}setMessage('任务已删除；已采集内容和文字稿保留，共用视频继续处理。');});}

@@ -122,9 +122,43 @@ class KnowledgeGitTests(unittest.TestCase):
         self.assertEqual(result['conflict_note_ids'],['a'],result)
         self.assertEqual(self.text(candidate,'a'),'网站实际展示')
 
+    def test_worker_publishes_manual_edit_over_existing_stale_lineup(self):
+        import website_data
+        lineup = store.load_record(self.left,'b')
+        lineup['metadata'].update(type='lineup',path='knowledge/lineups/b.json',player_id='pending:player')
+        lineup['body']['semantics'] = {'players':['pending:player'],'required_factions':[],'core_heroes':['retired'],
+            'compositions':{'early':[],'middle':[],'late':[]},'ban_conditions':[],'matchups':[]}
+        store.save(self.left,[lineup],partial=True)
+        website_data.export(self.left)
+        git(self.left,'add','knowledge','knowledge-history')
+        git(self.left,'add','-f','website-data');git(self.left,'commit','-m','trusted baseline')
+        git(self.left,'push','origin','master')
+        record = store.load_record(self.left,'a')
+        record['body']['nodes'][1]['value'] = '有效编辑'
+        store.save(self.left,[record],partial=True)
+        class FixtureSync(SyncManager):
+            def _validate(self,root,*baselines):
+                website_data.sync_check(root,baselines=baselines)
+        manager = FixtureSync(self.left,self.base/'state')
+        result = manager.retry_canonical()
+        self.assertEqual(result['state'],'synced',result)
+        self.assertIn('有效编辑',git(self.origin,'show','master:knowledge/other/a.json'))
+        published = git(self.origin,'rev-parse','master')
+        lineup = store.load_record(self.left,'b')
+        lineup['body']['semantics']['core_heroes'] = []
+        store.save(self.left,[lineup],partial=True)
+        git(self.left,'add','knowledge','knowledge-history');git(self.left,'commit','-m','remove retired hero')
+        lineup['body']['semantics']['core_heroes'] = ['retired']
+        store.save(self.left,[lineup],partial=True)
+        for _ in range(2):
+            result = FixtureSync(self.left,self.base/'state').retry_canonical()
+            self.assertEqual(result['state'],'conflict',result)
+            self.assertIn('retired',result['error'])
+            self.assertEqual(git(self.origin,'rev-parse','master'),published)
+
     def manager(self):
         class FixtureSync(SyncManager):
-            def _validate(self,root):
+            def _validate(self,root,*baselines):
                 self_errors=store.validate(root)['errors']
                 if self_errors:raise ValueError(str(self_errors))
         return FixtureSync(self.left,self.base/'state')
@@ -168,7 +202,7 @@ class KnowledgeGitTests(unittest.TestCase):
     def test_validation_allows_another_save_and_keeps_it_queued(self):
         from unittest.mock import patch
         manager=self.manager();validate=manager._validate;saved=[]
-        def during_validation(root):
+        def during_validation(root,*baselines):
             if not saved:
                 with sync_lock(manager.state_dir):
                     record=store.load_record(self.left,'b');body=deepcopy(record['body'])
@@ -176,7 +210,7 @@ class KnowledgeGitTests(unittest.TestCase):
                     store.edit(self.left,'b',{'revision':record['metadata']['revision'],'document':body})
                     manager.enqueue();saved.append(True)
             self.assertNotEqual(Path(root).resolve(),self.left.resolve(),'full validation must use an isolated commit')
-            return validate(root)
+            return validate(root,*baselines)
         with patch.object(manager,'_validate',side_effect=during_validation):
             result=manager.retry_canonical()
         self.assertEqual(saved,[True],result)

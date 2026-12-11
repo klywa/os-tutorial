@@ -166,7 +166,8 @@ def resolve(root,nid,payload):
             for change in changes:
                 branches.apply_sections(note,change['scope'],change['sections'])
             branches.validate(note)
-            workspace.validate_meta(root,note['meta'])
+            workspace.validate_meta(root, note['meta'], previous=before['meta'],
+                                    claims=note['claims'], previous_claims=before['claims'])
         elif action!='use_saved':raise ValueError('无效同步处理方式')
         note.setdefault('history',[]).append({'at':wxq.now(),'origin':'manual','reason':'处理Markdown同步冲突','previous':{'claims':before['claims'],'meta':before['meta']},'markdown_inputs':snapshots,'sync_issues':issues})
         workspace.persist(root,items,_sync=False,_ignore_issues={nid},_expected_markdown=state.get('observed',{}))

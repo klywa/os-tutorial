@@ -415,6 +415,21 @@ class TemplateProposalTests(unittest.TestCase):
         self.assertEqual(len(second['items']),2)
         self.assertEqual([item['group_id'] for item in second['unseen_items']],['two'])
 
+    def test_bulk_approval_rechecks_final_references_before_writing_any_group(self):
+        import json_store
+        card={'id':'card','name':'甲','category':'heroes'}
+        json_store.write_file(self.root/'entities/heroes.json',[card])
+        rows=[group('first'),dict(group('second'),name='第二组',related_entities=[{'id':'card','name':'甲'}])]
+        changes=[{'kind':'group','action':'put','id':row['id'],'value':row} for row in rows]
+        current=library.snapshot(self.root)
+        item=self.proposals.submit(ALICE,{'revision':current['revision'],'changes':changes})
+        json_store.write_file(self.root/'entities/heroes.json',[])
+        with self.assertRaisesRegex(ValueError,'未知实体'):
+            self.action(ADMIN,item['id'],'approve',{})
+        self.assertEqual(library.snapshot(self.root)['groups'],[])
+        self.assertEqual(self.proposals.list(ALICE)[0]['status'],'pending')
+        self.assertFalse(self.proposals.receipt.exists())
+
     def test_rejected_formal_revision_does_not_leave_approval_receipt(self):
         item=self.submit()
         with patch.object(library,'apply',side_effect=Conflict('concurrent CLI save')):

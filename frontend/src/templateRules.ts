@@ -1,4 +1,5 @@
-import {resolveTemplateEntities,type TemplateEntity,type TemplateEvent,type TemplateParameter} from './templates';
+import rawCatalog from '../../src/condition/catalog.json?raw';
+import {resolveTemplateEntities,utteranceReferences,type TemplateEntity,type TemplateEvent,type TemplateParameter} from './templates';
 
 export type ConditionNode = {kind:'leaf';left:string;operator:string;right:string}
  | {kind:'all'|'any'|'not';children:ConditionNode[]};
@@ -13,6 +14,7 @@ export type ConditionCatalog = {
  card_tags?:Record<string,{type:string;tags:string[]}>;
 };
 type CountFilter={source:string;field:'标签'|'阵营'|'英雄';choices?:string[]};
+export const defaultConditionCatalog:ConditionCatalog=JSON.parse(rawCatalog);
 export type PathOption={path:string;type:string;operations?:string[];choices?:string[];filter?:CountFilter};
 export const emptyTree=():ConditionNode=>({kind:'all',children:[]});
 export function renderRule(node:ConditionNode):string{
@@ -103,6 +105,18 @@ export function listPaths(event:TemplateEvent|undefined,catalog?:ConditionCatalo
  }
  for(const [path,type] of Object.entries(roots))walk(path,type,[]);
  return paths;
+}
+
+export function invalidDirectPaths(text:string,event?:TemplateEvent,catalog=defaultConditionCatalog){
+ const refs=utteranceReferences(text).filter(path=>/^[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*$/u.test(path));
+ if(!refs.length)return [];
+ const paths=new Map(listPaths(event,catalog).map(({path,type})=>[path,type]));
+ const parameters=new Set(event?.parameters.map(({key})=>key));
+ return refs.filter(path=>{
+  if(parameters.has(path))return false;
+  const type=paths.get(path.replace(/\.name$/u,'.名称'));
+  return !type||type.startsWith('Array<')||type==='对局'||type==='商店';
+ });
 }
 export function numeric(type:string){return ['number','int','float'].includes(type);}
 export function members(type:string){return type.startsWith('Array<')?type.slice(6,-1).split('|'):[];}

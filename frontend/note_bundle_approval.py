@@ -39,7 +39,7 @@ def _new_record(store, row, index):
         for evidence in claim.get('evidence', []):
             json_store.validate_entry_evidence(store.root, evidence,
                                                allow_missing=row['_context'].get('allow_missing_sources', False))
-    json_store.validate_semantics(store.root, record)
+    json_store.validate_semantics(store.root, record, require_claim_refs=True)
     index.append(meta)
     return record
 

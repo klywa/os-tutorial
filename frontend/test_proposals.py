@@ -480,6 +480,62 @@ class ProposalTests(unittest.TestCase):
         self.assertEqual(self.note()['body']['semantics'],{'overview':{'$text':'a'}})
         self.assertEqual(self.store.list(AUTHOR)['items'][0]['status'],'pending')
 
+    def test_entry_save_and_approval_validate_only_affected_semantic_references(self):
+        from edit_locks import EditLocks
+        from entry_changes import apply as save_entries
+        from overview import default_overview
+        from workspace import default_meta
+
+        self.store.edit_locks = EditLocks(self.store)
+        store = json_store
+        store.write_file(self.root / 'entities/players.json', [
+            {'id': 'player:1', 'category': 'players', 'name': '棋手'},
+        ])
+        talents = self.root / 'entities/talents.json'
+        old_talent = {'id': 'talent:old', 'category': 'talents', 'name': '旧天赋'}
+        keep_talent = {'id': 'talent:keep', 'category': 'talents', 'name': '新天赋'}
+        store.write_file(talents, [old_talent, keep_talent])
+        record = self.note()
+        record['metadata'].update(type='lineup', player_id='player:1', path='knowledge/lineups/n.json')
+        record['body']['nodes'][2]['value'] = 'talent:keep'
+        semantics = default_meta({})
+        semantics['players'] = ['player:1']
+        semantics['overview'] = default_overview(semantics)
+        semantics['overview']['presets'][0]['talents'] = ['talent:old', {'$text': 'a'}]
+        record['body']['semantics'] = semantics
+        store.validate_semantics(self.root, record)
+        with store_lock(self.root):
+            store.save(self.root, [record])
+        store.write_file(talents, [keep_talent])
+
+        def save_entry(nid, text):
+            lease = self.store.edit_locks.acquire(ADMIN, {'note_id': 'n', 'client_id': 'direct-tab',
+                'resource': {'kind': 'entry', 'id': nid}})
+            return save_entries(self.store, ADMIN, {'note_id': 'n', 'client_id': 'direct-tab',
+                'request_id': 'direct-' + nid, 'changes': [{'kind': 'update', 'node': entry(nid, text),
+                'lease': {key: lease[key] for key in ('id', 'token')}}]})
+
+        def propose(node):
+            current = self.note()['body']['nodes']
+            return self.submit([current[1], *(node if n['id'] == node['id'] else n for n in current[2:4])])[0]
+
+        result = save_entry('b', '直接保存的正文')
+        self.assertEqual(result['document']['nodes'][3]['value'], '直接保存的正文')
+        item = self.action(propose(entry('b', '审批后的正文')))
+        self.assertEqual(item['status'], 'approved')
+        before = self.note()
+        self.assertEqual(before['body']['nodes'][3]['value'], '审批后的正文')
+        self.assertEqual(before['body']['semantics']['overview']['presets'][0]['talents'],
+                         ['talent:old', {'$text': 'a'}])
+
+        pending = propose(entry('a', 'talent:unknown'))
+        with self.assertRaisesRegex(ValueError, 'talent:unknown'):
+            self.action(pending)
+        self.assertEqual(self.store.get(AUTHOR, pending['id'])['status'], 'pending')
+        with self.assertRaisesRegex(ValueError, 'talent:unknown'):
+            save_entry('a', 'talent:unknown')
+        self.assertEqual(self.note(), before)
+
     def test_unkeyed_entry_value_edit_preserves_format(self):
         note=self.note();body=note['body'];body['nodes'][2]={'id':'a','type':'entry','key':'正文','show_key':False,'value':'plain','separator':'\n\n'}
         json_store.edit(self.root,'n',{'revision':note['metadata']['revision'],'document':body})

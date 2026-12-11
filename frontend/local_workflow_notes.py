@@ -73,8 +73,19 @@ def check_title_conflict(root, source, original, edited):
     originals = {row['id']: row for note in original['notes']
                  if isinstance(row := note_metadata(note), dict) and isinstance(row.get('id'), str)}
     candidates = [row for note in edited['notes'] if isinstance(row := note_metadata(note), dict)]
-    changed = [row for row in candidates if isinstance(row.get('id'), str) and (before := originals.get(row['id'])) and
-               (before.get('title') != row.get('title') or membership(before) != membership(row))]
+    def identity(row):
+        return (row.get('type'), row.get('title'), row.get('player_id') if row.get('type') == 'player' else None)
+
+    changed = []
+    for row in candidates:
+        if not isinstance(row.get('id'), str):
+            continue
+        seasons = set(membership(row))
+        before = originals.get(row['id'])
+        if before is not None and identity(before) == identity(row):
+            seasons -= set(membership(before))
+        if seasons:
+            changed.append((row, seasons))
     if not changed:
         return
     peers = []
@@ -86,10 +97,10 @@ def check_title_conflict(root, source, original, edited):
         except (KeyError, ValueError):
             continue
         peers.extend(note_metadata(note) for note in bundle['notes'])
-    for row in changed:
+    for row, seasons in changed:
         if any(isinstance(peer, dict) and peer.get('id') != row.get('id') and peer.get('type') == row.get('type') and
                (peer.get('title') == row.get('title') or (row.get('type') == 'player' and row.get('player_id') and
-                peer.get('player_id') == row.get('player_id'))) and set(membership(peer)).intersection(membership(row))
+                peer.get('player_id') == row.get('player_id'))) and seasons.intersection(membership(peer))
                for peer in candidates + peers):
             raise ValueError('该赛季已有同类型同名笔记，请修改标题或适用赛季')
 

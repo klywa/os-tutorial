@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from test_website_sync import git
 
 import website_data
 import json_store as store
@@ -41,9 +42,98 @@ class ValidationPerformanceTests(unittest.TestCase):
         self.assertEqual(website_data.sync_check(self.root),{'valid':True,'notes':1})
         self.assertTrue((self.root/'entities/heroes.json').exists())
 
+    def commit_baseline(self):
+        git(self.root,'init','-b','master')
+        git(self.root,'config','user.name','Test');git(self.root,'config','user.email','test@example.invalid')
+        git(self.root,'add','knowledge')
+        if (self.root/'templates').exists():git(self.root,'add','templates')
+        git(self.root,'commit','-m','before save')
+        return git(self.root,'rev-parse','HEAD')
+
+    def test_publication_checks_changes_and_removed_note_dependencies(self):
+        record = store.load_record(self.root,'sample')
+        record['metadata'].update(id='lineup',type='lineup',player_id='pending:player',path='knowledge/lineups/sample.json')
+        record['body']['semantics'] = {'players':['pending:player'],'required_factions':[],'core_heroes':['retired-hero'],
+            'compositions':{'early':[],'middle':[],'late':[]},'ban_conditions':[],
+            'matchups':[{'target':'sample','text':'正文'}]}
+        store.save(self.root,[record],partial=True)
+        baseline = self.commit_baseline()
+        record['body']['nodes'][-1]['value'] = '人工改写'
+        store.save(self.root,[record],partial=True)
+        with self.assertRaisesRegex(ValueError,'retired-hero'):
+            website_data.sync_check(self.root)
+        self.assertEqual(website_data.sync_check(self.root,baselines=[baseline])['notes'],2)
+        record['body']['semantics']['core_heroes'].append('new-bad-hero')
+        store.save(self.root,[record],partial=True)
+        with self.assertRaisesRegex(ValueError,'new-bad-hero'):
+            website_data.sync_check(self.root,baselines=[baseline])
+        record['body']['semantics']['core_heroes'].pop()
+        store.save(self.root,[record])
+        with self.assertRaisesRegex(ValueError,'sample'):
+            website_data.sync_check(self.root,baselines=[baseline])
+        (self.root/'website-data/cards.json').write_text('corrupt',encoding='utf-8')
+        with self.assertRaisesRegex(ValueError,'cards.json'):
+            website_data.sync_check(self.root,baselines=[baseline])
+
+    def test_publication_rejects_identity_collision_created_by_combining_branches(self):
+        second = store.load_record(self.root,'sample')
+        second['metadata'].update(id='second',title='乙',path='knowledge/other/乙.json',seasons=['S2'])
+        second['body']['nodes'][0]['title'] = '乙'
+        store.save(self.root,[second],partial=True)
+        base = self.commit_baseline()
+        first = store.load_record(self.root,'sample')
+        store.edit(self.root,'sample',{'revision':first['metadata']['revision'],'seasons':['S1','S2']})
+        self.assertTrue(website_data.sync_check(self.root,baselines=[base])['valid'])
+        git(self.root,'commit','-am','extend season')
+        left = git(self.root,'rev-parse','HEAD')
+        extended = store.load_record(self.root,'sample')
+        git(self.root,'checkout','-b','other',base)
+        second = store.load_record(self.root,'second')
+        store.edit(self.root,'second',{'revision':second['metadata']['revision'],'title':'样例'})
+        self.assertTrue(website_data.sync_check(self.root,baselines=[base])['valid'])
+        git(self.root,'add','knowledge')
+        git(self.root,'commit','-m','rename second')
+        right = git(self.root,'rev-parse','HEAD')
+        store.save(self.root,[extended],partial=True)
+        for parent in (left,right):
+            with self.subTest(parent=parent), self.assertRaisesRegex(ValueError,'同名'):
+                website_data.sync_check(self.root,baselines=[parent])
+
+    def test_publication_preserves_legacy_duplicates_but_rejects_new_player_collision(self):
+        first = store.load_record(self.root,'sample')
+        first['metadata'].update(type='player',player_id='p',path='knowledge/players/first.json')
+        store.save(self.root,[first],partial=True)
+        second = store.load_record(self.root,'sample')
+        second['metadata'].update(id='second',path='knowledge/players/second.json')
+        store.save(self.root,[second],partial=True)
+        baseline = self.commit_baseline()
+        first['body']['nodes'][-1]['value'] = '改写正文'
+        first['metadata']['seasons'] = ['S1','S2']
+        store.save(self.root,[first],partial=True)
+        self.assertTrue(website_data.sync_check(self.root,baselines=[baseline])['valid'])
+        second['metadata'].update(title='另一篇',seasons=['S1','S2'])
+        second['body']['nodes'][0]['title'] = '另一篇'
+        store.save(self.root,[second],partial=True)
+        with self.assertRaisesRegex(ValueError,'同一棋手'):
+            website_data.sync_check(self.root,baselines=[baseline])
+
     def test_fast_validation_still_rejects_package_corruption(self):
         (self.root/'website-data/cards.json').write_text('corrupt',encoding='utf-8')
         with self.assertRaises(ValueError):website_data.validate(self.root)
+
+    def test_merged_note_retirement_rechecks_existing_template_scope(self):
+        lineup = store.load_record(self.root,'sample')
+        lineup['metadata'].update(id='lineup',type='lineup',player_id='p',path='knowledge/lineups/l.json')
+        lineup['body']['semantics'] = {'players':['p'],'required_factions':[],'core_heroes':[],
+            'compositions':{'early':[],'middle':[],'late':[]},'ban_conditions':[],'matchups':[]}
+        store.save(self.root,[lineup],partial=True)
+        group = {'id':'g','name':'组','event_id':'auction_start','scope':{'player_id':'p','lineup_note_id':'lineup'},
+                 'conditions':[],'utterances':[{'id':'u','text':'刷新'}]}
+        store.write_file(self.root/'templates/groups/g.json',group)
+        baseline = self.commit_baseline()
+        store.save(self.root,[store.load_record(self.root,'sample')])
+        with self.assertRaisesRegex(ValueError,'适用阵容笔记不存在'):
+            website_data.sync_check(self.root,baselines=[baseline])
 
     def test_fast_validation_still_rejects_invalid_canonical_reference(self):
         path=self.root/'knowledge/other/样例.json'

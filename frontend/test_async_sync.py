@@ -122,7 +122,7 @@ class AsyncSyncTests(unittest.TestCase):
         with sync.sync_lock(self.sync.state_dir):self.sync.enqueue()
         marker=self.base/'validation-started'
         original=self.sync._validate
-        def delayed(root):
+        def delayed(root,*baselines):
             sync.run_process([sys.executable,'-c',
                 f'from pathlib import Path; import time; Path({str(marker)!r}).write_text("ready"); time.sleep(60)'],
                 capture_output=True,text=True)

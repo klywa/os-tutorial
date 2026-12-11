@@ -61,6 +61,188 @@ class TemplateTests(unittest.TestCase):
     def files(self):
         return {p.relative_to(self.root).as_posix():p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
 
+    def test_manual_edits_preserve_unrelated_legacy_fields_and_rows(self):
+        self.saved()
+        legacy=group()
+        legacy.update(explanation='旧' * 301, tags=['重复','重复'])
+        legacy['utterances'].append({'id':'old','text':'遗留 {missing}', 'fixed':True})
+        self.write('templates/groups/g1.json',legacy)
+        before=store.snapshot(self.root)
+        edited=deepcopy(legacy)
+        edited['utterances'][0]['text']='新话术 {count}'
+        saved=store.apply(self.root,before['revision'],[put('group',edited)])
+        self.assertEqual(json_store.read(self.root/'templates/groups/g1.json'),edited)
+        for field, bad in [('utterances',[{'id':'u1','text':'{new_missing}'},legacy['utterances'][1]]),
+                           ('related_entities',[{'id':'missing','name':'缺失'}])]:
+            with self.assertRaises(ValueError):
+                store.apply(self.root,saved['revision'],[put('group',{**edited,field:bad})])
+        with self.assertRaises(Conflict):
+            store.apply(self.root,saved['revision'],[put('group',{**edited,'utterances':edited['utterances'][:1]})])
+        with self.assertRaises(Conflict):
+            store.apply(self.root,before['revision'],[put('group',edited)])
+
+    def test_converting_legacy_scalar_version_to_a_selection_keeps_its_member(self):
+        self.saved()
+        legacy={**group(),'version':'retired'}
+        self.write('templates/groups/g1.json',legacy)
+        edited={**legacy,'version':['retired','S2']}
+        saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('group',edited)])
+        self.assertEqual(saved['groups'][0],edited)
+        self.assertEqual(len(store.refresh_published(self.root,season='S2')['groups']),1)
+        with self.assertRaises(ValueError):
+            store.apply(self.root,saved['revision'],[put('group',{**edited,'version':['retired','other']})])
+
+    def test_adding_a_range_member_preserves_old_invalid_entries(self):
+        self.saved()
+        legacy={**group(),'version':['S1','old-season'],'mode':['普通','']}
+        self.write('templates/groups/g1.json',legacy)
+        for key, member, invalid in [('mode','娱乐',' '),('version','S2','S3')]:
+            edited={**legacy,key:[*legacy[key],member]}
+            saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('group',edited)])
+            self.assertEqual(saved['groups'][0],edited)
+            self.assertEqual(len(json_store.read(self.root/store.PUBLISHED)['groups']),1)
+            filtered=store.refresh_published(self.root,season='S2' if key=='version' else 'S1',mode='娱乐')
+            self.assertEqual(len(filtered['groups']),1)
+            with self.assertRaises(ValueError):
+                store.apply(self.root,saved['revision'],[put('group',{**edited,key:[*edited[key],invalid]})])
+            legacy=edited
+
+    def test_event_edit_ignores_an_already_malformed_unrelated_placeholder(self):
+        self.saved()
+        legacy=group()
+        legacy['utterances'].append({'id':'old','text':'旧稿 {'})
+        self.write('templates/groups/g1.json',legacy)
+        definition=event()
+        definition['parameters'][3]['type']='text'
+        saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('event',definition)])
+        self.assertEqual(saved['groups'][0],legacy)
+
+    def test_new_lineup_reference_must_resolve_before_editor_converts_to_name(self):
+        saved=self.saved()
+        for scope in ({'player_id':'player:1','lineup_note_id':'absent'},
+                      {'player_id':'player:2','lineup_note_id':'lineup1'}):
+            with self.subTest(scope=scope),self.assertRaisesRegex(ValueError,'阵容'):
+                store.apply(self.root,saved['revision'],[put('group',{**group(),'scope':scope})],editor=True)
+        self.assertEqual(store.snapshot(self.root)['revision'],saved['revision'])
+
+    def test_implicit_keyed_upgrade_keeps_old_version_when_unchanged_line_cannot_migrate(self):
+        current=store.snapshot(self.root)
+        event_id=next(e['id'] for e in current['events'] if e['name']=='解释为何棋手升级')
+        legacy={**group(),'event_id':event_id,'conditions':[], 'scope':{'player_id':None,'lineup_note_id':None},
+                'expression':'','syntax_version':'0.4','extra_key':'5','utterances':[{'id':'old','text':'{{unknown}}'}]}
+        self.write('templates/groups/g1.json',legacy)
+        changed={**legacy,'expression':'我方.等级 > 2'}
+        saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('group',changed)])
+        self.assertEqual(saved['groups'][0],changed)
+        with self.assertRaises(ValueError):
+            store.apply(self.root,saved['revision'],[put('group',{**changed,'syntax_version':'0.5'})])
+        for invalid_text in (' ', 'a' * 100001):
+            with self.subTest(length=len(invalid_text)):
+                self.write('templates/groups/g1.json',{**legacy,'utterances':[{'id':'old','text':invalid_text}]})
+                state=store.snapshot(self.root)
+                edited={**state['groups'][0],'expression':'我方.等级 > 2'}
+                updated=store.apply(self.root,state['revision'],[put('group',edited)])
+                self.assertEqual(updated['groups'][0]['syntax_version'],'0.4')
+
+    def test_edited_utterance_cannot_use_a_parameter_omitted_from_the_runtime_catalog(self):
+        self.saved()
+        definition=event()
+        definition['parameters'].append({'id':'retired','key':'bad','type':'retired','name':'历史参数'})
+        self.write('templates/events/custom.json',definition)
+        legacy=group()
+        legacy['utterances'].append({'id':'old','text':'{bad}'})
+        self.write('templates/groups/g1.json',legacy)
+        state=store.snapshot(self.root)
+        for utterance in ('原有文本可以保留','新引用 {bad}'):
+            edited={**legacy,'utterances':[{'id':'u1','text':utterance},legacy['utterances'][1]]}
+            if '{bad}' in utterance:
+                with self.assertRaisesRegex(ValueError,'话术引用'):
+                    store.apply(self.root,state['revision'],[put('group',edited)])
+            else:
+                state=store.apply(self.root,state['revision'],[put('group',edited)])
+                self.assertEqual(state['groups'][0]['utterances'][1],legacy['utterances'][1])
+
+    def test_retain_old_reference_members_while_editing_the_same_list(self):
+        self.saved()
+        ref={'id':'card:1','name':'英雄甲'}
+        legacy={**group(),'related_entities':[ref,ref]}
+        self.write('templates/groups/g1.json',legacy)
+        edited={**legacy,'related_entities':[ref,ref,{'id':'card:2','name':'英雄乙'}]}
+        state=store.apply(self.root,store.snapshot(self.root)['revision'],[put('group',edited)])
+        self.assertEqual(state['groups'][0],edited)
+        with self.assertRaisesRegex(ValueError,'重复'):
+            store.apply(self.root,state['revision'],[put('group',{**edited,'related_entities':[*edited['related_entities'],ref]})])
+
+    def test_add_entity_category_without_rechecking_unrelated_retired_category(self):
+        self.saved()
+        original=event()
+        original['parameters'][0]['entity_categories'].append('old-category')
+        self.write('templates/events/custom.json',original)
+        edited=deepcopy(original)
+        edited['parameters'][0]['entity_categories'].append('equipment')
+        saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('event',edited)])
+        self.assertEqual(json_store.read(self.root/'templates/events/custom.json'),edited)
+        edited['parameters'][0]['entity_categories'].append('new-invalid')
+        with self.assertRaisesRegex(ValueError,'类别'):
+            store.apply(self.root,saved['revision'],[put('event',edited)])
+
+    def test_repair_legacy_expression_despite_an_unrelated_unbound_slot(self):
+        self.saved()
+        legacy={**group(),'expression':'in @','utterances':[{'id':'line','text':'{unused}'}]}
+        self.write('templates/groups/g1.json',legacy)
+        edited={**legacy,'expression':'count > 0'}
+        state=store.apply(self.root,store.snapshot(self.root)['revision'],[put('group',edited)])
+        self.assertEqual(state['groups'][0],edited)
+
+    def test_new_declarative_priority_requires_expression_on_legacy_selector(self):
+        state=self.saved()
+        with self.assertRaisesRegex(ValueError,'条件文本'):
+            store.apply(self.root,state['revision'],[put('group',{**group(),'priority':1})])
+        self.assertEqual(store.snapshot(self.root)['revision'],state['revision'])
+
+    def test_retired_suggestion_authorizes_only_its_existing_occurrence(self):
+        definition=event()
+        ref={'id':'card:1','name':'英雄甲'}
+        definition['parameters'][0]['suggestions']=[ref]
+        saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('event',definition)])
+        self.write('entities/heroes.json',self.catalog[1:])
+        definition['parameters'][0]['suggestions'].append(ref)
+        with self.assertRaisesRegex(ValueError,'未知实体'):
+            store.apply(self.root,saved['revision'],[put('event',definition)])
+        self.assertEqual(store.snapshot(self.root)['revision'],saved['revision'])
+
+    def test_event_signature_only_checks_bound_conditions_and_placeholders(self):
+        self.saved()
+        legacy=group()
+        legacy['utterances'].append({'id':'old','text':'{missing}'})
+        legacy['conditions'].append({'id':'range','parameter_key':'count','operator':'gt','value':1})
+        self.write('templates/groups/g1.json',legacy)
+        definition=event()
+        definition['parameters'][0]['name']='新卡牌名'
+        definition['parameters'][2]['type']='boolean'
+        definition['parameters'][2].pop('suggestions')
+        saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('event',definition)])
+        self.assertEqual(saved['groups'][0],legacy)
+        definition['parameters'][1].update(type='text')
+        for k in ['min','max']:definition['parameters'][1].pop(k)
+        with self.assertRaisesRegex(ValueError,'比较'):
+            store.apply(self.root,saved['revision'],[put('event',definition)])
+        self.assertEqual(store.snapshot(self.root)['revision'],saved['revision'])
+
+    def test_edit_keeps_keyed_rule_and_publishes_only_usable_groups(self):
+        current=store.snapshot(self.root)
+        definition=next(e for e in current['events'] if e['name']=='解释为何棋手升级')
+        legacy={**group(),'event_id':definition['id'],'conditions':[], 'scope':{'player_id':None,'lineup_note_id':None},
+                'expression':'','syntax_version':'0.4','extra_key':'5','utterances':[{'id':'line','text':'旧话术'}]}
+        self.write('templates/groups/g1.json',legacy)
+        invalid={**legacy,'id':'invalid','expression':'('}
+        self.write('templates/groups/invalid.json',invalid)
+        value={**legacy,'utterances':[{'id':'line','text':'新话术'}]}
+        saved=store.apply(self.root,store.snapshot(self.root)['revision'],[put('group',value)])
+        self.assertEqual(saved['groups'],[value,invalid])
+        published=json_store.read(self.root/store.PUBLISHED)
+        self.assertEqual([row['id'] for row in published['解释事件'][definition['name']]['5']],['g1'])
+
     def test_authoring_import_merges_rules_and_numbers_groups(self):
         event_name='解释为何棋手升级'
         def row(uid, expr, text, **extra):
@@ -97,13 +279,13 @@ class TemplateTests(unittest.TestCase):
         result=store.apply(self.root,saved['revision'],[put('group',edited)],editor=True)
         held=result['groups'][0]
         self.assertEqual(held['explanation'],'人工补充说明')
-        self.assertIsNone(held['scope']['lineup_note_id'])
+        self.assertEqual(held['scope']['lineup_note_id'],'lineup1')
         self.assertIn('阵容',held['publication_hold'])
         self.assertEqual(json_store.read(self.root/store.PUBLISHED)['groups'],[])
         changed={**held,'expression':'玩家.等级 >= 3'}
         result=store.apply(self.root,result['revision'],[put('group',changed)],editor=True)
         self.assertEqual(result['groups'][0]['publication_hold'],held['publication_hold'])
-        changed['scope']={**changed['scope'],'lineup_name':'新阵容'}
+        changed['scope']={**changed['scope'],'lineup_note_id':None,'lineup_name':'新阵容'}
         result=store.apply(self.root,result['revision'],[put('group',changed)],editor=True)
         self.assertNotIn('publication_hold',result['groups'][0])
 

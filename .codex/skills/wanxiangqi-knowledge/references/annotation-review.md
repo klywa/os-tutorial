@@ -28,7 +28,7 @@
 .wxq-runtime/Scripts/python.exe .codex/skills/wanxiangqi-knowledge/scripts/wxq.py annotations --complete 批注ID --file raw/reports/批注完成请求.json
 ```
 
-完成接口检查提交授权回执、当前正文版本及全库校验，并关联历史版本。重复完成同一版本幂等。正文提交成功、批注完成失败时，先读回回执及状态，重试完成，不能重复改写正文。
+完成接口检查提交授权回执、当前正文版本和笔记结构，核对批注对应条目或章节的结论类别与证据，并关联历史版本。重复完成同一版本幂等。正文提交成功、批注完成失败时，先读回回执及状态，重试完成，不能重复改写正文。
 
 未解决的批注用 `annotations --file 请求.json` 记录：
 

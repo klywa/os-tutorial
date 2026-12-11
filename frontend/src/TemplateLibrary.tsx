@@ -45,7 +45,7 @@ import TemplateBrowsePopup from './TemplateBrowsePopup';
 import TemplateRevisions,{TemplateOfficialDescriptions} from './TemplateRevisions';
 import {assertNoNewGroupErrors,fileDeliveryDocument,fileImportDocument,fixEditedLocalUtterances,parseTemplateFile,pickTemplateDirectory,readTemplateFile,reviewLocalGroup,saveTemplateFile,templateFilesInDirectory,templateGroupSeason,templateGroupSeasons,templateGroupsForView,updateLocalComment,withLocalEntitySnapshot,writeLocalComment,writeLocalReviewStatus,writeTemplateDocument,type LocalDirectoryHandle,type LocalFileHandle,type LocalTemplateComment,type OfficialTemplateCatalog,type TemplateFile} from './templateFile';
 import {recentTemplateDirectory,recentTemplateFiles,rememberRecentTemplateFile,rememberTemplateDirectory,sameTemplateFile,type RecentTemplateFile} from './templateRecentFiles';
-import {applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateFilterCount,templateGroupVisible,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeValues,templateGameModes,templateSearchTerms,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
+import {applyTemplateGroupFields,groupDiffKeys,appendTemplateMetadata,copyTemplateGroup,deriveTemplateEntities,downloadTemplates,effectiveReviewStatus,emptyTemplateFilters,filterTemplateGroups,templateFilterCount,templateGroupVisible,templateExplanationFields,templateMetadataLabels,templateRangeKey,templateRangeValues,selectedTemplateVersions,templateGameModes,templateSearchTerms,templateVersionValues,templateReviewLabels,templateReviewLabel,mergeTemplateWriteSnapshot,orderTemplateEvents,operators,templateId,valueText,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateFilters,type TemplateGameMode,type TemplateGroup,type TemplateMetadataField,type TemplateParameter,type TemplateProposal,type TemplateReviewStatus,type TemplateSnapshot,type PortableTemplateLibrary,type TemplateWarning,type UtteranceBindings} from './templates';
 import type {Note,Options} from './types';
 import './templates.css';
 
@@ -167,7 +167,7 @@ export function TemplateGroupCard({group,event,catalog,utteranceBindings,entitie
    {!conditionVariant&&<span data-proposal-change={changed('event_id','event')}>{eventField('编辑事件名称',event?.name??group.event_id)}</span>}
     <span data-proposal-change={changed('version')}>
      <TemplateInlineRange label="适用赛季" values={templateGroupSeasons(group)} options={seasons} emptyLabel="S1" required
-      disabled={metadataLocked} onSave={editable&&onSaveMetadata?values=>onSaveMetadata('version',values):undefined}/>
+      disabled={metadataLocked} onSave={editable&&onSaveMetadata?values=>onSaveMetadata('version',selectedTemplateVersions(group.version,values)):undefined}/>
     </span>
     <span data-proposal-change={changed('mode')}>
      <TemplateInlineRange label="适用模式" values={templateRangeValues(group.mode)}
@@ -286,7 +286,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
  function documentFor(opened:OpenFile){
   const cached=parsedFile.current;
   if(cached?.opened===opened&&cached.lookups===lookups)return cached.value;
-  const value=parseTemplateFile(opened.raw,lookups);
+  const value=parseTemplateFile(opened.raw,lookups,'edit');
   parsedFile.current={opened,lookups,value};
   return value;
  }
@@ -839,7 +839,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     throw new Error('未获得模板目录的读取权限，请重新授权。');
    }
    const raw=await readTemplateFile(handle);
-   parseTemplateFile(raw,lookups);
+   parseTemplateFile(raw,lookups,'edit');
    const current=openedFile.current;
    const same=current&&await sameTemplateFile(current.handle,handle);
    if(!same)resetFileView();
@@ -911,7 +911,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    if(!marked.length)return mergedIds;
    const next=action==='status'?writeLocalReviewStatus(document,marked[0].value as TemplateGroup):
     writeTemplateDocument(document,marked,lookups,merge?mergedIds:undefined);
-   const parsed=parseTemplateFile(JSON.stringify(next),lookups);
+   const parsed=parseTemplateFile(JSON.stringify(next),lookups,'edit');
    assertNoNewGroupErrors(document,next,parsed);
    const raw=await saveTemplateFile(destination.handle,destination.raw,next);
    const updatedIds=new Map<string,string|null>(mergedIds);
@@ -1086,7 +1086,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
        const desired=reviewRequests.current.get(key),destination=openedFile.current;
        if(!desired)return;
        if(!destination||destination.handle!==opened?.handle)throw new Error('模板文件已切换，请重新选择状态。');
-       const current=parseTemplateFile(destination.raw,lookups).snapshot.groups.find(row=>row.id===group.id);
+       const current=documentFor(destination).snapshot.groups.find(row=>row.id===group.id);
        if(!current)throw new Error('找不到要修改的模板组。');
        if(desired.status===effectiveReviewStatus(current.review_status))return;
        const {reviewed_by:_,reviewed_at:__,...base}=current;
@@ -1917,6 +1917,11 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     <ul>{file.groupErrors.map(({index,message})=><li key={index}>{message}</li>)}</ul>
    </details>
   </div>}
+  {fileMode&&!!file?.groupDiagnostics.length&&<div className="error template-error">
+   <details><summary>有 {file.groupDiagnostics.length} 项模板资料需要核对</summary>
+    <ul>{file.groupDiagnostics.map(({index,message},position)=><li key={position}>第 {index+1} 组：{message}</li>)}</ul>
+   </details>
+  </div>}
   {previewEnabled&&proposalPreviews?.identity===proposalIdentity&&proposalPreviews.error&&<div role="status" className="template-error">
    提案预览暂不可用：{proposalPreviews.error} <button type="button" onClick={refreshProposals}>重试</button>
   </div>}
@@ -2043,7 +2048,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    allowEventParameters={canManage} onOpenEventSettings={()=>setSettings(true)} onDirty={reportGroupDirty} onClose={()=>setEditor(null)}
    onSave={(group,event)=>write([...(event?[{kind:'event' as const,action:'put' as const,id:event.id,value:event}]:[]),
     {kind:'group',action:'put',id:group.id,value:group}],group.id)}/>}
-  {settings&&snapshot&&<TemplateSettings events={snapshot.events} annotator={useProposalEditor} onDirty={reportSettingsDirty} onClose={()=>setSettings(false)} onSave={write}/>}
+  {settings&&snapshot&&<TemplateSettings events={snapshot.events} annotator={useProposalEditor} localFile={fileMode} onDirty={reportSettingsDirty} onClose={()=>setSettings(false)} onSave={write}/>}
   {proposals&&snapshot&&<TemplateProposals snapshot={snapshot} scopeName={scopeName} admin={admin} initialProposal={inspectProposal}
    onEditGroup={(item,id)=>{const draft=proposalCardPreview(item,id);if(draft){locateProposal(item,id);const group=(draft.change.value as TemplateGroup|undefined)??draft.base;if(group)openGroupEditor(group,draft);}}}
    onClose={()=>{setProposals(false);setInspectProposal(undefined);}} onLocate={locateProposal} onChanged={(formalChanged,result)=>{

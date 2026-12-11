@@ -1,4 +1,5 @@
 import sys
+from copy import deepcopy
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +18,62 @@ class ConsolidationTests(unittest.TestCase):
  def plan(self):
   rows={r['metadata']['id']:r for r in store.records(self.root)}
   return [rows['target']],{'source':{'revision':rows['source']['metadata']['revision'],'target':'target'}}
+ def evidence_plan(self, *, supporting=False):
+  import wxq
+  incoming,_=self.plan()
+  dead={'source':'legacy','start':1,'end':2}
+  live={'source':'available','start':0,'end':1}
+  folder=wxq.source_dir(self.root,live['source'])
+  store.write_file(folder/'metadata.json',{'duration':10})
+  store.write_file(folder/'asr.raw.json',{'segments':[]})
+  incoming[0]['body']['nodes'].append({'id':'old','type':'entry','key':'经验','value':'旧条目','show_key':True})
+  incoming[0]['metadata']['claim_annotations']=[{'id':'claim','kind':'mechanic','text_ref':'old','evidence':[dead]}]
+  if supporting:
+   incoming[0]['body']['supporting_nodes']=[incoming[0]['body']['nodes'].pop()]
+  store.save(self.root,incoming,partial=True)
+  incoming,retire=self.plan()
+  incoming[0]['body']['nodes'].append({'id':'new','type':'entry','key':'补充','value':'合并条目','show_key':True})
+  incoming[0]['metadata']['claim_annotations'].append({'id':'new-claim','kind':'mechanic','text_ref':'new','evidence':[live]})
+  return incoming,retire
+ def test_consolidation_keeps_unavailable_evidence_on_unchanged_binding(self):
+  incoming,retire=self.evidence_plan()
+  with self.assertRaisesRegex(ValueError,'legacy'):
+   store.commit(self.root,incoming)
+  store.commit(self.root,incoming,retire=retire)
+  saved=store.load_record(self.root,'target')
+  self.assertEqual(saved['metadata']['claim_annotations'],incoming[0]['metadata']['claim_annotations'])
+  self.assertEqual(store.resolve_note(self.root,'source')['id'],'target')
+ def test_consolidation_rechecks_changed_duplicate_and_relinked_evidence_before_writing(self):
+  incoming,retire=self.evidence_plan()
+  def persisted():
+   return {p:p.read_bytes() for p in self.root.rglob('*.json')}
+  before=persisted()
+  for change,source in [('added','missing'),('changed','missing'),('duplicate','legacy'),
+                        ('relinked','legacy'),('new-id','legacy')]:
+   with self.subTest(change=change):
+    updated=deepcopy(incoming)
+    old,new=updated[0]['metadata']['claim_annotations']
+    if change=='added':new['evidence'].append({'source':'missing','start':1,'end':2})
+    if change=='changed':old['evidence'][0]['source']='missing'
+    if change=='duplicate':old['evidence']*=2
+    if change=='relinked':old['text_ref'],new['text_ref']=new['text_ref'],old['text_ref']
+    if change=='new-id':old['id']='replacement'
+    with self.assertRaisesRegex(ValueError,source):store.commit(self.root,updated,retire=retire)
+    self.assertEqual(persisted(),before)
+ def assert_rewritten_binding_rejected(self, supporting):
+  incoming,retire=self.evidence_plan(supporting=supporting)
+  before={p:p.read_bytes() for p in self.root.rglob('*.json')}
+  for field in ('key','value'):
+   with self.subTest(field=field):
+    updated=deepcopy(incoming)
+    nodes=updated[0]['body']['supporting_nodes' if supporting else 'nodes']
+    next(node for node in nodes if node['id']=='old')[field]='改写结论'
+    with self.assertRaisesRegex(ValueError,'legacy'):store.commit(self.root,updated,retire=retire)
+    self.assertEqual({p:p.read_bytes() for p in self.root.rglob('*.json')},before)
+ def test_rewritten_visible_binding_rechecks_evidence(self):
+  self.assert_rewritten_binding_rejected(False)
+ def test_rewritten_supporting_binding_rechecks_evidence(self):
+  self.assert_rewritten_binding_rejected(True)
  def test_atomic_retirement_alias_and_archive(self):
   unrelated={'body':{'schema_version':6,'nodes':[{'id':'u','type':'heading','level':1,'title':'unrelated'}]},'metadata':{'id':'unrelated','title':'unrelated','type':'other','path':'knowledge/other/unrelated.json'}}
   store.save(self.root,[unrelated],partial=True)

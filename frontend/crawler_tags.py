@@ -58,13 +58,14 @@ class TagMixin:
         demand=db.execute('SELECT parts FROM link_demands WHERE job=? AND bvid=?',(jid,bvid)).fetchone()
         self.queue_tags(owner,bvid,tags,json.loads(demand['parts']) if demand else None,db)
 
-    def queue_creator_tags(self,uid):
+    def queue_creator_tags(self,uid,db=None):
         # Expand historical associations in the background, not in the configuration request.
-        with self.db() as db:
-            creator=db.execute('SELECT data FROM creators WHERE uid=?',(uid,)).fetchone()
-            if creator:
-                row=json.loads(creator['data'])
-                self.queue_tags('creator:'+uid,'@registry',row.get('tags',[])+[row.get('name','').strip() or 'UP主'+uid],db=db)
+        if db is None:
+            with self.db() as connection:
+                connection.execute('BEGIN IMMEDIATE')
+                return self.queue_creator_tags(uid,connection)
+        row=self.creator_row(db,uid)
+        self.queue_tags('creator:'+uid,'@registry',row.get('tags',[])+[row.get('name','').strip() or 'UP主'+uid],db=db)
 
     def retry_tags(self,uid):
         with self.db() as db:

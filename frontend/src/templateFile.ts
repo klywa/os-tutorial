@@ -1,9 +1,10 @@
-import {effectiveExpression,resolveTemplateEntities,templateId,templateRangeKey,templateRangeValues,templateReviewLabels,templateVersionValues,upgradeKeyedGroup,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateGroup,type TemplateParameter,type TemplateSnapshot} from './templates';
+import {effectiveExpression,resolveTemplateEntities,templateId,templateRangeKey,templateRangeValues,templateReviewLabels,templateVersionValues,upgradeKeyedGroup,utteranceReferences,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateGroup,type TemplateParameter,type TemplateSnapshot} from './templates';
 import {listPaths,parameterType,renderRule,treeEntities,type ConditionCatalog,type ConditionNode} from './templateRules';
 import {buildTemplateEntityIndex} from './templateEntityIndex';
-import {keyedTemplateSyntax,validateKeyedCondition,validateV04Template,v04ConditionKey} from './templateV04';
-import {prepareConditionDraftGroup} from './conditionDiagnostics';
+import {keyedTemplateSyntax,v04ConditionKey} from './templateV04';
+import {prepareConditionDraftGroup,readLegacyConditionInputs} from './conditionDiagnostics';
 import {explicitLineupNames,missingEditorLineup} from './templateConditionText';
+import {changedFileParameters,fileConditionLeaves,fileGroupIssues,sameJson,validateFileEventEdit,type FileGroupIssue} from './templateFileValidation';
 
 type JsonObject=Record<string,unknown>;
 type FileDocument={kind:'speech-template-library';schema_version:3;events:JsonObject[];groups:unknown[]}&JsonObject;
@@ -27,7 +28,8 @@ type Entity=TemplateEntity&{category?:string;aliases?:string[]};
 type FileLookups={entities?:Entity[];lineups?:{id:string;title:string;player_id?:string|null}[]};
 type CommentMessage={id:string;by:string;at:string;body:string};
 export type LocalTemplateComment=CommentMessage&{utterance_id?:string;original_text?:string;target_text?:string;detached?:boolean};
-export type TemplateFile={document:FileDocument;snapshot:TemplateSnapshot;groupIndexes:number[];groupErrors:{index:number;message:string}[];comments:Map<string,LocalTemplateComment[]>};
+export type TemplateFile={document:FileDocument;snapshot:TemplateSnapshot;groupIndexes:number[];groupErrors:{index:number;message:string}[];
+ groupDiagnostics:(FileGroupIssue&{index:number;groupId:string})[];comments:Map<string,LocalTemplateComment[]>};
 const entityTypes:Record<string,string>={'英雄':'heroes','装备':'equipment','效果牌':'effect-cards','棋手':'players','天赋':'talents','棋手技能':'player-skills','衍生物':'derivatives'};
 const canonicalTypes=Object.fromEntries(Object.entries(entityTypes).map(([type,category])=>[category,type]));
 const metadata=['version','mode','tags','batch','explanation','condition_description','explanation_before','explanation_source','explanation_after','wording_brief','instruction','review_status','last_modified_by','reviewed_by','reviewed_at','entity_snapshot'] as const;
@@ -73,12 +75,10 @@ export function templateGroupsForView<T extends {version?:unknown;mode?:unknown}
  return groups.filter(group=>(season==='all'||templateGroupSeasons(group).includes(season))
   &&(!mode||templateRangeValues(group.mode).includes(mode)));
 }
-function validScopeList(value:unknown,version:boolean){
- if(typeof value==='string')return true;
- if(!Array.isArray(value)||!value.length||!value.every(item=>validName(item)&&item===item.trim()&&item.length<=80))return false;
- const allowed=version?value.map(item=>item.toUpperCase()):value;
- return new Set(allowed).size===allowed.length&&(!version||allowed.every(item=>item==='S1'||item==='S2'));
-}
+const optionalText=(value:unknown)=>value===undefined||typeof value==='string';
+const optionalBoolean=(value:unknown)=>value===undefined||typeof value==='boolean';
+const textList=(value:unknown):value is string[]=>Array.isArray(value)&&value.every(item=>typeof item==='string');
+const validRangeShape=(value:unknown)=>optionalText(value)||textList(value);
 const validTree=(node:unknown):node is ConditionNode=>record(node)&&(node.kind==='leaf'
  ? typeof node.left==='string'&&typeof node.operator==='string'&&typeof node.right==='string'
  : ['all','any','not'].includes(String(node.kind))&&Array.isArray(node.children)&&node.children.every(validTree));
@@ -87,7 +87,8 @@ function readEvent(row:JsonObject):TemplateEvent{
  const signature=typeof row.signature==='string'?/^(.*?)\((.*)\)\s*$/u.exec(row.signature):null;
  const name=row.name??signature?.[1]?.trim();
  if(!validName(name))throw new Error('事件缺少有效名称。');
- const id=typeof row.id==='string'?row.id:localId('event',name);
+ if(row.id!==undefined&&!validName(row.id))throw new Error('事件编号无效：'+name);
+ const id=row.id as string|undefined??localId('event',name);
  const parameters=row.parameters??signature?.[2].trim().split(',').filter(Boolean).map(entry=>{
   const [key,rawType]=entry.split(':').map(value=>value.trim());
   if(!key||!rawType)throw new Error('事件签名中的参数无效。');
@@ -95,15 +96,19 @@ function readEvent(row:JsonObject):TemplateEvent{
   const type=category||dsl_type==='单位'?'entity':dsl_type==='int'||dsl_type==='number'?'number':dsl_type==='bool'?'boolean':'text';
   return {key,name:key,type,dsl_type,...(category?{entity_categories:[category]}:{})};
  });
- if(!Array.isArray(parameters)||parameters.some(value=>!record(value)||!validName(value.key)||!validName(value.name)||!['text','number','boolean','entity'].includes(String(value.type))))
+ if(!Array.isArray(parameters)||parameters.some(value=>!record(value)||!validName(value.key)||!validName(value.name)||
+  !['text','number','boolean','entity'].includes(String(value.type))||value.id!==undefined&&!validName(value.id)||
+  !optionalText(value.dsl_type)||value.entity_categories!==undefined&&!textList(value.entity_categories)||
+  value.suggestions!==undefined&&!Array.isArray(value.suggestions)||
+  ['min','max'].some(key=>value[key]!==undefined&&typeof value[key]!=='number')))
   throw new Error('事件参数无效：'+name);
- return {id,name,category:typeof row.category==='string'?row.category:undefined,parameters:parameters.map((value:TemplateParameter)=>{
-  const parameter={...value,id:value.id??localId('parameter',value.key)};
-  return parameter;
- })};
+ const values=parameters.map((value:TemplateParameter)=>({...value,id:value.id??localId('parameter',value.key)}));
+ if(new Set(values.map(value=>value.id)).size!==values.length||new Set(values.map(value=>value.key)).size!==values.length)
+  throw new Error('事件参数名称或编号重复：'+name);
+ return {id,name,category:typeof row.category==='string'?row.category:undefined,parameters:values};
 }
 
-export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFile{
+export function parseTemplateFile(raw:string,lookups:FileLookups={},mode:'strict'|'edit'='strict'):TemplateFile{
  const candidate:unknown=JSON.parse(raw.replace(/^\uFEFF/,''));
  if(!record(candidate)||candidate.kind!=='speech-template-library'||candidate.schema_version!==3||
   !Array.isArray(candidate.events)||!candidate.events.every(record)||!Array.isArray(candidate.groups))
@@ -116,7 +121,7 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
  const scopeNames:Record<string,string>=Object.create(null);
  const readScope=(name:unknown,kind:'player'|'lineup',player:string|null=null)=>{
   if(name==null)return null;
-  if(!validName(name))throw new Error('模板的适用范围无效。');
+  if(typeof name!=='string')throw new Error('模板的适用范围无效。');
   const id=(kind==='player'
    ? lookups.entities?.find(row=>['player','players'].includes(row.category??'')&&row.name===name)?.id
    : lookups.lineups?.find(row=>row.title===name&&row.player_id===player)?.id)??localId(kind,name);
@@ -130,21 +135,20 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
   const v04=keyedTemplateSyntax(syntaxVersion);
   if(syntaxVersion!==undefined&&!v04)throw new Error('不支持模板语法版本。');
   const conditionError=row.conditions_error;
-  if(conditionError!==undefined&&!validName(conditionError))throw new Error('条件诊断须为非空文本。');
-  const validUtterance=(value:unknown)=>v04?record(value)&&validName(value.id)&&validName(value.text)
-   &&['ignored','fixed'].every(key=>value[key]===undefined||typeof value[key]==='boolean'):validName(value);
-  const name=validName(row.name)?String(row.name):row.name===undefined&&validName(row.id)?event.name:null;
-  if(!name||typeof row.expression!=='string'||!Array.isArray(row.utterances)||(!row.utterances.length&&!(v04&&(conditionError||validName(row.instruction))))||
-   !row.utterances.every(validUtterance)||row.condition_tree!=null&&!validTree(row.condition_tree))
+  if(!optionalText(conditionError))throw new Error('条件诊断须为文本。');
+  const validUtterance=(value:unknown)=>v04?record(value)&&validName(value.id)&&typeof value.text==='string'
+   &&optionalBoolean(value.ignored)&&optionalBoolean(value.fixed):typeof value==='string';
+  const name=typeof row.name==='string'?row.name:row.name===undefined&&validName(row.id)?event.name:null;
+  if(name===null||row.id!==undefined&&!validName(row.id)||typeof row.expression!=='string'||!Array.isArray(row.utterances)||
+   !row.utterances.every(validUtterance)||row.condition_tree!=null&&!validTree(row.condition_tree)||
+   row.priority!==undefined&&typeof row.priority!=='number'||!optionalBoolean(row.ignored)||
+   !optionalText(row.publication_hold)||row.editor_mode!==undefined&&!['text','tree'].includes(String(row.editor_mode))||
+   row.conditions!==undefined&&!Array.isArray(row.conditions)||row.scope!=null&&!record(row.scope))
    throw new Error('模板组无效：'+String(row.name??''));
   if(v04){
    if(typeof row.extra_key!=='string')throw new Error('模板组需要额外信息键。');
-   if(row.editor_mode==='tree'||row.condition_tree||Array.isArray(row.conditions)&&row.conditions.length)
-    throw new Error('使用额外信息键的模板须填写文本条件。');
-   if(!conditionError)validateKeyedCondition(event.name,row.extra_key,row.expression,syntaxVersion);
    const rows=row.utterances as {id:string;text:string}[];
    if(new Set(rows.map(item=>item.id)).size!==rows.length)throw new Error('话术 ID 重复。');
-   for(const entry of rows)validateV04Template(event.name,entry.text,syntaxVersion);
   }
   const versions=templateVersionValues(row.version);
   const identity=[event.name,row.name,versions.length===1?versions[0]:templateRangeKey(versions)];
@@ -152,19 +156,24 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
   const id=typeof row.id==='string'?row.id:localId('group',JSON.stringify(identity));
   const scope=record(row.scope)?row.scope:{};
   const player_id=readScope(scope.player,'player');
-  if(scope.lineup_name!==undefined&&!validName(scope.lineup_name))throw new Error('模板的适用阵容名称无效。');
-  const lineup_name=validName(scope.lineup_name)?String(scope.lineup_name):undefined;
-  const lineup_note_id=lineup_name?null:readScope(scope.lineup,'lineup',player_id);
+  if(!optionalText(scope.lineup_name)||scope.lineup!=null&&typeof scope.lineup!=='string')throw new Error('模板的适用阵容名称无效。');
+  const lineup_name=typeof scope.lineup_name==='string'?scope.lineup_name:undefined;
+  const lineup_note_id=lineup_name!==undefined?null:readScope(scope.lineup,'lineup',player_id);
   const findEntity=(name:string,categories?:string[])=>resolveTemplateEntities(name,lookups.entities??[],categories);
   const conditions=Array.isArray(row.conditions)?row.conditions.map((value,index)=>{
-   if(!record(value)||!validName(value.parameter_key)||!['eq','ne','gt','gte','lt','lte','between'].includes(String(value.operator)))
+   if(!record(value)||typeof value.parameter_key!=='string'||typeof value.operator!=='string'||
+    value.id!==undefined&&!validName(value.id)||!Object.hasOwn(value,'value'))
     throw new Error('模板条件无效：'+row.name);
    const parameter=event.parameters.find(parameter=>parameter.key===value.parameter_key);
-   if(!parameter)throw new Error('模板条件引用了文件中未定义的参数：'+value.parameter_key);
-   const entity=parameter.type==='entity'&&typeof value.value==='string'
+   if(parameter?.type==='entity'&&record(value.value)&&value.value.id&&
+    (typeof value.value.id!=='string'||typeof value.value.name!=='string'))
+    throw new Error('模板条件的实体数据无效：'+value.parameter_key);
+   const entity=parameter?.type==='entity'&&typeof value.value==='string'
     ? findEntity(value.value,parameter.entity_categories)[0]??{id:localId('entity',value.value),name:value.value}:value.value;
-   return {id:localId('condition',String(index)),parameter_key:value.parameter_key,operator:value.operator as TemplateGroup['conditions'][number]['operator'],value:entity};
+   return {id:value.id as string|undefined??localId('condition',String(index)),parameter_key:value.parameter_key,
+    operator:value.operator as TemplateGroup['conditions'][number]['operator'],value:entity};
   }):[];
+  if(new Set(conditions.map(condition=>condition.id)).size!==conditions.length)throw new Error('条件 ID 重复。');
   const related_entities=(Array.isArray(row.related_entities)?row.related_entities:[]).flatMap(value=>{
    if(!record(value)||!validName(value.名称)||!validName(value.类型))return [];
    const category=entityTypes[value.类型];
@@ -173,19 +182,18 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
   });
   const invalidMetadata=(['explanation','condition_description','explanation_before','explanation_source','explanation_after','reviewed_by','reviewed_at'] as const)
    .some(key=>Object.hasOwn(row,key)&&typeof row[key]!=='string')||
-   (['version','mode'] as const).some(key=>Object.hasOwn(row,key)&&!validScopeList(row[key],key==='version'))||
-   (['batch','tags'] as const).some(key=>Object.hasOwn(row,key)&&(!Array.isArray(row[key])||!(row[key] as unknown[]).every(validName)))||
-   (Object.hasOwn(row,'review_status')&&row.review_status!==null&&(typeof row.review_status!=='string'||!Object.hasOwn(templateReviewLabels,row.review_status)))||
+   (['version','mode'] as const).some(key=>!validRangeShape(row[key]))||
+   (['batch','tags'] as const).some(key=>Object.hasOwn(row,key)&&!textList(row[key]))||
+   (row.review_status!==null&&!optionalText(row.review_status))||
    (Object.hasOwn(row,'last_modified_by')&&(!record(row.last_modified_by)||
-    !(row.last_modified_by.kind==='ai'||row.last_modified_by.kind==='user'&&validName(row.last_modified_by.username))))||
-   (Object.hasOwn(row,'entity_snapshot')&&(!record(row.entity_snapshot)||!validName(row.entity_snapshot.season)||
+    typeof row.last_modified_by.kind!=='string'||!optionalText(row.last_modified_by.username)))||
+   (Object.hasOwn(row,'entity_snapshot')&&(!record(row.entity_snapshot)||typeof row.entity_snapshot.season!=='string'||!optionalText(row.entity_snapshot.version)||
     !record(row.entity_snapshot.entities)||!Object.values(row.entity_snapshot.entities).every(record)));
   if(Object.hasOwn(row,'wording_brief')&&typeof row.wording_brief!=='string')
    throw new Error('话术构思须为文本：'+row.name);
-  if(Object.hasOwn(row,'instruction')&&(!validName(row.instruction)||Array.from(row.instruction).length>100000))
-   throw new Error('生成指令不能为空或过长：'+row.name);
+  if(!optionalText(row.instruction))throw new Error('生成指令须为文本：'+row.name);
   if(invalidMetadata)throw new Error('模板组的标记或审核资料无效：'+row.name);
-  return {id,name,event_id:event.id,scope:{player_id,lineup_note_id,...(lineup_name?{lineup_name}:{})},conditions,related_entities,expression:row.expression,
+  return {id,name,event_id:event.id,scope:{player_id,lineup_note_id,...(lineup_name!==undefined?{lineup_name}:{})},conditions,related_entities,expression:row.expression,
    ...(typeof row.ignored==='boolean'?{ignored:row.ignored}:{}),
    editor_mode:row.editor_mode==='tree'?'tree':'text',condition_tree:row.condition_tree as ConditionNode|null|undefined,
    priority:typeof row.priority==='number'?row.priority:0,
@@ -196,7 +204,11 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
    ...Object.fromEntries(metadata.filter(key=>Object.hasOwn(row,key)).map(key=>[key,row[key]])),
   };
  };
+ const portableCatalog=document.condition_catalog;
+ const condition_catalog=record(portableCatalog)&&record(portableCatalog.events)&&Object.values(portableCatalog.events).every(event=>record(event)&&record(event.parameters))&&record(portableCatalog.aliases)&&record(portableCatalog.types)&&
+  record(portableCatalog.operations)&&record(portableCatalog.roots)?portableCatalog as ConditionCatalog:undefined;
  const groups:TemplateGroup[]=[],groupIndexes:number[]=[],groupErrors:TemplateFile['groupErrors']=[],ids=new Set<string>();
+ const groupDiagnostics:TemplateFile['groupDiagnostics']=[];
  const comments:TemplateFile['comments']=new Map();
  document.groups.forEach((row,index)=>{
   try{
@@ -204,6 +216,14 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
    const group=readGroup(row);
    if(ids.has(group.id))throw new Error('文件中有重名或重复编号的模板组：'+group.name);
    ids.add(group.id);
+   const issues=fileGroupIssues(group,{event:namedEvents.get(String(row.event_name))!,catalog:condition_catalog,entities:lookups.entities});
+   const scope=row.scope;
+   if(record(scope)&&['player','lineup'].some(key=>scope[key]!=null&&!validName(scope[key])))
+    issues.unshift({field:'scope',message:'模板的适用范围无效。'});
+   // Portable legacy input already has a separate runtime compiler on import.
+   const strictIssue=issues.find(({field})=>keyedTemplateSyntax(group.syntax_version)||!['expression','condition_tree'].includes(field));
+   if(mode==='strict'&&strictIssue)throw new Error(strictIssue.message);
+   groupDiagnostics.push(...issues.map(issue=>({...issue,index,groupId:group.id})));
    groups.push(group);
    groupIndexes.push(index);
    const visible=storedComments(row).filter(isLocalComment).filter(comment=>!comment.detached&&
@@ -215,10 +235,7 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={}):TemplateFil
    groupErrors.push({index,message:'第 '+(index+1)+' 组'+label+'：'+(error as Error).message});
   }
  });
- const portableCatalog=document.condition_catalog;
- const condition_catalog=record(portableCatalog)&&record(portableCatalog.events)&&Object.values(portableCatalog.events).every(event=>record(event)&&record(event.parameters))&&record(portableCatalog.aliases)&&record(portableCatalog.types)&&
-  record(portableCatalog.operations)&&record(portableCatalog.roots)?portableCatalog as ConditionCatalog:undefined;
- return {document,groupIndexes,groupErrors,comments,snapshot:{schema_version:3,revision:'local-file',groups,events,scope_names:scopeNames,condition_catalog}};
+ return {document,groupIndexes,groupErrors,groupDiagnostics,comments,snapshot:{schema_version:3,revision:'local-file',groups,events,scope_names:scopeNames,condition_catalog}};
 }
 
 function selectedFileDocument(file:TemplateFile,groups:JsonObject[]){
@@ -255,25 +272,34 @@ function deliveryGroups(file:TemplateFile,ids:Iterable<string>|undefined,include
 }
 
 export function fileDeliveryDocument(file:TemplateFile,ids?:Iterable<string>):FileDocument{
- const groups=deliveryGroups(file,ids,true);
- if(ids===undefined)return {...file.document,groups};
+ const selected=ids===undefined?undefined:new Set(ids);
+ assertDeliverableGroups(file,selected);
+ const groups=deliveryGroups(file,selected,true);
+ if(selected===undefined)return {...file.document,groups};
  const {note:_,...document}=withFileSelection(file,selectedFileDocument(file,groups));
  return document;
 }
 
 export function fileImportDocument(file:TemplateFile,ids:Iterable<string>){
- return selectedFileDocument(file,deliveryGroups(file,ids,false));
+ const selected=new Set(ids);
+ assertDeliverableGroups(file,selected);
+ return selectedFileDocument(file,deliveryGroups(file,selected,false));
+}
+
+function assertDeliverableGroups(file:TemplateFile,ids?:Set<string>){
+ const visible=new Map(file.snapshot.groups.filter(group=>!group.ignored&&(!ids||ids.has(group.id))&&
+  group.utterances.some(line=>!line.ignored)).map(group=>[group.id,new Set(group.utterances.filter(line=>!line.ignored).map(line=>line.id))]));
+ const issue=file.groupDiagnostics.find(issue=>{
+  const lines=visible.get(issue.groupId);
+  return lines&&(issue.field!=='utterances'||!issue.itemId||lines.has(issue.itemId));
+ });
+ if(issue)throw new Error(issue.message);
 }
 
 function eventDefinition(event:TemplateEvent){
  return {category:event.category??'未分类',parameters:Object.fromEntries(event.parameters.map(parameter=>[
   parameter.key,parameterType(parameter)==='实体'?Object.keys(entityTypes).join('|'):parameterType(parameter),
  ]))};
-}
-
-function sameJson(left:unknown,right:unknown){
- const ordered=(value:unknown)=>record(value)?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value;
- return JSON.stringify(left,(_,value)=>ordered(value))===JSON.stringify(right,(_,value)=>ordered(value));
 }
 
 export function previewTemplateFileExport(source:unknown,raw:string,mode:'new'|'merge'){
@@ -363,7 +389,11 @@ export function previewTemplateFileExport(source:unknown,raw:string,mode:'new'|'
 type FileGroupRow={value:TemplateGroup;row:JsonObject};
 const groupMergeFamily=(group:TemplateGroup)=>JSON.stringify([group.event_id,group.name.trim()]);
 function fileGroupKey({value,row}:FileGroupRow,event:TemplateEvent|undefined){
- const group=event&&!value.conditions_error?upgradeKeyedGroup(value,event.name):value;
+ let group=value;
+ if(event&&!value.conditions_error){
+  try{group=upgradeKeyedGroup(value,event.name);}
+  catch{return;}
+ }
  const scope=record(row.scope)?row.scope:{};
  const player=typeof scope.player==='string'?scope.player:null,lineup=group.scope.lineup_name??(typeof scope.lineup==='string'?scope.lineup:null);
  const expression=group.editor_mode==='tree'&&group.condition_tree?renderRule(group.condition_tree):group.expression??'';
@@ -405,7 +435,7 @@ function mergeFileGroup(target:FileGroupRow,source:FileGroupRow,original:Templat
    targets.set(legacyIds(incoming,index),{id:legacyIds(retained,matched),text:incoming.text});
    return;
   }
-  const next={...incoming,id:v04&&ids.has(incoming.id)?templateId('utterance'):incoming.id};
+  const next={...incoming,id:ids.has(incoming.id)?templateId('utterance'):incoming.id};
   targets.set(legacyIds(incoming,index),{id:legacyIds(next,value.utterances.length),text:incoming.text});
   texts.set(next.text,value.utterances.length);
   ids.add(next.id);
@@ -444,10 +474,73 @@ function mergeFileGroup(target:FileGroupRow,source:FileGroupRow,original:Templat
  return {value,row};
 }
 
+function writeLegacyFlags(value:TemplateGroup,previous?:FileGroupRow){
+ const raw=previous?.row.legacy_utterance_flags;
+ const oldRows=new Map(previous?.value.utterances.map((row,index)=>[row.id,{row,index}]));
+ const flags:JsonObject={};
+ for(const [index,row] of value.utterances.entries()){
+  const old=oldRows.get(row.id);
+  const stored=record(raw)&&old?raw[String(old.index)]:undefined;
+  if(old&&sameJson(old.row,row)){
+   if(stored!==undefined)flags[String(index)]=stored;
+   continue;
+  }
+  if(!row.ignored&&!row.fixed)continue;
+  flags[String(index)]={...(record(stored)&&stored.text===old?.row.text?stored:{}),
+   text:row.text,ignored:row.ignored||undefined,fixed:row.fixed||undefined};
+ }
+ return Object.keys(flags).length?flags:undefined;
+}
+
+function writeConditions(value:TemplateGroup,previous?:FileGroupRow){
+ const raw=previous?.row.conditions;
+ const oldRows=new Map(previous?.value.conditions.map((row,index)=>[row.id,{row,raw:Array.isArray(raw)?raw[index]:undefined}]));
+ return value.conditions.map(({id,parameter_key,operator,value})=>{
+  const old=oldRows.get(id),stored=old?.raw;
+  const serialized=record(stored)?{...stored}:{};
+  if(!old||parameter_key!==old.row.parameter_key)serialized.parameter_key=parameter_key;
+  if(!old||operator!==old.row.operator)serialized.operator=operator;
+  if(!old||!sameJson(value,old.row.value))serialized.value=record(value)?value.name:value;
+  return serialized;
+ });
+}
+
+function writeEventRow(value:TemplateEvent,previous?:{value:TemplateEvent;row:JsonObject}):JsonObject{
+ const old=previous?.value,oldRow=previous?.row,row:JsonObject={...(oldRow??{id:value.id})};
+ if(!old||value.name!==old.name)row.name=value.name;
+ if(!old||value.category!==old.category){
+  if(value.category===undefined)delete row.category;
+  else row.category=value.category;
+ }
+ const {parameters}=eventDefinition(value);
+ if(!old||old.name!==value.name||!sameJson(parameters,eventDefinition(old).parameters))
+  row.signature=value.name+'('+Object.entries(parameters).map(([key,type])=>key+': '+type).join(', ')+')';
+ if(!old||!sameJson(value.parameters,old.parameters)){
+  const raw=oldRow?.parameters;
+  const oldRows=new Map(old?.parameters.map((parameter,index)=>[parameter.id,{parameter,raw:Array.isArray(raw)?raw[index]:undefined}]));
+  row.parameters=value.parameters.map(parameter=>{
+   const original=oldRows.get(parameter.id),stored=original?.raw;
+   const {id:_,...content}=parameter;
+   const portable:JsonObject=record(stored)?{...stored}:{...content};
+   for(const key of ['key','name','type','dsl_type','entity_categories','min','max','suggestions'] as const){
+    if(record(stored)&&sameJson(parameter[key],original?.parameter[key]))continue;
+    if(parameter[key]===undefined){delete portable[key];continue;}
+    portable[key]=key==='suggestions'?parameter.suggestions?.map(suggestion=>
+     parameter.type==='entity'&&record(suggestion)?suggestion.name:suggestion):parameter[key];
+   }
+   return portable;
+  });
+ }
+ return row;
+}
+
 export function writeTemplateDocument(file:TemplateFile,changes:TemplateChange[],lookups:FileLookups={},mergedIds?:Map<string,string>):FileDocument{
  const events=new Map(file.snapshot.events.map((event,index)=>[event.id,{value:event,row:file.document.events[index]}]));
  const groups=new Map(file.snapshot.groups.map((group,index)=>[group.id,{value:group,row:file.document.groups[file.groupIndexes[index]] as JsonObject}]));
+ const originalEvents=new Map(events),originalGroups=new Map(groups);
+ const originalEventsByName=new Map(file.snapshot.events.map(event=>[event.name,event]));
  const idsByIndex=new Map(file.groupIndexes.map((index,position)=>[index,file.snapshot.groups[position].id]));
+ const unsafeIds=new Set(file.document.groups.flatMap((row,index)=>!idsByIndex.has(index)&&record(row)&&validName(row.id)?[row.id]:[]));
  const catalog=file.snapshot.condition_catalog?structuredClone(file.snapshot.condition_catalog):undefined;
  for(const change of changes){
   if(change.kind!=='event')continue;
@@ -458,39 +551,66 @@ export function writeTemplateDocument(file:TemplateFile,changes:TemplateChange[]
    continue;
   }
   const value=change.value as TemplateEvent;
-  const parameters=Object.fromEntries(value.parameters.map(parameter=>[
-   parameter.key,parameter.type==='entity'&&!parameter.dsl_type&&!parameter.entity_categories?.length?Object.keys(entityTypes).join('|'):parameterType(parameter),
-  ]));
-  const row={...previous?.row,name:value.name,category:value.category,signature:value.name+'('+Object.entries(parameters).map(([key,type])=>key+': '+type).join(', ')+')',
-   parameters:value.parameters.map(({id:_,...parameter})=>({...parameter,suggestions:parameter.suggestions?.map(suggestion=>
-    parameter.type==='entity'&&record(suggestion)?suggestion.name:suggestion)}))};
+  if(value.id!==change.id||!validName(value.id))throw new Error('事件编号无效。');
+  validateFileEventEdit(value,previous?.value,catalog);
+  const row=writeEventRow(value,previous);
+  readEvent(row);
   events.set(change.id,{value,row});
   if(catalog?.events){
-   if(previous&&previous.value.name!==value.name)delete catalog.events[previous.value.name];
-   const definition={category:value.category??'未分类',parameters};
-   catalog.events[value.name]=definition;
+   const old=previous?.value,definition=eventDefinition(value);
+   const original=old&&Object.hasOwn(catalog.events,old.name)?catalog.events[old.name]:undefined;
+   const namesChanged=!old||old.name!==value.name;
+   const previousParameters=old?eventDefinition(old).parameters:{};
+   const changedKeys=[...new Set([...Object.keys(previousParameters),...Object.keys(definition.parameters)])]
+    .filter(key=>previousParameters[key]!==definition.parameters[key]);
+   if(old&&namesChanged)delete catalog.events[old.name];
+   if(namesChanged||changedKeys.length||old?.category!==value.category){
+    const parameters={...(original?.parameters??definition.parameters)};
+    for(const key of changedKeys){
+     if(Object.hasOwn(definition.parameters,key))parameters[key]=definition.parameters[key];
+     else delete parameters[key];
+    }
+    const next={...original,parameters,...(!original||old?.category!==value.category?{category:definition.category}:{})};
+    Object.defineProperty(catalog.events,value.name,{value:next,enumerable:true,configurable:true,writable:true});
+   }
   }
+ }
+ if(new Set([...events.values()].map(({value})=>value.name)).size!==events.size)
+  throw new Error('文件中有重名的事件。');
+ for(const [index,row] of file.document.groups.entries()){
+  if(idsByIndex.has(index)||!record(row)||typeof row.event_name!=='string')continue;
+  const original=originalEventsByName.get(row.event_name);
+  if(!original)continue;
+  const current=events.get(original.id)?.value;
+  if(current?.name!==original.name)throw new Error('事件仍被未载入的模板组引用：'+original.name);
+  const changed=changedFileParameters({event:original,catalog:file.snapshot.condition_catalog},{event:current,catalog});
+  if(!changed.size)continue;
+  const references=new Set([
+   ...(typeof row.expression==='string'?readLegacyConditionInputs(row.expression).paths:[]),
+   ...(validTree(row.condition_tree)?fileConditionLeaves(row.condition_tree).flatMap(leaf=>[leaf.left,leaf.right]):[]),
+   ...(Array.isArray(row.conditions)?row.conditions.flatMap(condition=>record(condition)&&typeof condition.parameter_key==='string'?[condition.parameter_key]:[]):[]),
+   ...(Array.isArray(row.utterances)?row.utterances.flatMap(line=>typeof line==='string'?utteranceReferences(line):[]):[]),
+  ].map(path=>path.split('.')[0]));
+  if([...changed].some(key=>references.has(key)))throw new Error('事件参数仍被未载入的模板组引用：'+original.name);
  }
  for(const change of changes){
   if(change.kind!=='group')continue;
   if(change.action==='delete'){groups.delete(change.id);continue;}
   let value=change.value as TemplateGroup;
   const previous=groups.get(change.id);
-  const existingDual=new Set(previous?.value.utterances.filter(row=>row.fixed&&row.ignored).map(row=>row.id));
-  if(value.utterances.some(row=>row.fixed&&row.ignored&&!existingDual.has(row.id)))
-   throw new Error('同一条话术只能固定或忽略。');
+  if(value.id!==change.id||!validName(value.id)||!previous&&unsafeIds.has(change.id))throw new Error('模板组编号无效或重复。');
+  for(const [items,label] of [[value.conditions,'条件'],[value.utterances,'话术']] as const)
+   if(items.some(row=>!validName(row.id))||new Set(items.map(row=>row.id)).size!==items.length)
+    throw new Error(label+'编号无效或重复。');
   const event=events.get(value.event_id)?.value;
   if(!event)throw new Error('模板组引用了文件中不存在的事件。');
   value=prepareConditionDraftGroup(value,event,previous?.value);
   const lineupId=value.scope.lineup_note_id;
   const boundLineup=lineupId===null?null:lookups.lineups?.find(note=>note.id===lineupId)?.title??file.snapshot.scope_names?.[lineupId]??((fileTemplateScopeName('lineup',lineupId)??lineupId).trim()||null);
-  const contentFields=['name','event_id','scope','expression','conditions','condition_tree','extra_key','priority','explanation',
-   'condition_description','explanation_before','explanation_source','explanation_after','wording_brief','instruction'] as const;
   const old=previous?.value;
-  const authored=!old||contentFields.some(field=>!sameJson(old[field],value[field]))||
-   !sameJson(old.utterances.map(({id,text})=>[id,text]),value.utterances.map(({id,text})=>[id,text]));
-  const lineupName=value.scope.lineup_name??(authored?boundLineup:null);
-  if(lineupName)value={...value,scope:{player_id:value.scope.player_id,lineup_note_id:null,lineup_name:lineupName}};
+  const scopeChanged=!old||!sameJson(old.scope,value.scope);
+  const lineupName=value.scope.lineup_name??(scopeChanged?boundLineup:null);
+  if(scopeChanged&&lineupName)value={...value,scope:{player_id:value.scope.player_id,lineup_note_id:null,lineup_name:lineupName}};
   const previousHold=old?.publication_hold;
   if(old&&previousHold?.startsWith(missingEditorLineup)){
    const names=explicitLineupNames(value);
@@ -499,26 +619,40 @@ export function writeTemplateDocument(file:TemplateFile,changes:TemplateChange[]
    const remaining=previousHold.slice(missingEditorLineup.length).replace(/^\n/u,'');
    value={...value,publication_hold:replacement&&!value.conditions_error?remaining||undefined:previousHold};
   }
-  const scope={
-   player:value.scope.player_id===null?null:lookups.entities?.find(entity=>entity.id===value.scope.player_id)?.name??file.snapshot.scope_names?.[value.scope.player_id]??((fileTemplateScopeName('player',value.scope.player_id)??value.scope.player_id).trim()||null),
-   lineup:lineupName??boundLineup,
-   ...(lineupName?{lineup_name:lineupName}:{}),
-  };
-  const scopeChanged=previous&&(['version','mode'] as const).some(field=>JSON.stringify(previous.value[field])!==JSON.stringify(value[field]));
-  const row:JsonObject={...(previous?.row??{id:value.id}),...(mergedIds||scopeChanged?{id:value.id}:{}),
-   name:value.name,event_name:event.name,scope,expression:value.expression??'',
-   effective_expression:value.conditions_error?value.expression??'':effectiveExpression(scope.player,scope.lineup,value.expression??'',value.syntax_version),
-   priority:value.priority??0,editor_mode:value.editor_mode??'text',condition_tree:value.condition_tree,
-   utterances:keyedTemplateSyntax(value.syntax_version)?value.utterances:value.utterances.map(utterance=>utterance.text),
-  };
-  if(value.ignored)row.ignored=true;else delete row.ignored;
-  const flags=keyedTemplateSyntax(value.syntax_version)?undefined:legacyFlags(value.utterances);
-  if(flags)row.legacy_utterance_flags=flags;else delete row.legacy_utterance_flags;
-  for(const key of ['syntax_version','extra_key','publication_hold','conditions_error'] as const){
-   if(value[key]===undefined)delete row[key];else row[key]=value[key];
+  const changed=(key:keyof TemplateGroup)=>!old||!sameJson(old[key],value[key]);
+  const rangeChanged=old&&(['version','mode'] as const).some(changed);
+  const identityChanged=mergedIds&&(changed('name')||changed('event_id'));
+  const row:JsonObject={...previous?.row,...(!old||rangeChanged||identityChanged?{id:value.id}:{})};
+  function set(key:string,field:unknown){
+   if(field===undefined)delete row[key];else row[key]=field;
   }
-  if(value.conditions.length)row.conditions=value.conditions.map(({id:_,value,...condition})=>({...condition,value:record(value)?value.name:value}));
-  else delete row.conditions;
+  for(const key of ['name','ignored','priority','editor_mode','condition_tree','syntax_version','extra_key',
+   'publication_hold','conditions_error',...metadata] as const){
+   if(changed(key))set(key,value[key]);
+  }
+  if(!old)Object.assign(row,{editor_mode:value.editor_mode??'text',priority:value.priority??0});
+  if(changed('event_id'))row.event_name=event.name;
+  if(changed('expression'))row.expression=value.expression??'';
+  const scope:JsonObject=record(row.scope)?{...row.scope}:{};
+  if(scopeChanged){
+   const player=value.scope.player_id;
+   if(!old||old.scope.player_id!==player)scope.player=player===null?null:lookups.entities?.find(entity=>entity.id===player)?.name??
+    file.snapshot.scope_names?.[player]??((fileTemplateScopeName('player',player)??player).trim()||null);
+   if(!old||old.scope.lineup_name!==value.scope.lineup_name||old.scope.lineup_note_id!==value.scope.lineup_note_id){
+    scope.lineup=lineupName??boundLineup;
+    if(lineupName!==null)scope.lineup_name=lineupName;else delete scope.lineup_name;
+   }
+   row.scope=scope;
+  }
+  if(scopeChanged||changed('expression')||changed('syntax_version')||changed('conditions_error'))
+   row.effective_expression=value.conditions_error?value.expression??'':effectiveExpression(
+    typeof scope.player==='string'?scope.player:null,typeof scope.lineup==='string'?scope.lineup:null,value.expression??'',value.syntax_version);
+  if(changed('utterances')||changed('syntax_version')){
+   const keyed=keyedTemplateSyntax(value.syntax_version);
+   row.utterances=keyed?value.utterances:value.utterances.map(utterance=>utterance.text);
+   set('legacy_utterance_flags',keyed?undefined:writeLegacyFlags(value,previous));
+  }
+  if(changed('conditions'))set('conditions',value.conditions.length?writeConditions(value,previous):undefined);
   if(JSON.stringify(value.related_entities)!==JSON.stringify(previous?.value.related_entities??[])){
    const relations=new Map<string,JsonObject>();
    for(const ref of value.related_entities){
@@ -530,10 +664,7 @@ export function writeTemplateDocument(file:TemplateFile,changes:TemplateChange[]
    }
    if(relations.size)row.related_entities=[...relations.values()];else delete row.related_entities;
   }
-  for(const key of metadata){
-   if(value[key]===undefined)delete row[key];else row[key]=value[key];
-  }
-  if(previous&&!keyedTemplateSyntax(previous.value.syntax_version)&&Array.isArray(row.file_comments)){
+  if(previous&&(changed('utterances')||changed('syntax_version'))&&!keyedTemplateSyntax(previous.value.syntax_version)&&Array.isArray(row.file_comments)){
    const oldRows=new Map(previous.value.utterances.map(utterance=>[utterance.id,utterance.text]));
    const nextRows=new Map(value.utterances.map((utterance,index)=>[utterance.id,{utterance,index}]));
    row.file_comments=row.file_comments.map(comment=>{
@@ -545,26 +676,40 @@ export function writeTemplateDocument(file:TemplateFile,changes:TemplateChange[]
   }
   groups.set(change.id,{value,row});
  }
+ function validate({value}:FileGroupRow){
+  const event=events.get(value.event_id)?.value;
+  if(!event)throw new Error('事件仍被模板组引用：'+value.name);
+  const old=originalGroups.get(value.id)?.value;
+  const oldEvent=old&&originalEvents.get(old.event_id)?.value;
+  const issues=fileGroupIssues(value,{event,catalog,entities:lookups.entities},old,
+   oldEvent?{event:oldEvent,catalog:file.snapshot.condition_catalog,entities:lookups.entities}:undefined);
+  const error=issues[0];
+  if(error)throw new Error(value.name+'：'+error.message);
+ }
+ for(const group of groups.values())validate(group);
  if(mergedIds){
-  const originalEvents=new Map(file.snapshot.events.map(event=>[event.id,event]));
-  const originalGroups=new Map(file.snapshot.groups.map(group=>[group.id,group]));
   const affected=new Set(changes.filter(change=>change.kind==='group'&&change.action==='put').map(change=>change.id));
-  const keyFor=(group:FileGroupRow)=>fileGroupKey(group,affected.has(group.value.id)
-   ?events.get(group.value.event_id)?.value:originalEvents.get(group.value.event_id));
+  const keyFor=(group:FileGroupRow)=>{
+   const event=(affected.has(group.value.id)?events:originalEvents).get(group.value.event_id)?.value;
+   if(event&&!fileGroupIssues(group.value,{event,catalog,entities:lookups.entities}).length)return fileGroupKey(group,event);
+  };
   const families=new Set<string>(),keys=new Set<string>();
   for(const id of affected){
    const group=groups.get(id);
-   if(group){families.add(groupMergeFamily(group.value));keys.add(keyFor(group));}
+   const key=group&&keyFor(group);
+   if(group&&key!==undefined){families.add(groupMergeFamily(group.value));keys.add(key);}
   }
   const targets=new Map<string,string>(),seen=new Set<string>();
   for(const [id,group] of groups){
    if(!families.has(groupMergeFamily(group.value)))continue;
    const key=keyFor(group);
-   if(!keys.has(key))continue;
+   if(key===undefined||!keys.has(key))continue;
    const target=targets.get(key);
    if(target===undefined){targets.set(key,id);continue;}
    const canonical=groups.get(target)!;
-   groups.set(target,mergeFileGroup(canonical,group,seen.has(target)?undefined:originalGroups.get(target)));
+   const merged=mergeFileGroup(canonical,group,seen.has(target)?undefined:originalGroups.get(target)?.value);
+   validate(merged);
+   groups.set(target,merged);
    seen.add(target);
    groups.delete(id);
    mergedIds.set(id,target);
@@ -635,8 +780,10 @@ export function reviewLocalGroup(group:TemplateGroup,username:string,action:'edi
  if(action==='final')return {...group,review_status:'final_reviewed',reviewed_by:username,reviewed_at:at};
  const {reviewed_at:_,reviewed_by:__,...next}=group;
  const edited:TemplateGroup={...next,review_status:null,last_modified_by:{kind:'user',username}};
- if((previous?.review_status==='initial_reviewed'||previous?.review_status==='final_reviewed')&&
-  reviewedEditFields.some(field=>JSON.stringify(previous[field])!==JSON.stringify(group[field]))){
+ const previousStatus=previous?.review_status;
+ const legacyStatus=typeof previousStatus==='string'&&!Object.hasOwn(templateReviewLabels,previousStatus)&&previousStatus===group.review_status;
+ if(previous&&(legacyStatus||(previousStatus==='initial_reviewed'||previousStatus==='final_reviewed')&&
+  reviewedEditFields.some(field=>JSON.stringify(previous[field])!==JSON.stringify(group[field])))){
   edited.review_status=previous.review_status;
   edited.reviewed_by=previous.reviewed_by;
   edited.reviewed_at=previous.reviewed_at;
@@ -645,7 +792,15 @@ export function reviewLocalGroup(group:TemplateGroup,username:string,action:'edi
 }
 
 export function writeLocalReviewStatus(file:TemplateFile,group:TemplateGroup):FileDocument{
- const targetIndex=file.groupIndexes[file.snapshot.groups.findIndex(row=>row.id===group.id)];
+ const position=file.snapshot.groups.findIndex(row=>row.id===group.id);
+ if(position<0)throw new Error('模板组已不存在，请重新读取文件。');
+ const previous=file.snapshot.groups[position],targetIndex=file.groupIndexes[position];
+ const event=file.snapshot.events.find(row=>row.id===previous.event_id)!;
+ const environment={event,catalog:file.snapshot.condition_catalog};
+ const groupWithReview={...previous,review_status:group.review_status,reviewed_by:group.reviewed_by||undefined,
+  reviewed_at:group.reviewed_by?group.reviewed_at:undefined};
+ const [issue]=fileGroupIssues(groupWithReview,environment,previous,environment);
+ if(issue)throw new Error(issue.message);
  return {...file.document,groups:file.document.groups.map((row,index)=>{
   if(index!==targetIndex||!record(row))return row;
   const {reviewed_by:_,reviewed_at:__,...content}=row;
