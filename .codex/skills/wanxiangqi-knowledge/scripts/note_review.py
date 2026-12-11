@@ -243,10 +243,10 @@ def complete(root, aid, payload):
         if receipt not in meta.get('review_receipts', []):
             raise ValueError('当前正文未通过该批注授权提交')
         store.check_record(record)
-        store.project(record, public=True)
+        display_refs = store.document.claim_display_refs(record['body'],store.project(record,public=True)['claims'])
         targets = {node['id'] for node in scope(record['body'], row['node_id'])}
         for claim in meta.get('claim_annotations', []):
-            if claim['text_ref'] in targets:
+            if claim['text_ref'] in targets or display_refs.get(claim['id']) in targets:
                 if claim.get('kind') not in wxq.KNOWLEDGE_KINDS:
                     raise ValueError('结论类别无效')
                 for evidence in claim.get('evidence', []):

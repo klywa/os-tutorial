@@ -78,7 +78,8 @@ class ReviewTests(unittest.TestCase):
         folder = wxq.source_dir(self.root, source)
         json_store.write_file(folder/'metadata.json', {})
         json_store.write_file(folder/'asr.raw.json', {})
-        record['metadata']['claim_annotations'] = [{'id':'reviewed','kind':'mechanic','text_ref':comment['node_id'],
+        record['body']['supporting_nodes'] = [{**record['body']['nodes'][-1],'id':'historical-text'}]
+        record['metadata']['claim_annotations'] = [{'id':'reviewed','kind':'mechanic','text_ref':'historical-text',
                                                    'evidence':[{'source':source}]}]
         record['review_refs'] = [{'id': comment['id'], 'revision': comment['revision']}]
         with patch('wxq.entities', return_value=[]):
