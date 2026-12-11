@@ -244,6 +244,13 @@ def complete(root, aid, payload):
             raise ValueError('当前正文未通过该批注授权提交')
         store.check_record(record)
         store.project(record, public=True)
+        targets = {node['id'] for node in scope(record['body'], row['node_id'])}
+        for claim in meta.get('claim_annotations', []):
+            if claim['text_ref'] in targets:
+                if claim.get('kind') not in wxq.KNOWLEDGE_KINDS:
+                    raise ValueError('结论类别无效')
+                for evidence in claim.get('evidence', []):
+                    store.check_evidence(root, evidence)
         row.setdefault('history', []).append({k: deepcopy(v) for k, v in row.items() if k != 'history'})
         row.update(status='resolved', result=str(payload.get('result', '')).strip(), result_revision=meta['revision'],
                    result_version=versions(root, row['note_id'], _locked=True)[0]['id'], updated_at=wxq.now(), revision=uuid.uuid4().hex)

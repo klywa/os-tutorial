@@ -73,6 +73,13 @@ class ReviewTests(unittest.TestCase):
         json_store.save(self.root, [record])
         record = json_store.records(self.root)[0]
         record['body']['nodes'][-1]['value'] = '待确认'
+        import wxq
+        source = 'BV1234567891:p1'
+        folder = wxq.source_dir(self.root, source)
+        json_store.write_file(folder/'metadata.json', {})
+        json_store.write_file(folder/'asr.raw.json', {})
+        record['metadata']['claim_annotations'] = [{'id':'reviewed','kind':'mechanic','text_ref':comment['node_id'],
+                                                   'evidence':[{'source':source}]}]
         record['review_refs'] = [{'id': comment['id'], 'revision': comment['revision']}]
         with patch('wxq.entities', return_value=[]):
             json_store.commit(self.root, [record])
@@ -85,6 +92,11 @@ class ReviewTests(unittest.TestCase):
         json_store.save(self.root, [other], partial=True)
         self.assertTrue(any('BV1234567890' in error for error in json_store.validate_evidence(self.root)['errors']))
         payload = {'revision': comment['revision'], 'result_revision': saved['metadata']['revision'], 'result': '已标记缺项'}
+        (folder/'asr.raw.json').unlink()
+        with self.assertRaisesRegex(ValueError, source):
+            note_review.complete(self.root, comment['id'], payload)
+        self.assertEqual(note_review.annotations(self.root,status='open')[0]['id'], comment['id'])
+        json_store.write_file(folder/'asr.raw.json', {})
         done = note_review.complete(self.root, comment['id'], payload)
         self.assertEqual(done['status'], 'resolved')
         self.assertEqual(note_review.complete(self.root, comment['id'], payload)['revision'], done['revision'])
