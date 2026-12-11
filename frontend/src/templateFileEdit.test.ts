@@ -225,3 +225,22 @@ it('preserves the unresolved old leaf when another tree leaf and its derived tex
  expect(writeTemplateDocument(local,[{kind:'group',action:'put',id:group.id,value}]).groups)
   .toEqual([{...row,condition_tree:value.condition_tree,expression:value.expression,effective_expression:value.expression}]);
 });
+
+it('rejects JSON literals that cannot satisfy the selected comparison',()=>{
+ const local=open([legacy]),[group]=local.snapshot.groups;
+ const put=(value:typeof group)=>writeTemplateDocument(local,[{kind:'group',action:'put',id:group.id,value}]);
+ for(const expression of ['target > {}','1 > []','target > [null]']){
+  expect(()=>put({...group,expression})).toThrow(/条件/);
+ }
+ expect(()=>put({...group,editor_mode:'tree',expression:'target > {}',
+  condition_tree:{kind:'leaf',left:'target',operator:'>',right:'{}'}})).toThrow(/条件/);
+ expect(put({...group,expression:'target in []'}).groups[0]).toMatchObject({expression:'target in []'});
+});
+
+it('does not store a generated legacy group ID when auto-merge is enabled for an ordinary utterance edit',()=>{
+ const {id:_,...row}=legacy;
+ const local=open([row]),[group]=local.snapshot.groups;
+ const put=(value:typeof group)=>writeTemplateDocument(local,[{kind:'group',action:'put',id:group.id,value}],{},new Map());
+ expect(put({...group,utterances:[{...group.utterances[0],text:'更新。'}]}).groups).toEqual([{...row,utterances:['更新。']}]);
+ expect(put({...group,name:'新名'}).groups[0]).toMatchObject({id:group.id,name:'新名'});
+});

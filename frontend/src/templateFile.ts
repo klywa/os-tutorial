@@ -621,7 +621,8 @@ export function writeTemplateDocument(file:TemplateFile,changes:TemplateChange[]
   }
   const changed=(key:keyof TemplateGroup)=>!old||!sameJson(old[key],value[key]);
   const rangeChanged=old&&(['version','mode'] as const).some(changed);
-  const row:JsonObject={...previous?.row,...(!old||mergedIds||rangeChanged?{id:value.id}:{})};
+  const identityChanged=mergedIds&&(changed('name')||changed('event_id'));
+  const row:JsonObject={...previous?.row,...(!old||rangeChanged||identityChanged?{id:value.id}:{})};
   function set(key:string,field:unknown){
    if(field===undefined)delete row[key];else row[key]=field;
   }

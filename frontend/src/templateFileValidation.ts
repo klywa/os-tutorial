@@ -61,18 +61,24 @@ export function fileConditionLeaves(node:ConditionNode):Extract<ConditionNode,{k
  return node.kind==='leaf'?[node]:node.children.flatMap(fileConditionLeaves);
 }
 
-function literalType(text:string):string|undefined{
- try{
-  const value:unknown=JSON.parse(text);
-  if(typeof value==='number')return Number.isInteger(value)?'int':'number';
-  if(typeof value==='string')return 'string';
-  if(typeof value==='boolean')return 'bool';
-  if(record(value)&&typeof value.类型==='string')return value.类型;
-  if(Array.isArray(value)&&value.length){
-   const types=[...new Set(value.map(item=>literalType(JSON.stringify(item))).filter(Boolean))];
-   return types.length?'Array<'+types.join('|')+'>':undefined;
-  }
- }catch{/* an operand may be another path */}
+const invalidLiteral=Symbol('invalid condition literal');
+function valueType(value:unknown,catalog:ConditionCatalog):string|typeof invalidLiteral{
+ if(finite(value))return Number.isInteger(value)?'int':'number';
+ if(typeof value==='string')return 'string';
+ if(typeof value==='boolean')return 'bool';
+ if(Array.isArray(value)){
+  const types=[...new Set(value.map(item=>valueType(item,catalog)))];
+  return types.includes(invalidLiteral)?invalidLiteral:'Array<'+(types.join('|')||'?')+'>';
+ }
+ if(record(value)&&typeof value.类型==='string'){
+  const type=Object.hasOwn(catalog.aliases,value.类型)?catalog.aliases[value.类型]:value.类型;
+  if(Object.hasOwn(catalog.types,type)&&nonblank(value.名称??value.name))return type;
+ }
+ return invalidLiteral;
+}
+function literalType(text:string,catalog:ConditionCatalog){
+ try{return valueType(JSON.parse(text),catalog);}
+ catch{return undefined;} // A tree operand can also be a path.
 }
 
 export function changedFileParameters(before:Environment|undefined,after:Environment){
@@ -127,10 +133,13 @@ export function validateFileEventEdit(event:TemplateEvent,previous?:TemplateEven
 
 const root=(path:string)=>path.split('.')[0];
 
-function comparisonAllowed(left:string,right:string,operator:string,catalog:ConditionCatalog){
+function comparisonAllowed(left:string|typeof invalidLiteral,right:string|typeof invalidLiteral,operator:string,catalog:ConditionCatalog){
+ if(left===invalidLiteral||right===invalidLiteral)return false;
  if(['<','<=','>','>=','=='].includes(operator))
   return numeric(left)&&numeric(right)||operator==='=='&&left==='bool'&&right==='bool';
  if(operator==='is'&&[left,right].some(type=>primitiveTypes.has(type)&&type!=='string'))return false;
+ if(operator==='has'&&left==='Array<?>')return !right.startsWith('Array<');
+ if(operator==='in'&&right==='Array<?>')return !left.startsWith('Array<');
  if(compatibleRight(left,right,operator,catalog.aliases,catalog.unit_types))return true;
  const leftTypes=operator==='has'?members(left):left.split('|');
  const rightTypes=operator==='in'?members(right):right.split('|');
@@ -149,7 +158,7 @@ function expressionDependencyError(expression:string,paths:PathOption[],keys:Set
  }
  for(const operand of inputs.predicates){
   const affectedPredicate=operand.kind==='path'?affected(operand.text):authored;
-  const type=operand.kind==='path'?pathOption(operand.text)?.type:literalType(operand.text);
+  const type=operand.kind==='path'?pathOption(operand.text)?.type:literalType(operand.text,catalog);
   if(affectedPredicate&&type!=='bool')return '条件的操作数需要布尔值：'+operand.text;
  }
  for(const {left,right,operator} of inputs.comparisons){
@@ -157,7 +166,7 @@ function expressionDependencyError(expression:string,paths:PathOption[],keys:Set
   if(!path&&!authored)continue;
   const leftPath=left.kind==='path'?pathOption(left.text):undefined;
   const rightPath=right.kind==='path'?pathOption(right.text):undefined;
-  const leftType=leftPath?.type??literalType(left.text),rightType=rightPath?.type??literalType(right.text);
+  const leftType=leftPath?.type??literalType(left.text,catalog),rightType=rightPath?.type??literalType(right.text,catalog);
   if(leftPath&&!operatorsFor(leftPath).includes(operator)||
     leftType&&rightType&&!comparisonAllowed(leftType,rightType,operator,catalog))
    return '条件的参数类型或比较方式无效：'+(path??left).text;
@@ -179,12 +188,9 @@ function treeDependencyError(tree:ConditionNode,paths:PathOption[],keys:Set<stri
    if(left.type!=='bool')return '条件的操作数需要布尔值：'+row.left;
    continue;
   }
-  const other=right?.type??literalType(row.right);
-  if(!other){
-   try{JSON.parse(row.right);}
-   catch{return '条件树引用了不可用的路径或值：'+row.right;}
-  }
-  if(!operatorsFor(left).includes(row.operator)||other&&!comparisonAllowed(left.type,other,row.operator,catalog)||
+  const other=right?.type??literalType(row.right,catalog);
+  if(!other)return '条件树引用了不可用的路径或值：'+row.right;
+  if(!operatorsFor(left).includes(row.operator)||!comparisonAllowed(left.type,other,row.operator,catalog)||
     left.type==='int'&&other==='number'&&!right)
    return '条件树的参数类型或比较方式无效：'+(path??row.left);
  }
