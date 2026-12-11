@@ -331,7 +331,14 @@ class SyncManager:
             self._phase('validating')
             before_save=self._head()
             self._validate(self.root,before_save)
-            paths = [p for p in self._changed() if allowed_path(p)]
+            changed = self._changed()
+            paths = [p for p in changed if allowed_path(p)]
+            # Uncommitted data or validator code can make the live check pass
+            # using inputs which commit_selected will never publish.
+            input_roots=('website-data/','knowledge/','knowledge-history/','knowledge-sync/','templates/',
+                         'frontend/','src/','.codex/skills/')
+            different_inputs=any(p.startswith(input_roots) or p.endswith(('.py','.gitattributes'))
+                                 for p in set(changed)-set(paths))
             if paths:
                 # --only ensures unrelated staged changes cannot enter this commit.
                 self._phase('committing')
@@ -347,7 +354,7 @@ class SyncManager:
             upstream = git(self.root, 'remote', 'get-url', 'origin').stdout.strip()
             git(self.root,'fetch','origin',self.branch)
             remote_head=git(self.root,'rev-parse','FETCH_HEAD').stdout.strip()
-            if remote_head==before_save:
+            if remote_head==before_save and not different_inputs:
                 self._phase('pushing')
                 git(self.root,'push','origin',f'{local_head}:refs/heads/{self.branch}')
                 return self._state('synced',published_head=local_head,head=local_head)

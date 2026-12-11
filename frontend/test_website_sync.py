@@ -103,6 +103,30 @@ class SyncTests(unittest.TestCase):
         with sync_lock(self.sync.state_dir):self.sync.retry()
         self.assertEqual(json.loads(git(self.origin,'show','master:knowledge/players/a.json'))['value'],99)
 
+    def test_legacy_fast_push_checks_package_that_will_actually_be_published(self):
+        import hashlib
+        import website_data
+        import json_store
+        website_data.export(self.root)
+        git(self.root,'add','website-data');git(self.root,'commit','-m','empty published catalog')
+        git(self.root,'push')
+        published = git(self.origin,'rev-parse','master')
+        folder = self.root/'website-data'
+        cards = folder/'cards.json'
+        json_store.write_file(cards,[{'id':'local-only','category':'players'}])
+        manifest = json_store.read(folder/'manifest.json')
+        manifest['files']['cards.json'] = hashlib.sha256(cards.read_bytes()).hexdigest()
+        json_store.write_file(folder/'manifest.json',manifest)
+        json_store.write_file(self.root/'templates/groups/new.json',{'id':'new','name':'组','event_id':'auction_start',
+            'scope':{'player_id':'local-only','lineup_note_id':None},'conditions':[],'utterances':[{'id':'u','text':'刷新'}]})
+        class PackageSync(SyncManager):
+            def _validate(self,root,*baselines):
+                website_data.sync_check(root,baselines=baselines)
+        manager = PackageSync(self.root,self.base/'state')
+        with sync_lock(manager.state_dir):result=manager.record_save()
+        self.assertEqual(result['state'],'conflict',result)
+        self.assertEqual(git(self.origin,'rev-parse','master'),published)
+
     def test_remote_advance_merges_and_pushes(self):
         other = self.other()
         (other / 'remote.txt').write_text('remote')
