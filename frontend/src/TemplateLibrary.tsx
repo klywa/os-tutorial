@@ -286,7 +286,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
  function documentFor(opened:OpenFile){
   const cached=parsedFile.current;
   if(cached?.opened===opened&&cached.lookups===lookups)return cached.value;
-  const value=parseTemplateFile(opened.raw,lookups);
+  const value=parseTemplateFile(opened.raw,lookups,'edit');
   parsedFile.current={opened,lookups,value};
   return value;
  }
@@ -839,7 +839,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     throw new Error('未获得模板目录的读取权限，请重新授权。');
    }
    const raw=await readTemplateFile(handle);
-   parseTemplateFile(raw,lookups);
+   parseTemplateFile(raw,lookups,'edit');
    const current=openedFile.current;
    const same=current&&await sameTemplateFile(current.handle,handle);
    if(!same)resetFileView();
@@ -911,7 +911,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    if(!marked.length)return mergedIds;
    const next=action==='status'?writeLocalReviewStatus(document,marked[0].value as TemplateGroup):
     writeTemplateDocument(document,marked,lookups,merge?mergedIds:undefined);
-   const parsed=parseTemplateFile(JSON.stringify(next),lookups);
+   const parsed=parseTemplateFile(JSON.stringify(next),lookups,'edit');
    assertNoNewGroupErrors(document,next,parsed);
    const raw=await saveTemplateFile(destination.handle,destination.raw,next);
    const updatedIds=new Map<string,string|null>(mergedIds);
@@ -1086,7 +1086,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
        const desired=reviewRequests.current.get(key),destination=openedFile.current;
        if(!desired)return;
        if(!destination||destination.handle!==opened?.handle)throw new Error('模板文件已切换，请重新选择状态。');
-       const current=parseTemplateFile(destination.raw,lookups).snapshot.groups.find(row=>row.id===group.id);
+       const current=documentFor(destination).snapshot.groups.find(row=>row.id===group.id);
        if(!current)throw new Error('找不到要修改的模板组。');
        if(desired.status===effectiveReviewStatus(current.review_status))return;
        const {reviewed_by:_,reviewed_at:__,...base}=current;
@@ -1915,6 +1915,11 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   {fileMode&&!!file?.groupErrors.length&&<div role="alert" className="error template-error">
    <details open={file.groupErrors.length===1}><summary>有 {file.groupErrors.length} 个模板组未载入</summary>
     <ul>{file.groupErrors.map(({index,message})=><li key={index}>{message}</li>)}</ul>
+   </details>
+  </div>}
+  {fileMode&&!!file?.groupDiagnostics.length&&<div className="error template-error">
+   <details><summary>有 {file.groupDiagnostics.length} 项模板资料需要核对</summary>
+    <ul>{file.groupDiagnostics.map(({index,message},position)=><li key={position}>第 {index+1} 组：{message}</li>)}</ul>
    </details>
   </div>}
   {previewEnabled&&proposalPreviews?.identity===proposalIdentity&&proposalPreviews.error&&<div role="status" className="template-error">

@@ -9,7 +9,7 @@ export default function TemplateJsonExport({groupId,groupName,file,onClose}:{gro
  const field=useRef<HTMLTextAreaElement>(null);
  useEffect(()=>{
   let alive=true;setLoading(true);setLoadError('');setCode('');setCopyMessage('');
-  const request=file?Promise.resolve(fileDeliveryDocument(file,[groupId])):api<PortableTemplateLibrary>('templates/export?authoring=1&group_ids='+encodeURIComponent(groupId));
+  const request=file?Promise.resolve().then(()=>fileDeliveryDocument(file,[groupId])):api<PortableTemplateLibrary>('templates/export?authoring=1&group_ids='+encodeURIComponent(groupId));
   void request.then(document=>{if(alive)setCode(JSON.stringify(document,null,2));}).catch(e=>{if(alive)setLoadError((e as Error).message);}).finally(()=>{if(alive)setLoading(false);});
   return()=>{alive=false;};
  },[groupId,attempt,file]);
