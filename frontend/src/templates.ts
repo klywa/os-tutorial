@@ -72,8 +72,9 @@ export function templateRangeValues(value:unknown):string[]{
 }
 export function selectedTemplateVersions(stored:TemplateRange|undefined,selected:readonly string[]):string[]{
  const available=new Set<string>(seasons);
- const kept=templateRangeValues(stored).filter(value=>!available.has(value.toUpperCase())||selected.includes(value.toUpperCase()));
- const existing=new Set(kept.map(value=>value.toUpperCase()));
+ const normalize=(value:string)=>value.trim().toUpperCase();
+ const kept=templateRangeValues(stored).filter(value=>!available.has(normalize(value))||selected.includes(normalize(value)));
+ const existing=new Set(kept.map(normalize));
  return [...kept,...selected.filter(value=>available.has(value)&&!existing.has(value))];
 }
 export function templateVersionValues(version:unknown):string[]{

@@ -76,7 +76,7 @@ function TemplateTagInput({tags,onChange,label='标签'}:{tags:string[];onChange
 
 function trimRange(value:TemplateRange|undefined,previous?:TemplateRange):TemplateRange|undefined{
  if(!Array.isArray(value))return value?.trim();
- const prior=Array.isArray(previous)?[...previous]:[];
+ const prior=templateRangeValues(previous);
  const values=value.flatMap(item=>{
   const index=prior.indexOf(item);
   if(index>=0){prior.splice(index,1);return [item];}
@@ -230,7 +230,7 @@ export default function TemplateEditor({group,review=false,creating=false,embedd
  const identity=!embedded&&<>
   <label>模板组名称<input value={draft.name} onChange={e=>patch({name:e.target.value})} required/></label>{eventField}
  </>;
- const versions=draft.version===undefined?['S1']:templateRangeValues(draft.version).map(value=>value.toUpperCase());
+ const versions=draft.version===undefined?['S1']:templateRangeValues(draft.version).map(value=>value.trim().toUpperCase());
  const modes=templateRangeValues(draft.mode);
  const versionField=<TemplateRangeChoices label="版本" options={seasons} selected={versions} onChange={selected=>patch({version:selectedTemplateVersions(draft.version,selected)})}/>;
  const modeField=<TemplateRangeChoices label="模式" options={[...new Set([...templateGameModes,...templateRangeValues(group.mode),...modes])]}

@@ -28,6 +28,9 @@ describe('manual template form submission',()=>{
  it('retains the stored spelling and unlisted members when selecting a season',()=>{
   expect(selectedTemplateVersions(['s1','retired'],['S1','S2'])).toEqual(['s1','retired','S2']);
   expect(selectedTemplateVersions(['s1','S2'],['S2'])).toEqual(['S2']);
+  expect(selectedTemplateVersions([' S1 ','S2'],['S2'])).toEqual(['S2']);
+  expect(selectedTemplateVersions(' S1 ',['S1','S2'])).toEqual([' S1 ','S2']);
+  expect(selectedTemplateVersions('retired',['S2'])).toEqual(['retired','S2']);
  });
  it('retains stored range members when adding a mode',()=>{
   const old={...base,mode:['普通','  旧模式 ','']};
