@@ -42,8 +42,8 @@ def validate(meta, claims=None, *, previous=None, previous_claims=None):
             raise ValueError('主要变阵ID无效或重复')
         ids.add(row['id'])
         old_row = old_rows.get(row['id'], {})
-        if not isinstance(row['name'], str) or not row['name'].strip():
-            raise ValueError('主要变阵名称不能为空')
+        if not isinstance(row['name'], str) or (not row['name'].strip() and row['name'] != old_row.get('name')):
+            raise ValueError('主要变阵名称不能为空：' + row['id'])
         for key in ('condition_refs', 'baseline_refs', 'claim_refs'):
             refs(row[key], old_row.get(key, []))
         for key in links:
@@ -59,9 +59,11 @@ def validate(meta, claims=None, *, previous=None, previous_claims=None):
         for key, value in differences.items():
             if not isinstance(value, dict) or set(value) != {'status','claim_refs'} or value['status'] not in ('different','same','unknown'):
                 raise ValueError('变阵比较状态无效')
-            refs(value['claim_refs'], old_row.get('differences', {}).get(key, {}).get('claim_refs', []))
-            if value['status'] != 'unknown' and not value['claim_refs']:
-                raise ValueError('差异与沿用主干均须有结论依据')
+            prior = old_row.get('differences', {}).get(key, {})
+            activated = value['status'] != 'unknown' and prior.get('status') == 'unknown'
+            refs(value['claim_refs'], [] if activated else prior.get('claim_refs', []))
+            if value['status'] != 'unknown' and not value['claim_refs'] and value != prior:
+                raise ValueError('差异与沿用主干均须有结论依据：' + row['id'] + '/' + key)
 
 
 def remap(meta,old_ids,new_id):

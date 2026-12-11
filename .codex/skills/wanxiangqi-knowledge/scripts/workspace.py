@@ -533,7 +533,7 @@ def _season_validation_entities(paths):
 def validate_meta(root, meta, *, seasons=('S1',), previous=None, previous_seasons=None,
                   claims=None, previous_claims=None):
     from semantic_changes import affected_references, rows_by_key
-    from tactics import claim_id, validate as validate_tactics
+    from tactics import validate as validate_tactics
     from overview import validate as validate_overview
 
     if not isinstance(meta, dict):
@@ -541,30 +541,35 @@ def validate_meta(root, meta, *, seasons=('S1',), previous=None, previous_season
     expected = {'required_factions', 'players', 'core_heroes', 'compositions', 'ban_conditions', 'matchups'}
     if not expected.issubset(meta) or set(meta) - expected - {'operation_routes', 'late_variants', 'overview', 'major_variants','common_claim_refs','player_branches','assessment'} or not isinstance(meta['compositions'], dict) or set(meta['compositions']) != {'early', 'middle', 'late'}:
         raise ValueError('阵容信息缺失必需字段或阶段')
-    if not isinstance(meta['ban_conditions'], list) or not isinstance(meta['matchups'], list):
+    if (not isinstance(meta['ban_conditions'], list) or not isinstance(meta['matchups'], list)):
         raise ValueError('适用条件和针对策略须为列表')
+    if any(not isinstance(members, list) for members in meta['compositions'].values()):
+        raise ValueError('阶段组成无效')
     recheck_entities = previous_seasons is not None and set(seasons) != set(previous_seasons)
-    if previous == meta and not recheck_entities:
-        if [claim_id(c) for c in claims or []] == [claim_id(c) for c in previous_claims or []]:
-            return
     old = previous or {}
-    root=Path(root)
-    signature=[]
-    for category in wxq.CATEGORIES:
-        path=root/'entities'/(category+'.json')
-        try:
-            stat=path.stat();signature.append((stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size))
-        except FileNotFoundError:signature.append(None)
-    from note_seasons import SEASONS
-    from reader_store import signature as file_signature
-    seasonal_paths = [root.resolve()/'website-data'/'seasons'/season/'cards.json'
-                      for season in SEASONS if season in seasons]
-    seasonal = _season_validation_entities(tuple((path, tuple(stamp)) for path in seasonal_paths
-                                                  if (stamp := file_signature(path)) is not None))
-    # The legacy catalog covers S1. Player identities are shared by all seasons.
-    entities = {e['id']: e for e in _validation_entities(root.resolve(),tuple(signature))
-                if 'S1' in seasons or e.get('category') == 'players'}
-    entities.update(seasonal)
+    root = Path(root)
+    entities = {}
+    seasonal = {}
+    if previous != meta or recheck_entities:
+        signature = []
+        for category in wxq.CATEGORIES:
+            path = root / 'entities' / (category + '.json')
+            try:
+                stat = path.stat()
+                signature.append((stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size))
+            except FileNotFoundError:
+                signature.append(None)
+        from note_seasons import SEASONS
+        from reader_store import signature as file_signature
+        seasonal_paths = [root.resolve() / 'website-data' / 'seasons' / season / 'cards.json'
+                          for season in SEASONS if season in seasons]
+        seasonal = _season_validation_entities(tuple((path, tuple(stamp)) for path in seasonal_paths
+                                                    if (stamp := file_signature(path)) is not None))
+        # The legacy catalog covers S1. Player identities are shared by all seasons.
+        entities = {e['id']: e for e in _validation_entities(root.resolve(), tuple(signature))
+                    if 'S1' in seasons or e.get('category') == 'players'}
+        entities.update(seasonal)
+
     faction_ids = {f['id'] for f in FACTIONS}
 
     def reference(value, category=None):
@@ -576,6 +581,8 @@ def validate_meta(root, meta, *, seasons=('S1',), previous=None, previous_season
             raise ValueError('阵容实体类别无效：' + value)
 
     def affected(values, old_values):
+        if any(not isinstance(value, str) for value in values):
+            raise ValueError('实体引用无效')
         return affected_references(values, () if recheck_entities else old_values)
 
     validate_overview(meta, entities.values(), claims, previous=previous, previous_claims=previous_claims,
@@ -607,8 +614,6 @@ def validate_meta(root, meta, *, seasons=('S1',), previous=None, previous_season
         for value in affected(meta[field], old.get(field, [])):
             reference(value, category)
     for stage, members in meta['compositions'].items():
-        if not isinstance(members, list):
-            raise ValueError('阶段组成无效')
         prior_members = old.get('compositions', {}).get(stage, [])
         for member in members:
             if not isinstance(member, dict) or not member.get('hero'):
@@ -634,9 +639,14 @@ def validate_meta(root, meta, *, seasons=('S1',), previous=None, previous_season
     for matchup in meta['matchups']:
         if not isinstance(matchup, dict):
             raise ValueError('针对策略无效')
-        if not isinstance(matchup.get('text'), str) or not matchup['text'].strip():
+        target = matchup.get('target', '')
+        text = matchup.get('text')
+        if not isinstance(text, str):
             raise ValueError('针对策略需要正文')
-        targets.extend(affected([matchup.get('target', '')], old_matchups))
+        if not text.strip() and not any(prior.get('target') == target and prior.get('text') == text
+                                        for prior in old.get('matchups', [])):
+            raise ValueError('针对策略需要正文：' + str(target))
+        targets.extend(affected([target], old_matchups))
     if targets:
         import json_store
         if json_store.enabled(root):

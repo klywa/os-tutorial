@@ -61,7 +61,7 @@ def validate(meta, reference, claims=None, *, category_reference=None, previous=
     old_routes = rows_by_key(old.get('operation_routes', []))
     old_variants = rows_by_key(old.get('late_variants', []))
 
-    def records(rows):
+    def records(rows, old_rows):
         if not isinstance(rows,list): raise ValueError('运营节奏与后期组合须为列表')
         ids = set()
         for row in rows:
@@ -69,15 +69,17 @@ def validate(meta, reference, claims=None, *, category_reference=None, previous=
                 raise ValueError('节奏或组合 ID 无效')
             if row['id'] in ids: raise ValueError('节奏或组合 ID 重复')
             ids.add(row['id'])
-            if not isinstance(row.get('name'),str) or not row['name'].strip(): raise ValueError('请填写节奏或组合名称')
+            if not isinstance(row.get('name'), str) or (
+                    not row['name'].strip() and row['name'] != old_rows.get(row['id'], {}).get('name')):
+                raise ValueError('请填写节奏或组合名称：' + row['id'])
             for field in ('condition','advantages','risks','transition'):
                 if field in row and not isinstance(row[field],str): raise ValueError('说明须为文字')
             if not isinstance(row.get('claim_refs',[]),list) or not all(isinstance(x,str) for x in row.get('claim_refs',[])):
                 raise ValueError('结论引用须为 ID 列表')
         return ids
 
-    records(routes)
-    variant_ids = records(variants)
+    records(routes, old_routes)
+    variant_ids = records(variants, old_variants)
     for rows, fields in ((routes, ('condition','advantages','risks','transition','phases','claim_refs','variant_ids')),
                          (variants, ('condition','members','core_heroes','required_factions','ban_conditions','ban_combinations','claim_refs'))):
         for row in rows:
@@ -107,6 +109,8 @@ def validate(meta, reference, claims=None, *, category_reference=None, previous=
              '运营节奏引用了不存在的后期组合')
 
     def typed_refs(values, old_values, category):
+        if any(not isinstance(value, str) for value in values):
+            raise ValueError('组合实体引用无效')
         for value in affected_references(values, () if recheck_entities else old_values):
             if category_reference is None:
                 reference(value)
@@ -119,8 +123,9 @@ def validate(meta, reference, claims=None, *, category_reference=None, previous=
         for field, category in (('core_heroes', 'heroes'), ('required_factions', 'factions')):
             if not isinstance(variant[field], list): raise ValueError('组合实体须为列表')
             typed_refs(variant[field], old_variant.get(field, []), category)
-        if not isinstance(variant['members'], list) or not variant['members']: raise ValueError('后期组合须包含英雄')
         old_members = old_variant.get('members', [])
+        if not isinstance(variant['members'], list) or (not variant['members'] and variant['members'] != old_variant.get('members')):
+            raise ValueError('后期组合须包含英雄：' + variant['id'])
         for member in variant['members']:
             if not isinstance(member, dict) or member.get('necessity') not in ('required', 'optional'):
                 raise ValueError('组合成员无效')

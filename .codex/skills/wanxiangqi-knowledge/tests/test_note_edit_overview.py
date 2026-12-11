@@ -250,6 +250,38 @@ class JsonNoteEditOverviewTests(unittest.TestCase):
             self.assertEqual(json_store.load_record(self.root, 'lineup'), before)
 
 
+    def test_unrelated_metadata_edit_retains_old_blank_preset_and_matchup_text(self):
+        old = json_store.load_record(self.root, 'lineup')
+        meta = old['body']['semantics']
+        presets = meta['overview']['presets']
+        presets.append({**deepcopy(presets[0]), 'id': 'other'})
+        presets[0]['name'] = ''
+        meta['matchups'] = [{'target': 'hero:1', 'text': ''}]
+        with workspace.store_lock(self.root):
+            json_store.save(self.root, [old])
+
+        result = self.edit(lambda body, meta, p: meta['overview']['presets'][1].update(description='有效修改'))
+        self.assertEqual(result['meta']['overview']['presets'][0]['name'], '')
+        self.assertEqual(result['meta']['matchups'][0]['text'], '')
+        with self.assertRaisesRegex(ValueError, '概览方案名称'):
+            self.edit(lambda body, meta, p: p.update(name='  '))
+        with self.assertRaisesRegex(ValueError, '针对策略需要正文'):
+            self.edit(lambda body, meta, p: meta['matchups'][0].update(text='  '))
+
+    def test_body_edit_rejects_an_unsafe_stored_composition_shape(self):
+        old = json_store.load_record(self.root, 'lineup')
+        old['body']['semantics']['compositions']['late'] = ''
+        old['body']['semantics'].pop('overview')
+        with workspace.store_lock(self.root):
+            json_store.save(self.root, [old])
+        before = json_store.load_record(self.root, 'lineup')
+        body = deepcopy(before['body'])
+        body['nodes'][-1]['value'] = '本次正文修改'
+        with self.assertRaisesRegex(ValueError, '阶段组成无效'):
+            json_store.edit(self.root, 'lineup', {'revision': before['metadata']['revision'], 'document': body})
+        self.assertEqual(json_store.load_record(self.root, 'lineup'), before)
+
+
     def test_sync_resolution_rejects_changed_reference_and_preserves_pending_conflict(self):
         from knowledge_conflicts import create_request, get_group, is_blocked, resolve, write_request
 

@@ -91,6 +91,57 @@ class NoteImportTests(fixture.unittest.TestCase):
         note = fixture.json_store.create(self.root,payload)
         self.assertEqual(note['document']['nodes'][1:],body['nodes'][1:])
 
+    def test_new_lineup_checks_and_remaps_semantic_claim_references(self):
+        from overview import default_overview
+        from workspace import default_meta
+
+        store = fixture.json_store
+        store.write_file(self.root / 'entities/players.json', [
+            {'id': 'player:1', 'category': 'players', 'name': '棋手'},
+        ])
+        body = deepcopy(self.note()['body'])
+        meta = default_meta({})
+        meta['players'] = ['player:1']
+        meta['overview'] = default_overview(meta)
+        stage = meta['overview']['presets'][0]['stages']['late']
+        stage['claim_refs'] = ['source-claim']
+        body['nodes'][3]['value'] = 'source-claim'
+        meta['operation_routes'] = [{
+            'id': 'route', 'name': '路线', 'condition': '', 'advantages': '', 'risks': '', 'transition': '',
+            'phases': {'early': [{'$text': 'b'}], 'middle': [], 'late': []},
+            'claim_refs': ['source-claim'], 'variant_ids': [],
+        }]
+        meta['major_variants'] = [{
+            'id': 'variant', 'name': '变阵', 'condition_refs': ['source-claim'], 'baseline_refs': [],
+            'claim_refs': [], 'late_variant_ids': [], 'operation_route_ids': [],
+            'differences': {key: {'status': 'unknown', 'claim_refs': []} for key in
+                            ('heroes', 'mechanism', 'tempo', 'equipment', 'talents', 'skills')},
+        }]
+        body['semantics'] = meta
+        document = {'body': body, 'metadata': {'claim_annotations': [{
+            'id': 'source-claim', 'kind': 'mechanic', 'text_ref': 'a',
+            'evidence': [{'source': 'BV1cZpA66E98:p1', 'start': 10, 'end': 20}],
+        }]}}
+        payload = {'type': 'lineup', 'title': '带证据引用的阵容', 'player_id': 'player:1',
+                   'request_id': 'new-lineup-semantic-claim', 'document': document}
+
+        for values in (stage['claim_refs'], meta['operation_routes'][0]['phases']['early'],
+                       meta['major_variants'][0]['condition_refs']):
+            values.append('missing-claim')
+            with self.subTest(values=values), self.assertRaisesRegex(ValueError, 'missing-claim'):
+                store.create(self.root, payload)
+            self.assertEqual(len(store.records(self.root)), 1)
+            values.pop()
+        result = store.create(self.root, payload)
+        claim, = result['claims']
+        self.assertNotEqual(claim['id'], 'source-claim')
+        saved = result['meta']
+        self.assertEqual(saved['overview']['presets'][0]['stages']['late']['claim_refs'], [claim['id']])
+        self.assertEqual(saved['operation_routes'][0]['phases']['early'], [claim['id']])
+        self.assertEqual(saved['major_variants'][0]['condition_refs'], [claim['id']])
+        self.assertEqual(result['document']['nodes'][3]['value'], 'source-claim')
+
+
     def test_create_preserves_references_without_local_source_files(self):
         from reference_store import transcript_artifacts
         from wxq import source_dir

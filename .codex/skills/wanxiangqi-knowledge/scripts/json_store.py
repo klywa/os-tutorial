@@ -510,7 +510,7 @@ def structure_labels(record):
     return record
 
 
-def validate_semantics(root, record, *, previous=None):
+def validate_semantics(root, record, *, previous=None, require_claim_refs=False):
     if record['metadata']['type'] != 'lineup':
         return
     from workspace import validate_meta
@@ -525,7 +525,8 @@ def validate_semantics(root, record, *, previous=None):
         current = project(record, public=True)
         seasons = membership(record['metadata'])
         if previous is None or previous['metadata']['type'] != 'lineup':
-            validate_meta(root, selected(current), seasons=seasons)
+            validate_meta(root, selected(current), seasons=seasons,
+                          claims=current['claims'] if require_claim_refs else None)
         else:
             prior = project(previous, public=True)
             validate_meta(root, selected(current), seasons=seasons, claims=current['claims'],
@@ -829,6 +830,40 @@ def unpack_note(document):
     return document['body'], metadata
 
 
+def _remap_imported_claims(body, replacements):
+    """Keep body relationships aligned with the regenerated annotation IDs."""
+    texts = {}
+
+    def mapped(value):
+        if isinstance(value, dict) and '$text' in value and set(value) <= {'$text', '$format'}:
+            if not texts:
+                for node in [*body['nodes'], *body.get('supporting_nodes', [])]:
+                    texts[node['id']] = node.get('value', node.get('title', ''))
+                    texts[node['id'] + ':markdown'] = document.render_node(node).rstrip('\r\n')
+            resolved = resolve_value(value, texts)
+            return replacements.get(resolved, value) if isinstance(resolved, str) else value
+        return replacements.get(value, value) if isinstance(value, str) else value
+
+    def remap(values):
+        return [mapped(value) for value in values] if isinstance(values, list) else values
+
+    def visit(value):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if key in ('claim_refs', 'condition_refs', 'baseline_refs', 'common_claim_refs'):
+                    value[key] = remap(child)
+                elif key == 'phases' and isinstance(child, dict):
+                    for stage, references in child.items():
+                        child[stage] = remap(references)
+                else:
+                    visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+
+    visit(body.get('semantics', {}))
+
+
 def _import_new_note(root, stored_metadata, uploaded, *, allow_missing_sources=False):
     import wxq
 
@@ -855,6 +890,7 @@ def _import_new_note(root, stored_metadata, uploaded, *, allow_missing_sources=F
     visible_refs = {node['id'] for node in body['nodes'] if node['type'] == 'entry'}
     seen = set()
     annotations = []
+    replacements = {}
     for claim in claims:
         if not isinstance(claim, dict):
             raise ValueError('结论证据格式无效')
@@ -876,10 +912,16 @@ def _import_new_note(root, stored_metadata, uploaded, *, allow_missing_sources=F
         for evidence in annotation.get('evidence', []):
             validate_entry_evidence(root, evidence, allow_missing=allow_missing_sources)
         if annotation.get('evidence'):
-            annotations.append({**annotation, 'id': 'claim-' + digest([stored_metadata['id'], identity])[:24]})
+            replacements[identity] = 'claim-' + digest([stored_metadata['id'], identity])[:24]
+            annotations.append({**annotation, 'id': identity})
     if annotations:
         stored_metadata['claim_annotations'] = annotations
-    validate_semantics(root, record)
+    validate_semantics(root, record, require_claim_refs=True)
+    if annotations:
+        if stored_metadata['type'] == 'lineup':
+            _remap_imported_claims(body, replacements)
+        for annotation in annotations:
+            annotation['id'] = replacements[annotation['id']]
     return record
 
 

@@ -76,8 +76,8 @@ def validate(meta, rows, claims=None, *, previous=None, previous_claims=None,
         ids.add(preset['id'])
         old_preset = old_presets.get(preset['id'], {})
         text(preset, ['name', 'description', 'talent_note', 'effect_note'])
-        if not preset.get('name', '').strip():
-            raise ValueError('请填写概览方案名称')
+        if not preset.get('name', '').strip() and (not old_preset or preset.get('name') != old_preset.get('name')):
+            raise ValueError('请填写概览方案名称：' + preset['id'])
         variant_id = preset.get('variant_id', '')
         old_variant_id = old_preset.get('variant_id', '')
         binding_changed = variant_id != old_variant_id
