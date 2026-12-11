@@ -162,20 +162,14 @@
     {
       "text_ref": "n-105c2c325ae3b60f6e76",
       "kind": "conditional_strategy",
-      "inference": true,
-      "evidence": [
-        {
-          "type": "document",
-          "source": "doc-6c91122f8a6911e8863217df35140a45148b561435db89bbba7273bde72fafb8",
-          "paragraph_start": 15,
-          "paragraph_end": 15
-        }
-      ],
+      "inference": false,
+      "evidence": [],
       "section": "打法评价",
       "condition": "",
       "version": null,
       "display_ref": "n-105c2c325ae3b60f6e76",
-      "id": "claim-267be9ab8be712016b414405"
+      "id": "claim-267be9ab8be712016b414405",
+      "origin": "manual"
     },
     {
       "text_ref": "n-7bb9a73f47b7c4edcd3a",
@@ -1757,6 +1751,15 @@
       "id": "claim-02150b05db4050ae892b546c"
     }
   ],
-  "body_sha256": "a8ff6e497fc61c5b2505d9fe7e8127458e8b84649998ab11880c8b37edc86c75",
-  "revision": "d007604df41e165689ed"
+  "body_sha256": "a2129aacb821932d6d6bf7d28418912020e510cace46a11be2a694bc8cd96ab8",
+  "revision": "5d28301659ae1a979806",
+  "node_annotations": {
+    "n-105c2c325ae3b60f6e76": {
+      "origin": "manual",
+      "section": "打法评价"
+    }
+  },
+  "review_receipts": [],
+  "history_head": "knowledge-history/3f12935a6465b3d4c3981e4a15a05138/audit/c4043c618955dd16903da79b225554e6ed39a7adfb8a0fabe3cd50b9578eefba.json",
+  "history_count": 4
 }
