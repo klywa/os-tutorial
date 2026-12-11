@@ -2048,7 +2048,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    allowEventParameters={canManage} onOpenEventSettings={()=>setSettings(true)} onDirty={reportGroupDirty} onClose={()=>setEditor(null)}
    onSave={(group,event)=>write([...(event?[{kind:'event' as const,action:'put' as const,id:event.id,value:event}]:[]),
     {kind:'group',action:'put',id:group.id,value:group}],group.id)}/>}
-  {settings&&snapshot&&<TemplateSettings events={snapshot.events} annotator={useProposalEditor} onDirty={reportSettingsDirty} onClose={()=>setSettings(false)} onSave={write}/>}
+  {settings&&snapshot&&<TemplateSettings events={snapshot.events} annotator={useProposalEditor} localFile={fileMode} onDirty={reportSettingsDirty} onClose={()=>setSettings(false)} onSave={write}/>}
   {proposals&&snapshot&&<TemplateProposals snapshot={snapshot} scopeName={scopeName} admin={admin} initialProposal={inspectProposal}
    onEditGroup={(item,id)=>{const draft=proposalCardPreview(item,id);if(draft){locateProposal(item,id);const group=(draft.change.value as TemplateGroup|undefined)??draft.base;if(group)openGroupEditor(group,draft);}}}
    onClose={()=>{setProposals(false);setInspectProposal(undefined);}} onLocate={locateProposal} onChanged={(formalChanged,result)=>{

@@ -1,4 +1,4 @@
-import {effectiveExpression,resolveTemplateEntities,templateId,templateRangeKey,templateRangeValues,templateVersionValues,upgradeKeyedGroup,utteranceReferences,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateGroup,type TemplateParameter,type TemplateSnapshot} from './templates';
+import {effectiveExpression,resolveTemplateEntities,templateId,templateRangeKey,templateRangeValues,templateReviewLabels,templateVersionValues,upgradeKeyedGroup,utteranceReferences,type TemplateChange,type TemplateEntity,type TemplateEvent,type TemplateGroup,type TemplateParameter,type TemplateSnapshot} from './templates';
 import {listPaths,parameterType,renderRule,treeEntities,type ConditionCatalog,type ConditionNode} from './templateRules';
 import {buildTemplateEntityIndex} from './templateEntityIndex';
 import {keyedTemplateSyntax,v04ConditionKey} from './templateV04';
@@ -217,6 +217,9 @@ export function parseTemplateFile(raw:string,lookups:FileLookups={},mode:'strict
    if(ids.has(group.id))throw new Error('文件中有重名或重复编号的模板组：'+group.name);
    ids.add(group.id);
    const issues=fileGroupIssues(group,{event:namedEvents.get(String(row.event_name))!,catalog:condition_catalog,entities:lookups.entities});
+   const scope=row.scope;
+   if(record(scope)&&['player','lineup'].some(key=>scope[key]!=null&&!validName(scope[key])))
+    issues.unshift({field:'scope',message:'模板的适用范围无效。'});
    // Portable legacy input already has a separate runtime compiler on import.
    const strictIssue=issues.find(({field})=>keyedTemplateSyntax(group.syntax_version)||!['expression','condition_tree'].includes(field));
    if(mode==='strict'&&strictIssue)throw new Error(strictIssue.message);
@@ -776,8 +779,10 @@ export function reviewLocalGroup(group:TemplateGroup,username:string,action:'edi
  if(action==='final')return {...group,review_status:'final_reviewed',reviewed_by:username,reviewed_at:at};
  const {reviewed_at:_,reviewed_by:__,...next}=group;
  const edited:TemplateGroup={...next,review_status:null,last_modified_by:{kind:'user',username}};
- if((previous?.review_status==='initial_reviewed'||previous?.review_status==='final_reviewed')&&
-  reviewedEditFields.some(field=>JSON.stringify(previous[field])!==JSON.stringify(group[field]))){
+ const previousStatus=previous?.review_status;
+ const legacyStatus=typeof previousStatus==='string'&&!Object.hasOwn(templateReviewLabels,previousStatus)&&previousStatus===group.review_status;
+ if(previous&&(legacyStatus||(previousStatus==='initial_reviewed'||previousStatus==='final_reviewed')&&
+  reviewedEditFields.some(field=>JSON.stringify(previous[field])!==JSON.stringify(group[field])))){
   edited.review_status=previous.review_status;
   edited.reviewed_by=previous.reviewed_by;
   edited.reviewed_at=previous.reviewed_at;
@@ -786,7 +791,15 @@ export function reviewLocalGroup(group:TemplateGroup,username:string,action:'edi
 }
 
 export function writeLocalReviewStatus(file:TemplateFile,group:TemplateGroup):FileDocument{
- const targetIndex=file.groupIndexes[file.snapshot.groups.findIndex(row=>row.id===group.id)];
+ const position=file.snapshot.groups.findIndex(row=>row.id===group.id);
+ if(position<0)throw new Error('模板组已不存在，请重新读取文件。');
+ const previous=file.snapshot.groups[position],targetIndex=file.groupIndexes[position];
+ const event=file.snapshot.events.find(row=>row.id===previous.event_id)!;
+ const environment={event,catalog:file.snapshot.condition_catalog};
+ const groupWithReview={...previous,review_status:group.review_status,reviewed_by:group.reviewed_by||undefined,
+  reviewed_at:group.reviewed_by?group.reviewed_at:undefined};
+ const [issue]=fileGroupIssues(groupWithReview,environment,previous,environment);
+ if(issue)throw new Error(issue.message);
  return {...file.document,groups:file.document.groups.map((row,index)=>{
   if(index!==targetIndex||!record(row))return row;
   const {reviewed_by:_,reviewed_at:__,...content}=row;

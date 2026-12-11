@@ -7,7 +7,7 @@ const reserved=new Set(['and','or','not','is','has','in']);
 
 type LegacyOperand={kind:'path'|'literal';text:string};
 type LegacyComparison={left:LegacyOperand;operator:string;right:LegacyOperand};
-type LegacyInputs={paths:Set<string>;comparisons:LegacyComparison[];predicates:Set<string>};
+type LegacyInputs={paths:Set<string>;comparisons:LegacyComparison[];predicates:LegacyOperand[]};
 
 function validateLegacySyntax(source:string,inputs?:LegacyInputs){
  if(!source.trim())return;
@@ -70,7 +70,7 @@ function validateLegacySyntax(source:string,inputs?:LegacyInputs){
  }
  const boolean:LegacyOperand={kind:'literal',text:'true'};
  function predicate(operand:LegacyOperand){
-  if(operand.kind==='path')inputs?.predicates.add(operand.text);
+  inputs?.predicates.push(operand);
  }
  function expression(min:number,depth:number):LegacyOperand{
   if(depth>64)throw new Error('表达式嵌套过深');
@@ -95,7 +95,7 @@ function validateLegacySyntax(source:string,inputs?:LegacyInputs){
 }
 
 export function readLegacyConditionInputs(source:string):LegacyInputs&{error?:string}{
- const inputs:LegacyInputs={paths:new Set(),comparisons:[],predicates:new Set()};
+ const inputs:LegacyInputs={paths:new Set(),comparisons:[],predicates:[]};
  try{validateLegacySyntax(source,inputs);}
  catch(error){return {...inputs,error:(error as Error).message};}
  return inputs;

@@ -1,5 +1,6 @@
 import {expect,it,vi} from 'vitest';
-import {fileImportDocument,parseTemplateFile,previewTemplateFileExport,saveTemplateFile,writeTemplateDocument} from './templateFile';
+import {fileImportDocument,parseTemplateFile,previewTemplateFileExport,reviewLocalGroup,saveTemplateFile,writeLocalReviewStatus,writeTemplateDocument} from './templateFile';
+import {prepareTemplateSettingsChanges} from './TemplateSettings';
 
 const legacyEvent={name:'购买',parameters:[{id:'target-id',key:'target',name:'目标',type:'number',dsl_type:'int'}]};
 const keyedEvent={name:'解释为何购买英雄',parameters:[]};
@@ -155,4 +156,72 @@ it('rejects invalid new event fields even if no group uses the event',()=>{
  expect(()=>put({...event,parameters:[{...event.parameters[0],key:'非法键'}]})).toThrow(/参数/);
  expect(()=>put({...event,parameters:[{...event.parameters[0],min:9,max:1}]})).toThrow(/范围/);
  expect(()=>put({...event,parameters:[{...event.parameters[0],dsl_type:'not-a-type'}]})).toThrow(/类型/);
+});
+
+it('submits local event settings without revalidating an unchanged old parameter or assigning a category',()=>{
+ const event={...legacyEvent,parameters:[{...legacyEvent.parameters[0],key:'旧键',min:6,max:1}]};
+ const local=parseTemplateFile(JSON.stringify({...document([legacy]),events:[event]}),{},'edit');
+ const [old]=local.snapshot.events;
+ const draft={...old,parameters:[{...old.parameters[0],name:'新显示名'}]};
+ const changes=prepareTemplateSettingsChanges([old],[draft],true);
+ expect(writeTemplateDocument(local,changes).events).toEqual([{...event,parameters:[{...event.parameters[0],name:'新显示名'}]}]);
+ expect(()=>prepareTemplateSettingsChanges([old],[draft],false)).toThrow(/参数/);
+});
+
+it('keeps an unknown old audit status during ordinary editing and validates explicit review updates',()=>{
+ const stale={...legacy,review_status:'旧审核标记',reviewed_by:'原复核人',reviewed_at:'原时间'};
+ const local=open([stale]),[group]=local.snapshot.groups;
+ const edited=reviewLocalGroup({...group,utterances:[{...group.utterances[0],text:'更新。'}]},'编写者','edit',undefined,group);
+ const stored=writeTemplateDocument(local,[{kind:'group',action:'put',id:group.id,value:edited}]);
+ expect(stored.groups).toEqual([{...stale,last_modified_by:{kind:'user',username:'编写者'},utterances:['更新。']}]);
+ expect(writeLocalReviewStatus(local,{...group,review_status:'needs_revision',reviewed_by:undefined,reviewed_at:undefined}).groups)
+  .toEqual([{...legacy,review_status:'needs_revision'}]);
+ expect(()=>writeLocalReviewStatus(local,{...group,review_status:'另一个错误' as typeof group.review_status})).toThrow(/审核状态/);
+});
+
+it('diagnoses whitespace scope names while preserving them during unrelated editing',()=>{
+ for(const scope of [{player:'   '},{lineup:'   '}]){
+  const stale={...legacy,scope};
+  expect(parseTemplateFile(JSON.stringify(document([stale]))).groupErrors[0]?.message).toMatch(/适用范围/);
+  expect(()=>previewTemplateFileExport(document([stale]),'','new')).toThrow(/适用范围/);
+  const local=open([stale]),[group]=local.snapshot.groups;
+  expect(local.groupDiagnostics).toMatchObject([{groupId:'legacy',field:'scope'}]);
+  expect(writeTemplateDocument(local,[{kind:'group',action:'put',id:group.id,value:{...group,name:'新名'}}]).groups)
+   .toEqual([{...stale,name:'新名'}]);
+ }
+});
+
+it('rejects a tree predicate whose input stops being boolean',()=>{
+ const event={...legacyEvent,parameters:[{...legacyEvent.parameters[0],type:'boolean',dsl_type:'bool'}]};
+ const row={...legacy,expression:'target',editor_mode:'tree',condition_tree:{kind:'leaf',left:'target',operator:'',right:''}};
+ const local=parseTemplateFile(JSON.stringify({...document([row]),events:[event]}),{},'edit');
+ const [old]=local.snapshot.events;
+ const value={...old,parameters:[{...old.parameters[0],type:'number' as const,dsl_type:'int'}]};
+ expect(()=>writeTemplateDocument(local,[{kind:'event',action:'put',id:old.id,value}])).toThrow(/target/);
+});
+
+it('rejects a new unresolved right operand in a tree condition',()=>{
+ const local=open([legacy]),[group]=local.snapshot.groups;
+ const value={...group,editor_mode:'tree' as const,expression:'target > missing',
+  condition_tree:{kind:'leaf' as const,left:'target',operator:'>',right:'missing'}};
+ expect(()=>writeTemplateDocument(local,[{kind:'group',action:'put',id:group.id,value}])).toThrow(/missing/);
+});
+
+it('rejects newly authored literal inputs that cannot produce a valid condition',()=>{
+ const local=open([legacy]),[group]=local.snapshot.groups;
+ for(const expression of ['1 > "bad"','1','1 is 2']){
+  const value={...group,expression};
+  expect(()=>writeTemplateDocument(local,[{kind:'group',action:'put',id:group.id,value}])).toThrow(/条件/);
+ }
+});
+
+it('preserves the unresolved old leaf when another tree leaf and its derived text change',()=>{
+ const stale={kind:'leaf' as const,left:'missing',operator:'>',right:'0'};
+ const valid={kind:'leaf' as const,left:'target',operator:'>',right:'2'};
+ const row={...legacy,editor_mode:'tree',expression:'(missing > 0 and target > 2)',
+  effective_expression:'(missing > 0 and target > 2)',condition_tree:{kind:'all',children:[stale,valid]}};
+ const local=open([row]),[group]=local.snapshot.groups;
+ const value={...group,expression:'(missing > 0 and target > 3)',condition_tree:{kind:'all' as const,children:[stale,{...valid,right:'3'}]}};
+ expect(writeTemplateDocument(local,[{kind:'group',action:'put',id:group.id,value}]).groups)
+  .toEqual([{...row,condition_tree:value.condition_tree,expression:value.expression,effective_expression:value.expression}]);
 });

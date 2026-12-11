@@ -1,5 +1,5 @@
 import {conditionExpressionError,readLegacyConditionInputs} from './conditionDiagnostics';
-import {compatibleRight,completeTree,defaultConditionCatalog,findPathOption,invalidDirectPaths,listPaths,members,numeric,operatorsFor,parameterType,type ConditionCatalog,type ConditionNode,type PathOption} from './templateRules';
+import {compatibleRight,completeTree,defaultConditionCatalog,findPathOption,invalidDirectPaths,listPaths,members,numeric,operatorsFor,parameterType,renderRule,type ConditionCatalog,type ConditionNode,type PathOption} from './templateRules';
 import {keyedTemplateSyntax,registeredEvent,validateExtraKey,validateV04Template} from './templateV04';
 import {placeholderKeys,templateExplanationLimit,templateRangeValues,templateReviewLabels,type TemplateCondition,type TemplateEntity,type TemplateEvent,type TemplateGroup,type TemplateParameter} from './templates';
 
@@ -130,6 +130,7 @@ const root=(path:string)=>path.split('.')[0];
 function comparisonAllowed(left:string,right:string,operator:string,catalog:ConditionCatalog){
  if(['<','<=','>','>=','=='].includes(operator))
   return numeric(left)&&numeric(right)||operator==='=='&&left==='bool'&&right==='bool';
+ if(operator==='is'&&[left,right].some(type=>primitiveTypes.has(type)&&type!=='string'))return false;
  if(compatibleRight(left,right,operator,catalog.aliases,catalog.unit_types))return true;
  const leftTypes=operator==='has'?members(left):left.split('|');
  const rightTypes=operator==='in'?members(right):right.split('|');
@@ -146,18 +147,20 @@ function expressionDependencyError(expression:string,paths:PathOption[],keys:Set
  for(const path of inputs.paths){
   if(affected(path)&&!pathOption(path))return '条件引用了不可用的路径：'+path;
  }
- for(const path of inputs.predicates){
-  if(affected(path)&&pathOption(path)?.type!=='bool')return '条件的参数需要布尔值：'+path;
+ for(const operand of inputs.predicates){
+  const affectedPredicate=operand.kind==='path'?affected(operand.text):authored;
+  const type=operand.kind==='path'?pathOption(operand.text)?.type:literalType(operand.text);
+  if(affectedPredicate&&type!=='bool')return '条件的操作数需要布尔值：'+operand.text;
  }
  for(const {left,right,operator} of inputs.comparisons){
   const path=[left,right].find(operand=>operand.kind==='path'&&affected(operand.text));
-  if(!path)continue;
+  if(!path&&!authored)continue;
   const leftPath=left.kind==='path'?pathOption(left.text):undefined;
   const rightPath=right.kind==='path'?pathOption(right.text):undefined;
   const leftType=leftPath?.type??literalType(left.text),rightType=rightPath?.type??literalType(right.text);
   if(leftPath&&!operatorsFor(leftPath).includes(operator)||
     leftType&&rightType&&!comparisonAllowed(leftType,rightType,operator,catalog))
-   return '条件的参数类型或比较方式无效：'+path.text;
+   return '条件的参数类型或比较方式无效：'+(path??left).text;
  }
 }
 
@@ -168,11 +171,19 @@ function treeDependencyError(tree:ConditionNode,paths:PathOption[],keys:Set<stri
   const index=retained.indexOf(JSON.stringify(row));
   if(index>=0)retained.splice(index,1);
   if(!path&&index>=0)continue;
+  if(!completeTree(row))return '请填写完整的条件，并为每个子组添加条件。';
   const left=findPathOption(paths,row.left),right=findPathOption(paths,row.right);
   if(path&&!findPathOption(paths,path))return '条件树引用了不可用的路径：'+path;
   if(!left)return '条件树引用了不可用的路径：'+row.left;
-  if(!row.operator)continue;
+  if(!row.operator){
+   if(left.type!=='bool')return '条件的操作数需要布尔值：'+row.left;
+   continue;
+  }
   const other=right?.type??literalType(row.right);
+  if(!other){
+   try{JSON.parse(row.right);}
+   catch{return '条件树引用了不可用的路径或值：'+row.right;}
+  }
   if(!operatorsFor(left).includes(row.operator)||other&&!comparisonAllowed(left.type,other,row.operator,catalog)||
     left.type==='int'&&other==='number'&&!right)
    return '条件树的参数类型或比较方式无效：'+(path??row.left);
@@ -237,11 +248,19 @@ export function fileGroupIssues(group:TemplateGroup,current:Environment,previous
  }
  if(!keyed){
   const rulesAffected=rulesChanged||parameters.size>0;
-  if(group.editor_mode==='tree'&&group.condition_tree&&(rulesAffected||changed('condition_tree'))){
-   if((rulesChanged||changed('condition_tree'))&&!completeTree(group.condition_tree))
-    add('condition_tree','请填写完整的条件，并为每个子组添加条件。');
-   const error=treeDependencyError(group.condition_tree,listPaths(event,catalog),parameters,catalog,rulesChanged?undefined:previous?.condition_tree);
-   if(error)add('condition_tree',error);
+  if(group.editor_mode==='tree'){
+   const tree=group.condition_tree,treeChanged=changed('condition_tree')||changed('editor_mode');
+   if(!tree){
+    if(treeChanged)add('condition_tree','条件树缺失。');
+   }else if(rulesAffected||treeChanged){
+    const priorTree=!eventChanged&&previous?.editor_mode==='tree'&&!changed('syntax_version')?previous.condition_tree:undefined;
+    if(treeChanged&&(!priorTree||completeTree(priorTree))&&!completeTree(tree))
+     add('condition_tree','请填写完整的条件，并为每个子组添加条件。');
+    if((treeChanged||changed('expression'))&&renderRule(tree)!==(group.expression??''))
+     add('condition_tree','条件树与正式文本不一致。');
+    const error=treeDependencyError(tree,listPaths(event,catalog),parameters,catalog,priorTree);
+    if(error)add('condition_tree',error);
+   }
   }else if(rulesAffected&&(!group.conditions_error||parameters.size&&previous&&!changed('expression'))){
    const error=expressionDependencyError(group.expression??'',listPaths(event,catalog),parameters,catalog,rulesChanged&&!group.conditions_error);
    if(error)add('expression',error);
