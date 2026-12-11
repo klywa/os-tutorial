@@ -200,7 +200,7 @@ def validate_event(event, entities, *, retired_suggestions=None, previous=None):
 
 
 def validate_group(group, events, entities, notes, *, previous_scope=None, previous=None,
-                   previous_event=None, retired=None):
+                   previous_event=None, retired=None, editable_catalog=False):
     fields(group,{'id','name','ignored','event_id','scope','conditions','utterances','related_entities'} | GROUP_METADATA | rules.RULE_FIELDS,
            {'id','name','event_id','scope','conditions','utterances'})
     changed = changed_fields(previous,group)
@@ -255,8 +255,9 @@ def validate_group(group, events, entities, notes, *, previous_scope=None, previ
     old_params={p['key']:p for p in (previous_event or event)['parameters']}
     parameter_changes = {key for key in params.keys() | old_params.keys()
                          if changed_fields(old_params.get(key),params.get(key,{})) & {'key','type','dsl_type','entity_categories'}}
-    if previous is not None:
+    if editable_catalog:
         event=rules.editable_event(event)
+        params={p['key']:p for p in event['parameters']}
         if previous_event is not None:previous_event=rules.editable_event(previous_event)
     keyed = group.get('syntax_version') in KEYED_SYNTAX_VERSIONS
     keyed_event_changed = keyed and previous_event and previous_event['name'] != event['name']

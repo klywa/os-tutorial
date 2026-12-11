@@ -133,6 +133,24 @@ class TemplateTests(unittest.TestCase):
                 updated=store.apply(self.root,state['revision'],[put('group',edited)])
                 self.assertEqual(updated['groups'][0]['syntax_version'],'0.4')
 
+    def test_edited_utterance_cannot_use_a_parameter_omitted_from_the_runtime_catalog(self):
+        self.saved()
+        definition=event()
+        definition['parameters'].append({'id':'retired','key':'bad','type':'retired','name':'历史参数'})
+        self.write('templates/events/custom.json',definition)
+        legacy=group()
+        legacy['utterances'].append({'id':'old','text':'{bad}'})
+        self.write('templates/groups/g1.json',legacy)
+        state=store.snapshot(self.root)
+        for utterance in ('原有文本可以保留','新引用 {bad}'):
+            edited={**legacy,'utterances':[{'id':'u1','text':utterance},legacy['utterances'][1]]}
+            if '{bad}' in utterance:
+                with self.assertRaisesRegex(ValueError,'话术引用'):
+                    store.apply(self.root,state['revision'],[put('group',edited)])
+            else:
+                state=store.apply(self.root,state['revision'],[put('group',edited)])
+                self.assertEqual(state['groups'][0]['utterances'][1],legacy['utterances'][1])
+
     def test_retain_old_reference_members_while_editing_the_same_list(self):
         self.saved()
         ref={'id':'card:1','name':'英雄甲'}

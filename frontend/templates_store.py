@@ -393,7 +393,7 @@ def validate_changes(root, before, after, *, entities=None, metadata=None):
         try:
             schema.validate_group(group,events,catalog,notes,previous=previous,
                                   previous_event=prior_events.get((previous or {}).get('event_id')),
-                                  previous_scope=(previous or {}).get('scope'),retired=retired.get(uid))
+                                  previous_scope=(previous or {}).get('scope'),retired=retired.get(uid),editable_catalog=True)
         except ValueError as error:
             raise ValueError(f'模板组 {uid}：{error}') from error
     return after
