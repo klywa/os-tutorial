@@ -75,6 +75,48 @@ class ValidationPerformanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'cards.json'):
             website_data.sync_check(self.root,baselines=[baseline])
 
+    def test_publication_rejects_identity_collision_created_by_combining_branches(self):
+        second = store.load_record(self.root,'sample')
+        second['metadata'].update(id='second',title='乙',path='knowledge/other/乙.json',seasons=['S2'])
+        second['body']['nodes'][0]['title'] = '乙'
+        store.save(self.root,[second],partial=True)
+        base = self.commit_baseline()
+        first = store.load_record(self.root,'sample')
+        store.edit(self.root,'sample',{'revision':first['metadata']['revision'],'seasons':['S1','S2']})
+        self.assertTrue(website_data.sync_check(self.root,baselines=[base])['valid'])
+        git(self.root,'commit','-am','extend season')
+        left = git(self.root,'rev-parse','HEAD')
+        extended = store.load_record(self.root,'sample')
+        git(self.root,'checkout','-b','other',base)
+        second = store.load_record(self.root,'second')
+        store.edit(self.root,'second',{'revision':second['metadata']['revision'],'title':'样例'})
+        self.assertTrue(website_data.sync_check(self.root,baselines=[base])['valid'])
+        git(self.root,'add','knowledge')
+        git(self.root,'commit','-m','rename second')
+        right = git(self.root,'rev-parse','HEAD')
+        store.save(self.root,[extended],partial=True)
+        for parent in (left,right):
+            with self.subTest(parent=parent), self.assertRaisesRegex(ValueError,'同名'):
+                website_data.sync_check(self.root,baselines=[parent])
+
+    def test_publication_preserves_legacy_duplicates_but_rejects_new_player_collision(self):
+        first = store.load_record(self.root,'sample')
+        first['metadata'].update(type='player',player_id='p',path='knowledge/players/first.json')
+        store.save(self.root,[first],partial=True)
+        second = store.load_record(self.root,'sample')
+        second['metadata'].update(id='second',path='knowledge/players/second.json')
+        store.save(self.root,[second],partial=True)
+        baseline = self.commit_baseline()
+        first['body']['nodes'][-1]['value'] = '改写正文'
+        first['metadata']['seasons'] = ['S1','S2']
+        store.save(self.root,[first],partial=True)
+        self.assertTrue(website_data.sync_check(self.root,baselines=[baseline])['valid'])
+        second['metadata'].update(title='另一篇',seasons=['S1','S2'])
+        second['body']['nodes'][0]['title'] = '另一篇'
+        store.save(self.root,[second],partial=True)
+        with self.assertRaisesRegex(ValueError,'同一棋手'):
+            website_data.sync_check(self.root,baselines=[baseline])
+
     def test_fast_validation_still_rejects_package_corruption(self):
         (self.root/'website-data/cards.json').write_text('corrupt',encoding='utf-8')
         with self.assertRaises(ValueError):website_data.validate(self.root)

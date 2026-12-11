@@ -183,6 +183,7 @@ def _publication_changes(root, ref, records, templates, metadata, entities):
     if not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}',ref):raise ValueError('发布校验需要完整 Git 提交标识')
     index = knowledge_git._blob(root,ref,store.INDEX) or {'notes':[]}
     previous_notes = {row['id']:row for row in index['notes']}
+    store.validate_identity_changes(index['notes'], (record['metadata'] for record in records))
     removed = previous_notes.keys() - {record['metadata']['id'] for record in records}
     paths = ('knowledge','templates')
     tracked = knowledge_git._git(root,'diff','--no-renames','--name-only','-z',ref,'--',*paths).stdout

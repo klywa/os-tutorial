@@ -3,6 +3,7 @@
 Legacy dictionaries returned by notes() are transient projections for existing
 source tracking and filters, never an additional persisted source of text.
 """
+from collections import Counter
 from copy import deepcopy
 import hashlib
 import json
@@ -605,11 +606,31 @@ def reader_index(root):
     return read(Path(root) / INDEX, {'notes': []})['notes']
 
 
+def _note_identities(kind, title, player, seasons):
+    for season in seasons:
+        yield (season, kind, 'title', title)
+        if kind == 'player':
+            yield (season, kind, 'player_id', player)
+
+
 def _identity_conflicts(rows, kind, title, player, seasons, *, nid=None):
-    seasons = set(seasons)
-    return any(row['id'] != nid and row['type'] == kind
-               and (row['title'] == title or (kind == 'player' and row.get('player_id') == player))
-               and seasons.intersection(membership(row)) for row in rows)
+    identities = set(_note_identities(kind, title, player, seasons))
+    return any(row['id'] != nid and not identities.isdisjoint(
+        _note_identities(row['type'], row['title'], row.get('player_id'), membership(row))) for row in rows)
+
+
+def validate_identity_changes(before, after):
+    def members(rows):
+        result = {}
+        for row in rows:
+            for key in _note_identities(row['type'], row['title'], row.get('player_id'), membership(row)):
+                result.setdefault(key, set()).add(row['id'])
+        return result
+
+    previous = members(before)
+    for key, ids in members(after).items():
+        if len(ids) > 1 and not ids.issubset(previous.get(key, set())):
+            raise ValueError(f'{key[0]} 已有同名笔记或同一棋手的笔记：' + '、'.join(sorted(ids)))
 
 
 def _path_candidates(kind, stem, season, fingerprint):
@@ -1109,6 +1130,9 @@ def commit(root, incoming, *, retire=None):
                 unknown = set(meta.get(field, [])) - set(old_meta.get(field, [])) - known
                 if unknown:
                     raise ValueError('存在未知实体：' + '、'.join(sorted(map(str, unknown))))
+            from tactics import claim_id
+            retained = Counter((claim_id(claim), claim['text_ref'], digest(evidence))
+                               for claim in old_claims for evidence in claim.get('evidence', [])) if baseline else None
             for claim in projected['claims']:
                 if claim.get('kind') not in wxq.KNOWLEDGE_KINDS:
                     raise ValueError('结论类别无效')
@@ -1117,6 +1141,11 @@ def commit(root, incoming, *, retire=None):
                 if claim.get('origin') != 'manual' and not claim.get('evidence') and claim not in old_claims:
                     raise ValueError('知识结论需要可追溯证据')
                 for evidence in claim.get('evidence', []):
+                    if retained is not None:
+                        key = (claim_id(claim), claim['text_ref'], digest(evidence))
+                        if retained[key]:
+                            retained[key] -= 1
+                            continue
                     check_evidence(root, evidence)
             current[nid] = record;changed.append(nid)
         for nid, spec in retire.items():
