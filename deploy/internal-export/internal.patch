@@ -520,7 +520,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..d0ebddaaee84642ff237ff41723686f740c6e29a
 --- /dev/null
 +++ b/frontend/internal_service.py
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,147 @@
 +"""Authenticated LAN service with shared collaboration routes and administrator tools."""
 +import os
 +import socket
@@ -551,6 +551,8 @@ index 0000000000000000000000000000000000000000..d0ebddaaee84642ff237ff41723686f7
 +    import hashlib
 +    import shutil
 +    import json_store as store
++    import templates_schema
++    import templates_store
 +    from reference_store import normalize_cards, save_json_cards
 +    from website_data import verify_package
 +    from workspace import store_lock
@@ -558,6 +560,17 @@ index 0000000000000000000000000000000000000000..d0ebddaaee84642ff237ff41723686f7
 +    manifest = verify_package(root)
 +    bundle = root / 'website-data'
 +    with store_lock(root, wait=True):
++        if not store.enabled(root):
++            if any(path.is_file() for area in ('lineups', 'players', 'other')
++                   for path in (root / 'knowledge' / area).rglob('*')):
++                raise ValueError('知识目录已有笔记，请先恢复索引')
++            store.save(root, [], storage_version=2)
++        if not (root / 'templates').exists():
++            metadata = templates_store._meta()
++            metadata['tombstones']['event'] = {
++                event['id']: {'actor': 'internal'} for event in templates_schema.builtin_events()
++            }
++            store.write_file(root / templates_store.META, metadata)
 +        entity_paths = [p for p in manifest['files'] if p.startswith('entities/')]
 +        for path in entity_paths:
 +            if not (root / path).exists():

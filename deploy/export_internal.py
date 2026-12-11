@@ -229,6 +229,15 @@ def rebuild_manifest(stage):
     write(path, {'schema_version': 1, 'files': hashes})
 
 
+def ignore_local_libraries(stage):
+    path = stage / '.gitignore'
+    original = path.read_text(encoding='utf-8')
+    missing = [entry for entry in ('/knowledge/', '/templates/') if entry not in original.splitlines()]
+    if missing:
+        with path.open('a', encoding='utf-8', newline='\n') as stream:
+            stream.write(('\n' if original and not original.endswith('\n') else '') + '\n'.join(missing) + '\n')
+
+
 def build(stage):
     policy = read(EDITION / 'paths.json')
     copy_sources(stage, policy)
@@ -239,6 +248,7 @@ def build(stage):
     sys.path[:0] = [str(stage / 'frontend'), str(stage / '.codex/skills/wanxiangqi-knowledge/scripts')]
     initialize_templates(stage)
     rebuild_manifest(stage)
+    ignore_local_libraries(stage)
 
 
 def replace_output(stage, target, previous):

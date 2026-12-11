@@ -7,6 +7,16 @@ from deploy import export_internal
 
 
 class InternalExportTests(unittest.TestCase):
+    def test_ignores_local_libraries_without_ignoring_distributed_cards(self):
+        with tempfile.TemporaryDirectory() as directory:
+            stage = Path(directory)
+            path = stage / '.gitignore'
+            path.write_text('/raw/\n', encoding='utf-8')
+            export_internal.ignore_local_libraries(stage)
+            export_internal.ignore_local_libraries(stage)
+            self.assertEqual(path.read_text(encoding='utf-8').splitlines(),
+                             ['/raw/', '/knowledge/', '/templates/'])
+
     def test_copies_cards_and_code_but_starts_with_empty_libraries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

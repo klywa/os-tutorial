@@ -4,7 +4,7 @@
 
 ## 内网版导出
 
-在项目根目录执行 `./.wxq-runtime/Scripts/python.exe deploy/export_internal.py`，输出到同级的 `os-tutorial-internal`。导出使用空的知识索引、阵容名录、笔记匹配和模板库，包括清空模板事件和话术。卡牌资料、赛季卡库及图片随应用导出。导出成功后会替换上一次输出目录，源项目数据保留。
+在项目根目录执行 `./.wxq-runtime/Scripts/python.exe deploy/export_internal.py`，输出到同级的 `os-tutorial-internal`。导出使用空的知识索引、阵容名录、笔记匹配和模板库，包括清空模板事件和话术。卡牌资料、赛季卡库及图片随应用导出。内网版的 GitHub 仓库忽略整个 `/knowledge/` 和 `/templates/`。新克隆在首次启动时创建空库，并从 `website-data/` 恢复卡牌和图片。导出成功后会替换上一次输出目录，源项目数据保留。
 
 ## 首次安装服务器命令（只做一次）
 
