@@ -4,7 +4,8 @@ export type NameDraft={id:string;revision?:number;common_name:string;aliases:str
 export type NameDrafts=Record<string,NameDraft>;
 export type ListStatus='all'|'enabled'|'disabled'|'deleted';
 export const splitAliases=(value:string)=>[...new Set(value.split(/[,，;；\n\r]+/).map(v=>v.trim()).filter(Boolean))];
-export const draftAliases=(d:NameDraft)=>[...new Set([...d.aliases,...splitAliases(d.text)])];
+export const appendAliases=(aliases:string[],text:string)=>[...aliases,...splitAliases(text).filter(value=>!aliases.includes(value))];
+export const draftAliases=(d:NameDraft)=>appendAliases(d.aliases,d.text);
 export function changeNameDraft(drafts:NameDrafts,row:Lineup,patch:Partial<Pick<NameDraft,'common_name'|'aliases'|'text'>>){
  const d={...(drafts[row.id]??{id:row.id,revision:row.revision,common_name:row.common_name??'',aliases:[...row.aliases??[]],text:'',baseCommon:row.common_name??'',baseAliases:[...row.aliases??[]]}),...patch};
  const next={...drafts,[row.id]:d};

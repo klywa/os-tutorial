@@ -40,3 +40,11 @@ it('renders compact editable names, alias removal, and restore-only deleted rows
  const html=renderToStaticMarkup(createElement(LineupQuickList,props));expect(html).toContain('常用名：原名');expect(html).toContain('移除别名：旧别名');expect(html).toContain('详细编辑');
  const trash=renderToStaticMarkup(createElement(LineupQuickList,{...props,rows:[{...a,deleted_at:'today'}]}));expect(trash).toContain('恢复阵容');expect(trash).not.toContain('详细编辑');
 });
+
+it('keeps old alias occurrences on name-only edits and when appending a new alias',()=>{
+ const row={...a,aliases:[' old ','same','same','']};
+ const drafts=changeNameDraft({},row,{common_name:'changed'});
+ expect(namePayload(drafts)[0].aliases).toEqual(row.aliases);
+ const added=changeNameDraft(drafts,row,{text:'new；new'});
+ expect(namePayload(added)[0].aliases).toEqual([...row.aliases,'new']);
+});
