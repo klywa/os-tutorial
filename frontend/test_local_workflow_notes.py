@@ -50,6 +50,22 @@ class LocalWorkflowNotesTests(unittest.TestCase):
                     notes.save(work,path.name,{'revision':previous['revision'],'text':text})
                 self.assertEqual(notes.read(work,path.name),previous)
 
+    def test_add_season_checks_only_new_overlaps(self):
+        import json
+        def bundle(nid,seasons):
+            return json.dumps({'notes':[{'metadata':{'id':nid,'type':'other','title':'同名','seasons':seasons}}]})
+        with tempfile.TemporaryDirectory() as work:
+            folder=Path(work)/'personal/knowledge'
+            folder.mkdir(parents=True)
+            (folder/'peer.json').write_text(bundle('peer',['S1','S3']),'utf8')
+            path=folder/'edit.json'
+            path.write_text(bundle('edit',['S1']),'utf8')
+            notes.save(work,path.name,{'revision':notes.read(work,path.name)['revision'],'text':bundle('edit',['S1','S2'])})
+            previous=notes.read(work,path.name)
+            with self.assertRaises(ValueError):
+                notes.save(work,path.name,{'revision':previous['revision'],'text':bundle('edit',['S1','S2','S3'])})
+            self.assertEqual(notes.read(work,path.name),previous)
+
     def test_lists_existing_files_and_rejects_paths_outside_directory(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
