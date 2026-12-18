@@ -36,6 +36,7 @@ import TemplateFileExport,{type FileExportScope} from './TemplateFileExport';
 import TemplateHelp from './TemplateHelp';
 import TemplateFeedback,{LocalTemplateFeedback,activityLabel,type Activity,type FeedbackTarget} from './TemplateFeedback';
 import TemplateBoard,{TemplateEntityList,buildTemplateEntityIndex} from './TemplateBoard';
+import TemplateStatistics from './TemplateStatistics';
 import TemplateLineupBoard,{addLineupRosters,buildLineupTabs,generalHeroLabel,lineupBoardRows,lineupBrowseOptions,lineupRosterName,lineupRosterNames,lineupTemplateCounts,TemplateLineupSidebar,unscopedLineup} from './TemplateLineupBoard';
 import FloatingDocumentNote from './FloatingDocumentNote';
 import {TemplateLineupName} from './ConditionTextEditor';
@@ -258,14 +259,14 @@ type Preview={revision:string;changes:TemplateChange[];summary:unknown;errors:un
 type OpenFile={handle:LocalFileHandle;raw:string;directory:LocalDirectoryHandle};
 type FileChoice={directory:LocalDirectoryHandle;files:LocalFileHandle[];selected:string};
 type LineupView={active:boolean;lineup:string;player:string;query:string};
-type BrowsePopup={key:string;title:string;ids:string[];parents:Map<string,string>;visibility:Pick<TemplateFilters,'onlyFixed'|'hideIgnored'>};
+type BrowsePopup={key:string;title:string;ids:string[];parents:Map<string,string>;visibility:Pick<TemplateFilters,'onlyFixed'|'hideIgnored'>;lineup?:string};
 type View={filters:TemplateFilters;entityKey:string;byEntity:boolean;compact:boolean;selected:Set<string>;lineupView?:LineupView};
 export type TemplateWorkspaceState={opened?:OpenFile|null;views?:Record<string,View>;details?:Record<string,string|null>;scroll?:Record<string,{top:number;visible:number}>;utteranceDrafts?:Map<string,UtteranceDraftStore>;cardEditors?:Map<string,CardEditor>;fileKeys?:WeakMap<LocalFileHandle,string>;traces?:WeakMap<LocalFileHandle,{raw:string;result:Promise<LoadedTrace>}>};
 const emptyView:View={filters:emptyTemplateFilters,entityKey:'',byEntity:false,compact:false,selected:new Set()};
 const emptyLineupView:LineupView={active:false,lineup:'',player:'',query:''};
 const templatePath=(season:Season,suffix='')=>'templates'+suffix+(suffix.includes('?')?'&':'?')+'season='+season;
 
-export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDirty,onBusyChange,season='S1',allSeasons=false,source='database',gameMode,workspace}:{season?:Season;allSeasons?:boolean;source?:'database'|'file';gameMode?:TemplateGameMode;notes:Note[];options:Options;onDirty?:(dirty:boolean)=>void;onDocumentNoteDirty?:(dirty:boolean)=>void;onBusyChange?:(busy:boolean)=>void;workspace?:TemplateWorkspaceState}){
+export default function TemplateLibrary({statistics,notes,options,onDirty,onDocumentNoteDirty,onBusyChange,season='S1',allSeasons=false,source='database',gameMode,workspace}:{statistics?:boolean;season?:Season;allSeasons?:boolean;source?:'database'|'file';gameMode?:TemplateGameMode;notes:Note[];options:Options;onDirty?:(dirty:boolean)=>void;onDocumentNoteDirty?:(dirty:boolean)=>void;onBusyChange?:(busy:boolean)=>void;workspace?:TemplateWorkspaceState}){
  const [legacy,setLegacy]=useState<TemplateSnapshot|null>(null),[showLegacy,setShowLegacy]=useState(false);
  const {session}=useAuth(),fileMode=source==='file',legacyMode=!fileMode&&!allSeasons&&season==='S2'&&showLegacy&&!!legacy?.groups.length;
  const admin=session.role==='admin',annotator=session.role==='annotator',reviewer=!legacyMode&&(admin||session.role==='quality'),editable=reviewer||!legacyMode&&annotator;
@@ -407,10 +408,10 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
  const byLineup=lineupView.active;
  const [browsePopup,setBrowsePopup]=useState<BrowsePopup>();
  const [copyDraft,setCopyDraft]=useState<CopyDraft>();
- function openBrowsePopup(title:string,ids:string[],visibility:BrowsePopup['visibility']){
-  if(!ids.length)return;
+ function openBrowsePopup(title:string,ids:string[],visibility:BrowsePopup['visibility'],lineup?:string){
+  if(!ids.length&&!lineup)return;
   setError('');
-  setBrowsePopup({key:templateId('browse'),title,ids,visibility,parents:new Map()});
+  setBrowsePopup({key:templateId('browse'),title,ids,visibility,parents:new Map(),lineup});
  }
  const changeLineupView=(patch:Partial<LineupView>,browse?:Partial<View>)=>setViews(current=>({
   ...current,
@@ -579,17 +580,20 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
  const metadataChoices=useMemo(()=>({tags:[...new Set(allGroups.flatMap(group=>group.tags??[]))],batch:[...new Set(allGroups.flatMap(group=>group.batch??[]))]}),[allGroups]);
  const entityEntries=useMemo(()=>buildTemplateEntityIndex(allGroups,snapshot?.events??[],lookups.entities,snapshot?.condition_catalog)
   .filter(row=>!fileMode||row.groupIds.size>0),[allGroups,snapshot,lookups,fileMode]);
- const {lineupTabs,rosters}=useMemo(()=>{
+ const resolveLineup=useMemo(()=>{
   const noteLineups=new Map(lineups.map(note=>[note.id,lineupRosterName(note,scopeName)]));
-  const tabs=buildLineupTabs(allGroups,id=>noteLineups.get(id)??scopeName(id),true);
+  return (id:string)=>noteLineups.get(id)??scopeName(id);
+ },[lineups,scopeName]);
+ const {lineupTabs,rosters}=useMemo(()=>{
+  const tabs=buildLineupTabs(allGroups,resolveLineup,true);
   const rosters=addLineupRosters(tabs,lineups.filter(note=>allSeasons||(note.seasons??['S1']).includes(season)),scopeName,!fileMode);
   return {lineupTabs:tabs,rosters};
- },[allGroups,lineups,season,allSeasons,scopeName,fileMode]);
+ },[allGroups,lineups,season,allSeasons,scopeName,fileMode,resolveLineup]);
  const lineupNames=[...lineupTabs.keys()].filter(name=>name!==unscopedLineup).sort((a,b)=>a.localeCompare(b,'zh-CN'));
  const filterLineupNames=lineupNames.filter(name=>[...lineupTabs.get(name)!.values()].some(ids=>ids.size));
  const lineupRoster=useMemo(()=>{
   const names=new Map<string,string>();
-  for(const entity of byLineup?lookups.entities:[])if(entity.category==='heroes'){
+  for(const entity of byLineup||statistics?lookups.entities:[])if(entity.category==='heroes'){
    names.set(entity.id,entity.name);
    names.set(entity.name,entity.name);
    for(const alias of entity.aliases??[])if(!names.has(alias))names.set(alias,entity.name);
@@ -601,7 +605,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
   const known=new Set(names.values());
   const extras=(heroes:ReadonlySet<string>)=>[...heroes].filter(name=>!known.has(name)).map(name=>({id:'pending:'+name,name,category:'heroes'}));
   return {rosterFor,extras};
- },[byLineup,rosters,lookups.entities]);
+ },[byLineup,statistics,rosters,lookups.entities]);
  const lineupMatch=useCallback((group:TemplateGroup,filter:string)=>{
   const includes=(name:string)=>[...(lineupTabs.get(name)?.values()??[])].some(ids=>ids.has(group.id));
   return includes(unscopedLineup)||(filter!=='common'&&includes(filter));
@@ -1848,7 +1852,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    return group?[group]:[];
   });
   const rows=visibleCardRows(relatedDisplayRows(roots,relatedAvailable,popup.parents).rows,popup.visibility.hideIgnored??true);
-  return rows.length?renderGroupList(rows,popup.key):<p className="empty">没有符合筛选的模板组。</p>;
+  return rows.length?renderGroupList(rows,popup.key):<p className="empty">{popup.lineup?'当前范围内暂无计入统计的模板组。':'没有符合筛选的模板组。'}</p>;
  }
  function renderCards(visible:TemplateGroup[]){
   const clusters=templateCardGroups(visibleCardRows(visible),cardEvents);
@@ -1875,7 +1879,16 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
    {visibleCount<normalRows.length&&<button type="button" onClick={showMore}>显示更多模板（{visibleCount} / {normalRows.length}）</button>}
   </>}
  </div>;
- return <TemplateCardCatalog><TemplateLineupName.Provider value={byLineup&&selectedLineup!==unscopedLineup?selectedLineup:undefined}><TemplateMetadataChoices.Provider value={metadataChoices}><TemplateUtteranceVisibility.Provider value={filters}><main className="templates-page">
+ const contextLineup=statistics?browsePopup?.lineup:byLineup&&selectedLineup!==unscopedLineup?selectedLineup:undefined;
+ return <TemplateCardCatalog><TemplateLineupName.Provider value={contextLineup}><TemplateMetadataChoices.Provider value={metadataChoices}><TemplateUtteranceVisibility.Provider value={filters}>
+ <main className={statistics?'template-statistics':'templates-page'}>
+ {statistics?<TemplateStatistics groups={allGroups} events={snapshot?.events??[]} editable={editable}
+  onGroups={(lineup,ids,label)=>openBrowsePopup(lineup+' · '+(label??'已覆盖模板组'),ids,{hideIgnored:false},lineup)}
+  key={fileMode&&opened?fileKeys.get(opened.handle):source}
+  file={fileMode?{name:opened?.handle.name??'',lineups:filterLineupNames,
+   initial:name=>[...lineupRoster.rosterFor(name,'')]}:undefined}
+  heroNames={lookups.entities.filter(e=>e.category==='heroes').map(e=>e.name)}
+  resolve={resolveLineup} message={snapshot?undefined:error||(fileMode?'请返回模板库打开模板文件。':'正在载入模板库…')}/>:<>
   {fileMode&&opened&&file&&<FloatingDocumentNote key={fileKeys.get(opened.handle)} title={opened.handle.name}
    value={typeof file.document.note==='string'?file.document.note:''} editable={editable} disabled={busy}
    onDirty={changeDocumentNoteDirty} onSave={saveDocumentNote}/>}
@@ -1990,6 +2003,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     {!compact&&groups.length>0?<ReadingCards cardSearch>{resultsList}</ReadingCards>:resultsList}
    </div>
   </div>}
+  </>}
   {browsePopup&&<TemplateBrowsePopup key={browsePopup.key} title={browsePopup.title} error={error||undefined}
    busy={!!(selectionLocked||revisionGroup||feedback||jsonGroup||fileExport||importOpen||proposals)}
    onClose={()=>setBrowsePopup(undefined)}>
@@ -1997,7 +2011,7 @@ export default function TemplateLibrary({notes,options,onDirty,onDocumentNoteDir
     {renderBrowsePopupRows(browsePopup)}
    </TemplateUtteranceVisibility.Provider>
   </TemplateBrowsePopup>}
-  {showDetail&&<section className="template-detail-panel" role="dialog" aria-modal="false" aria-label={detailGroup.name+(temporaryGroup?' · 临时提案卡':' · 模板详情')}>
+  {!statistics&&showDetail&&<section className="template-detail-panel" role="dialog" aria-modal="false" aria-label={detailGroup.name+(temporaryGroup?' · 临时提案卡':' · 模板详情')}>
    <header><strong>{detailGroup.name}</strong><button type="button" aria-label={'关闭'+detailGroup.name+'详情'} onClick={()=>{
     chooseProposal(detailGroup.id,undefined);setDetailId(null);setLocatedDetail(null);
    }}>关闭</button></header>

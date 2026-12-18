@@ -214,6 +214,9 @@ def _warning_tokens(items):
 
 def get(server,actor,path,request_url):
     _identity(actor)
+    if path==PREFIX+'/statistics':
+        from template_stats import board
+        return board(server)
     query=parse_qs(urlsplit(request_url).query,keep_blank_values=True)
     if path==PREFIX:
         if query.get('legacy')==['1']:
@@ -325,6 +328,9 @@ def mutate(server,actor,path,command,data,public=False,*,request_url=None):
         raise PermissionError('只有管理员可以确认关联资料变更')
     if not isinstance(data,dict):raise ValueError('请求必须为JSON对象')
     if command!='POST':raise KeyError('模板接口只接受POST修改')
+    if path==PREFIX+'/statistics':
+        from template_stats import board
+        return board(server,data)
     selected_season=(seasons.selected(request_url) if request_url and path==PREFIX+'/changes'
                      and 'season' in parse_qs(urlsplit(request_url).query,keep_blank_values=True) else None)
     from site_access import state_dir,enqueue_sync,formal_save,assert_formal_write,sync_status

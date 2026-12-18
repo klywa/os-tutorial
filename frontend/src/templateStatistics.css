@@ -1,0 +1,78 @@
+.template-statistics {
+ flex:1; min-height:0; min-width:0; display:flex; flex-direction:column;
+ padding:clamp(12px,2.3vw,32px); color:#e4edf4; background:#102438;
+}
+.template-statistics>header,.stats-editor footer,.stats-entry,.stats-members {
+ display:flex; align-items:center; gap:10px;
+}
+.template-statistics>header,.stats-scroll {width:min(100%,1000px); margin-inline:auto}
+.template-statistics>header {justify-content:space-between; padding-block:4px 20px}
+.stats-title {display:flex; align-items:baseline; min-width:0; gap:16px}
+.stats-title h1,.stats-editor h2 {font-size:22px; margin:0}
+.stats-title h1 {flex:none; line-height:1.4}
+.stats-title small {font-size:14px; color:#a5b9c9; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.stats-scroll {overflow:auto; border:1px solid #304d65; border-radius:10px; background:#132b41}
+.stats-scroll table {border-spacing:0; width:100%; font-variant-numeric:tabular-nums; table-layout:fixed; font-size:15px}
+.stats-metric {width:clamp(82px,10vw,108px)}
+.stats-scroll th,.stats-scroll td {padding:9px 0; text-align:center}
+.stats-scroll th:first-child {text-align:left; padding-left:20px; overflow-wrap:anywhere}
+.stats-scroll th {font-weight:500}
+.stats-scroll thead th {position:sticky; top:0; background:#1b374f; color:#bed1df; font-size:14px; padding-block:12px; border-bottom:1px solid #35506a}
+.stats-scroll tbody tr+tr>* {border-top:1px solid #28445c}
+.stats-scroll tbody tr:is(:hover,:focus-within) {background:#18344c}
+.stats-scroll .stats-lineup,.stats-scroll .stats-count {
+ font:inherit; font-weight:600; border:none; text-decoration:none; border-radius:6px; cursor:pointer;
+}
+.stats-scroll .stats-lineup {
+ display:inline-flex; align-items:center; gap:6px; max-width:100%; padding:7px 8px; margin-left:-8px;
+ background:transparent; text-align:left; color:#edf5fc; white-space:normal; overflow-wrap:anywhere;
+}
+.stats-lineup svg {color:#82abbe; flex:none}
+.stats-scroll .stats-count,.stats-other {display:inline-block; min-width:64px; line-height:22px; padding:5px 6px}
+.stats-scroll .stats-count {background:#1c454b; color:#91ecd0; text-align:center}
+.stats-other {color:#d1dfeb}
+.stats-scroll .stats-lineup:is(:hover,:focus-visible),
+.stats-scroll .stats-count:is(:hover,:focus-visible),
+.stats-scroll .stats-count:has(+ :popover-open) {background:#266058; color:#c3ffeb}
+.stats-lineup:hover svg {color:inherit}
+.template-statistics .stats-primary {background:#72d5b5; border:1px solid #72d5b5; color:#102438; font-weight:600}
+.template-statistics :focus-visible {outline:2px solid #72d5b5; outline-offset:2px}
+.stats-preview {
+ inset:auto; margin:0; width:min(320px,calc(100vw - 16px)); box-sizing:border-box;
+ padding:14px 16px; border:1px solid #49627a; border-radius:8px; color:#e4edf4;
+ background:#19334a; box-shadow:0 8px 26px #05132180; text-align:left;
+ font-size:14px; line-height:1.8; overflow-wrap:anywhere;
+}
+.stats-preview header {display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px}
+.stats-preview button {font-size:13px; padding:5px 9px}
+.stats-preview .stats-category {
+ display:inline-flex; align-items:center; margin-left:-6px; padding:5px 6px; font-size:14px;
+ font-weight:600; border:0; background:transparent; color:#72d5b5;
+}
+.stats-targets {display:flex; flex-wrap:wrap; gap:7px}
+.stats-targets button {background:#102438; border:1px solid #38576e; white-space:normal; overflow-wrap:anywhere}
+.stats-preview .stats-category:hover,.stats-targets button:hover {background:#266058; color:#c3ffeb}
+.stats-heroes {display:flex; gap:8px; flex-wrap:wrap}
+.stats-heroes button {width:50px; height:50px; display:grid; place-items:center; padding:0; overflow:hidden; font-size:12px; line-height:1.25}
+.stats-heroes button:hover {border-color:#72d5b5}
+.stats-heroes .official-card-thumb,.stats-heroes .card-image-placeholder {width:100%; height:100%; object-fit:cover; border-radius:4px}
+.stats-editor {box-sizing:border-box; width:min(490px,94vw); max-height:85dvh; padding:24px; color:#e4edf4; background:#19334a; border:1px solid #49627a; border-radius:10px}
+.stats-editor::backdrop {background:rgb(4 16 28 / 72%)}
+.stats-editor h2 {overflow-wrap:anywhere; margin-bottom:20px}
+.stats-editor h3 {font-size:14px; color:#a5b9c9; margin:18px 0 8px}
+.stats-entry input {min-width:0; flex:1; padding:10px; background:#102438; color:inherit; border:1px solid #49627a; border-radius:6px}
+.stats-members {flex-wrap:wrap; gap:6px}
+.stats-members button {overflow-wrap:anywhere}
+.stats-editor footer {justify-content:flex-end; margin-top:24px}
+.template-statistics [role=alert] {color:#f2a6a6}
+@media(max-width:600px){
+ .stats-title {gap:10px}
+ .stats-title h1 {font-size:19px}
+ .stats-title small {font-size:12px}
+ .stats-scroll table {font-size:14px}
+ .stats-metric {width:16%}
+ .stats-scroll th:first-child {padding-left:10px}
+ .stats-scroll .stats-lineup {gap:2px; padding-inline:4px; margin-left:-4px}
+ .stats-scroll .stats-count,.stats-other {min-width:0; width:92%; padding-inline:0; font-size:13px}
+ .stats-editor {padding:16px}
+}
