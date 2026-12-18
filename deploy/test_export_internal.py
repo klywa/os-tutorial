@@ -32,6 +32,8 @@ class InternalExportTests(unittest.TestCase):
                 'website-data/cards.json': [{'id': 'card:1'}],
                 'website-data/catalog.json': [{'name': 'old lineup'}],
                 'website-data/usage-matches.json': {'assignments': {'old': {'note_id': 'old'}}},
+                'workflow/template_generation/knowledge/lineups.json': [{'id': 'old lineup'}],
+                'workflow/template_generation/knowledge/S1.json': [{'id': 'card:1'}],
                 'frontend/example.json': {'code': 'keep'},
             }
             for relative, value in stored.items():
@@ -48,6 +50,10 @@ class InternalExportTests(unittest.TestCase):
             self.assertEqual(export_internal.read(stage / export_internal.INDEX)['aliases'], {})
             self.assertEqual(export_internal.read(stage / 'website-data/catalog.json'), [])
             self.assertEqual(export_internal.read(stage / 'website-data/usage-matches.json')['assignments'], {})
-            for relative in ('knowledge/cards/retained.json', 'website-data/cards.json', 'frontend/example.json'):
+            lineup_seed = 'workflow/template_generation/knowledge/lineups.json'
+            self.assertEqual(export_internal.read(stage / lineup_seed), [])
+            self.assertEqual(export_internal.read(source / lineup_seed), stored[lineup_seed])
+            for relative in ('knowledge/cards/retained.json', 'website-data/cards.json',
+                             'workflow/template_generation/knowledge/S1.json', 'frontend/example.json'):
                 self.assertEqual((stage / relative).read_bytes(), (source / relative).read_bytes())
             self.assertTrue((source / 'knowledge/lineups/old.json').exists())

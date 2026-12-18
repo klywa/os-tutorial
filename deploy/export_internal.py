@@ -28,6 +28,7 @@ EMPTY_LIBRARY_FILES = {
     INDEX: {'schema_version': 6, 'storage_version': 2, 'notes': [], 'aliases': {}},
     'website-data/catalog.json': [],
     'website-data/usage-matches.json': {'schema_version': 1, 'assignments': {}},
+    'workflow/template_generation/knowledge/lineups.json': [],
 }
 PRIVATE_FIELDS = {
     'history', 'history_head', 'history_count', 'conflicts', 'review_receipts',
